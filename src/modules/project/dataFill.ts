@@ -4,7 +4,7 @@ import { runAgentLoop } from '../../ai/agentLoop.ts';
 import { aiLive, type AiRequest } from '../../ai/client.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { loadPack, type LoadedPack } from '../../data/pack.ts';
-import { extractJson } from '../../data/packImport.ts';
+import { extractJson } from '../../data/jsonExtract.ts';
 import { Entity, type LText } from '../../data/schema.ts';
 import type { Lang } from '../../i18n/core.ts';
 import type { PackChange } from '../../state/packEdits.ts';

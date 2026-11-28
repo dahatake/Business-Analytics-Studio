@@ -124,7 +124,7 @@ Table: section | missing field | reason | document needed next
 id, kind, name, description, world, type, classification, author, sourceIds
 - 表示文は {"ja":"日本語","en":"English"} の両方を埋める。
 - id は「英小文字の接頭辞-英小文字・数字・ハイフン」（例: site-tokyo）でパック内一意。参照にはこのパックの id だけを書く。
-- sourceIds: 根拠の source の id。site, product, deal, invoice, issue, solution, kpi, initiative は 1 件以上。
+- sourceIds: 根拠の source の id。数値（座標・能力・単価・金額・評価・KPI 値・進捗）を書くエンティティは 1 件以上。
 - classification: 社外に見せてよいと確認できたものだけ "shareable"、ほかは "internal"。author: "ai"。日付は YYYY-MM-DD、金額は円の数値。
 
 # kind ごとの項目（world/type はこのとおり）
@@ -151,9 +151,9 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - requirementEvidence（internal）: {items:[{id,kind,title,summary,count,severity:1〜5}]}。要求の根拠で、資料にあるものだけ。kind=law/standard/policy/security/privacy/sla/aiPolicy/operations/system か inquiry/complaint/incident/audit/feedback。
 - engagements（internal）: {items:[{id,name,sourceIds,period?,customer?,customerId?,status?,type?,owner?,count?,outcome?}]}。id・name・1 件以上の sourceIds と period/customer/customerId/status のいずれかが必須。type=workshop/briefing/poc/programme/deliverable/deal/other。name は表示文、他は原文の文字列、owner は氏名・役職のみ。数値・日付は補わない。必須の値がそろうものだけ deal/deliverable/initiative にし、同じ実施情報を両方に書かない。
 - glossary: [{"term":表示文,"definition":表示文,"it":IT 用語の表示文（任意）}]
-- workflow（業務プロセス。必ず作成）: {parties:[{id,name,side:external/internal,kind}],phases:[{id,name}],title,stages:[{id,name,partyId,phaseId,description,inputs:[{name,form}],activities,outputs,data,next:[stage id],handoffTo,hiddenWork:[{name,form}],asIs:{touchMinutes,waitHours,volumePerMonth,firstPassPct,people},toBe:{change,note,basis}}],loops:[{id,from,to,kind:rework/iteration}],laborCostPerHourJpy,draftNote}。顧客・取引先は external、自社の部署は internal。form=excel/email/paper/pdf/system/other。全項目と現状・あるべき姿の両方を補い、他の区分と違って資料にない数値は概算の仮置きにする。各 metrics と laborCostPerHourJpy に evidence {status:"stated|estimate",method,sourceIds,quote?} を付ける（estimate は仮定と確認方法、stated は数字を含む原文引用が必須）。toBe は目標なら basis=stated、仮説は hypothesis。削除・統合した段の数値は不要。仮説と未確認は draftNote に書く。カレンダーの予定時間やメール・チャット 1 件＝2 分は推計で実測ではない。空の配列は不存在の証明ではない。個人の時間配分を組織の月間工数にしない。
+- workflow（業務プロセス。必ず作成）: {parties:[{id,name,side:external/internal,kind}],phases:[{id,name}],title,stages:[{id,name,partyId,phaseId,description,inputs:[{name,form}],activities,outputs,data,next:[stage id],handoffTo,hiddenWork:[{name,form}],asIs:{touchMinutes,waitHours,volumePerMonth,firstPassPct,people},toBe:{change:keep/improve/combine/remove/new,note,basis}}],loops:[{id,from,to,kind:rework/iteration}],laborCostPerHourJpy,laborCostEvidence,draftNote}。顧客・取引先は external、自社の部署は internal。form=excel/email/paper/pdf/system/other。全項目と現状・あるべき姿の両方を補い、他の区分と違って資料にない数値は概算の仮置きにする。数値ごとに根拠 {status:"stated|estimate",method,sourceIds,quote?} を付ける（metrics では evidence:{touchMinutes:{…}} のように項目名ごと、人件費は laborCostEvidence。estimate は仮定と確認方法、stated は数字を含む原文引用が必須）。toBe は目標なら basis=stated、仮説は hypothesis。削除・統合した段の数値は不要。仮説と未確認は draftNote に書く。カレンダーの予定時間やメール・チャット 1 件＝2 分は推計で実測ではない。空の配列は不存在の証明ではない。個人の時間配分を組織の月間工数にしない。
 - architecture: {asIs:[{layer,name}],toBe:[{layer,name:承認済みの将来構成名}]}。layer=edge/data/intelligence/process/experience。
-- coreObject: {candidates:[{name:製品/拠点名,summary,scores:{基準 id:出典にある比較値}}],criteria:[{id,label}],reason}。評価点を作らない。name は製品/拠点の name と一致させる。
+- coreObject: {candidates:[{name:製品/拠点名,summary,scores:{基準 id:出典にある比較値}}],criteria:[{id,label}],reason}。評価点を作らない。name は製品/拠点の名前を文字列で書く。
 - aiPlatform（資料にある AI 基盤の状態だけ）: {capabilities:[{id,level,basis,note}]}。id=outcomes/coe/identity/oversharing/evals/copilot/devGuardrails/registry/vibeCoding/dataProducts/grounding/agentIdentity/modelRouting/delegation、level 0=未導入と明記/1=試行/2=部門で標準/3=全社、basis=evidence。
 - collection（必須の取得報告）: {asOf:YYYY-MM-DD,webSearch:searched/blocked/notRequested,webSearchReason,sections:[{key,status,sourceIds,missingFields,reason,nextAction}]}。sections には company, regions, 全エンティティ kind, flows, optimization, brand, dataCatalog, glossary, workflow, architecture, coreObject, aiPlatform を各 1 回。status は complete/partial/unavailable/notApplicable で、complete は出典付きで全取得し不足がないときだけ。拡張の出典もここの sourceIds に書く。
 
@@ -190,7 +190,7 @@ Build a BAS Project pack from these sources. No questions or unsourced facts; re
 id, kind, name, description, world, type, classification, author, sourceIds
 - Display text: {"ja","en"}, both filled.
 - id: lowercase prefix-letters/digits/hyphens (site-tokyo), pack-unique; reference only this pack's ids.
-- sourceIds: source ids; 1+ for site, product, deal, invoice, issue, solution, kpi, initiative.
+- sourceIds: source ids; 1+ for every entity that states a number.
 - classification: "shareable" only if confirmed public, else "internal". author: "ai". Dates YYYY-MM-DD; amounts plain JPY.
 
 # Per kind (world/type exactly as given)
@@ -217,7 +217,7 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - requirementEvidence (internal): {items:[{id,kind,title,summary,count,severity:1-5}]}. kind=law/standard/policy/security/privacy/sla/aiPolicy/operations/system|inquiry/complaint/incident/audit/feedback.
 - engagements (internal): {items:[{id,name,period?,customer?,customerId?,status?,type?,owner?,count?,outcome?}]}. Need id, name, sourceIds and one of period/customer/customerId/status. type=workshop/briefing/poc/programme/deliverable/deal/other; owner=name/title; verbatim facts only; no duplicates of deal/deliverable/initiative.
 - glossary: [{term,definition,it (optional)}]
-- workflow (process; always create): {parties:[{id,name,side:external/internal,kind}],phases:[{id,name}],title,stages:[{id,name,partyId,phaseId,description,inputs:[{name,form}],activities,outputs,data,next,handoffTo,hiddenWork:[{name,form}],asIs:{touchMinutes,waitHours,volumePerMonth,firstPassPct,people},toBe:{change,note,basis}}],loops:[{id,from,to,kind:rework/iteration}],laborCostPerHourJpy,draftNote}. Customers/suppliers external, departments internal; form=excel/email/paper/pdf/system/other. Fill every field and both states; unlike elsewhere, estimate missing numbers with evidence {status:"stated|estimate",method,sourceIds,quote?} per metric and laborCostPerHourJpy (estimate: assumption + check; stated: verbatim quote). toBe basis=stated/hypothesis; hypotheses and unknowns in draftNote.
+- workflow (always create): {parties:[{id,name,side:external/internal,kind}],phases:[{id,name}],title,stages:[{id,name,partyId,phaseId,description,inputs:[{name,form}],activities,outputs,data,next,handoffTo,hiddenWork:[{name,form}],asIs:{touchMinutes,waitHours,volumePerMonth,firstPassPct,people},toBe:{change:keep/improve/combine/remove/new,note,basis}}],loops:[{id,from,to,kind:rework/iteration}],laborCostPerHourJpy,draftNote}. Customers/suppliers external, departments internal; form=excel/email/paper/pdf/system/other. Fill every field and both states; here only, estimate missing numbers with evidence {status:"stated|estimate",method,sourceIds,quote?} keyed by metric (evidence.people) and as laborCostEvidence (estimate: assumption+check; stated: verbatim quote). toBe basis=stated/hypothesis; hypotheses and unknowns in draftNote.
 - architecture: {asIs:[{layer,name}],toBe:[{layer,name:approved future system}]}. layer=edge/data/intelligence/process/experience.
 - coreObject: {candidates:[{name,summary,scores:{criterion id:sourced value}}],criteria:[{id,label}],reason}.
 - aiPlatform (only what the material states): {capabilities:[{id,level,basis,note}]}. id=outcomes/coe/identity/oversharing/evals/copilot/devGuardrails/registry/vibeCoding/dataProducts/grounding/agentIdentity/modelRouting/delegation; level 0=stated absent/1=pilot/2=unit standard/3=enterprise; basis=evidence.

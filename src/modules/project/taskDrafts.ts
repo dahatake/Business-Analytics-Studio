@@ -10,7 +10,7 @@ import { parseModelOutput, parseModelOutputOrThrow } from '../../ai/modelJson.ts
 import { AiLiveError, aiLive, aiRequestFits, preflight, type AiRequest } from '../../ai/client.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { loadPack } from '../../data/pack.ts';
-import { extractJson } from '../../data/packImport.ts';
+import { extractJson } from '../../data/jsonExtract.ts';
 import { Entity, type EntityOf } from '../../data/schema.ts';
 import { packKpis, needsReview } from './kpiOkr.ts';
 import { translate, type Lang, type MessageKey } from '../../i18n/core.ts';

@@ -9,8 +9,8 @@ import { AiLiveError, preflight, type AiResponse } from '../../ai/client.ts';
 import { PARAMS } from '../../config/params.ts';
 import { loaded, packOrigin } from '../../data/pack.ts';
 import { useI18n, type Lang, type MessageKey } from '../../i18n/index.ts';
-import { currentScope, useActiveProject, useProjects, type ImprovementStep } from '../../state/projects.ts';
-import { hrefFor, revisitRouteTarget } from '../../state/router.ts';
+import { currentScope, IMPROVEMENT_STEPS, useActiveProject, useProjects, type ImprovementStep } from '../../state/projects.ts';
+import { hrefFor, revisitRouteTarget, useRoute } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
 import { commitPackChanges, usePackVersion } from '../../state/packEdits.ts';
 import { loc } from '../../state/text.ts';
@@ -22,7 +22,7 @@ import { AiProgress, type AiActivity, type AiStage } from '../ai/AiProgress.tsx'
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { aiRequestFits } from '../../ai/client.ts';
 import { MockBadge } from './common.tsx';
-import { draftEntities, draftRequest, requestDeliverableDraft } from './deliverableDraft.ts';
+import { draftEntities, draftParts, draftRequest, requestDeliverableDraft } from './deliverableDraft.ts';
 import { fillChanges, fillRequest, findGaps, mergeFills, previewFillContext, requestFill, savedProposals, type FillProposal } from './dataFill.ts';
 import { FillProposalList } from './DataFillPanel.tsx';
 import {
@@ -360,7 +360,10 @@ function useRoomForList(head: HTMLElement | null, list: HTMLElement | null): boo
 /** Wide to-do band under the live bar: the current step's exit criteria, judged live from the data. */
 export function StepTodoBand() {
   const { t } = useI18n();
-  const { step } = useActiveProject();
+  const { step: activeStep } = useActiveProject();
+  const route = useRoute();
+  // FR-382: the workbench lives in Step 2 but evaluates `simStep`; the band shows that step, so the task being simulated stays in view.
+  const step = (route.path === '/step' && route.query.get('sim') ? IMPROVEMENT_STEPS.find((s) => s === route.query.get('simStep')) : undefined) ?? activeStep;
   const ctx = useCheckContext();
   const results = useMemo(() => evaluateStep(step, ctx), [step, ctx]);
   const p = progressOf(results);
@@ -438,7 +441,7 @@ export function StepTodoBand() {
 type DraftTextMap = Record<string, string>;
 type DraftState =
   | { status: 'idle' }
-  | { status: 'working'; stage: AiStage; startedAt?: number; activity?: AiActivity; part?: { current: number; total: number }; retry?: boolean }
+  | { status: 'working'; stage: AiStage; startedAt?: number; activity?: AiActivity; phase?: { current: number; total: number }; retry?: boolean }
   | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string }
   | { status: 'cancelled' }
   | { status: 'error'; message: string };
@@ -518,7 +521,14 @@ export function DraftDialog() {
       setState({ status: 'error', message: t('dlv.draft.tooLarge') });
       return;
     }
-    setState({ status: 'working', stage: 'generate', activity: fillReq ? 'fill' : 'generate', startedAt: Date.now() });
+    // The work in the order it runs: missing data, the business process (As-Is/To-Be, FR-380), then the deliverable
+    // in the calls draftParts asks for. The user sees which of them is running, not a count of calls (D-60).
+    const runProcess = audience === 'internal' && (step === 'asis' || step === 'tobe');
+    const phases: AiActivity[] = [...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...draftParts(step).map((p) => p ?? 'generate')];
+    const working = (activity: AiActivity, index: number, retry?: boolean) => setState({
+      status: 'working', stage: 'generate', activity, startedAt: Date.now(), ...(phases.length > 1 ? { phase: { current: index + 1, total: phases.length } } : {}), ...(retry ? { retry } : {}),
+    });
+    working(phases[0]!, 0);
     const controller = new AbortController();
     try {
       if (!targetCurrent()) return;
@@ -527,7 +537,7 @@ export function DraftDialog() {
         return;
       }
       abortRef.current = controller;
-      setState({ status: 'working', stage: 'generate', activity: fillReq ? 'fill' : 'generate', startedAt: Date.now() });
+      working(phases[0]!, 0);
       // Missing data first, so the deliverable text is written from the filled (and labelled) values.
       let proposals: FillProposal[] = [];
       let fillError: string | undefined;
@@ -542,18 +552,22 @@ export function DraftDialog() {
           fillError = t('dlv.fill.failed', { detail: error instanceof AiLiveError ? error.reasons.map((r) => t(reasonKey(r))).join(' ') || error.message : error instanceof Error ? error.message : String(error) });
         }
       }
-      const process = audience === 'internal' && (step === 'asis' || step === 'tobe')
-        ? await generateProcess(processDraftRequest(lang, scope), controller.signal)
+      const processIndex = phases.indexOf('process');
+      if (runProcess && targetCurrent()) working('process', processIndex);
+      const process = runProcess
+        ? await generateProcess(processDraftRequest(lang, scope), controller.signal, (activity) => {
+          if (!controller.signal.aborted && targetCurrent()) working(activity === 'workiq' ? 'workiq' : 'process', processIndex);
+        })
         : null;
       if (process) {
         if (!targetCurrent() || useProcessEdits.getState().value !== originalProcess) throw new Error(t('bp.ai.changed'));
         saveWorkflow(process);
       }
+      const first = phases.length - draftParts(step).length;
       const r = await requestDeliverableDraft(input, input.ctx === ctx && !process ? request : draftRequest(input), controller.signal, (progress) => {
-        if (!controller.signal.aborted && targetCurrent()) setState({
-          status: 'working', stage: 'generate', activity: progress.part ?? 'generate', startedAt: Date.now(),
-          ...(progress.total > 1 ? { part: { current: progress.current, total: progress.total } } : {}), retry: progress.retry,
-        });
+        // A repair round (D-51) belongs to the last phase; an outputLimit split (D-44) may add a call beyond the plan.
+        const index = progress.retry && progress.total === 1 ? phases.length - 1 : Math.min(phases.length - 1, first + progress.current - 1);
+        if (!controller.signal.aborted && targetCurrent()) working(progress.part ?? 'generate', index, progress.retry);
       });
       if (targetCurrent()) {
         if (!draftsUnchanged()) {
@@ -666,7 +680,7 @@ export function DraftDialog() {
           <DialogTitle>{t('dlv.draft.title', { name: t(deliverableNameKey(step)) })}</DialogTitle>
           <DialogContent>
             {state.status === 'working' && <AiProgress stage={state.stage} activity={state.activity} startedAt={state.startedAt} limitMs={DELIVERABLE_DRAFT_TIMEOUT_MS}
-              detail={[state.part ? t('ai.progress.part', state.part) : '', state.retry ? t('ai.progress.retry') : ''].filter(Boolean).join(' ')}
+              detail={[state.phase ? t('ai.progress.phase', state.phase) : '', state.retry ? t('ai.progress.retry') : ''].filter(Boolean).join(' ')}
               testId="dlv-draft-progress" />}
             {state.status === 'cancelled' && <p role="status" data-testid="dlv-draft-cancelled">{t('ai.progress.cancelled')}</p>}
             {state.status === 'error' && <p role="alert">{t('dlv.draft.failed')} {state.message}</p>}

@@ -1,5 +1,6 @@
 import { mulberry32, SIM_RUNS, triangular } from './simulate.ts';
-import { PRIORITY_WEIGHTS, type PriorityInput } from './priorityAnalysis.ts';
+import type { PriorityInput } from './priorityAnalysis.ts';
+import { PRIORITY_WEIGHTS } from './priorityWeights.ts';
 
 /**
  * FR-364: how firm the "which issue first" ranking is, and which single rating is worth checking next.

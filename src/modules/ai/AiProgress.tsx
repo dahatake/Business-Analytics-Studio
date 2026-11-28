@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n/index.ts';
 import './ai.css';
 
 export type AiStage = 'confirm' | 'generate' | 'verify';
-export type AiActivity = 'generate' | 'workiq' | 'decision' | 'fill' | 'fields' | 'tasks';
+export type AiActivity = 'generate' | 'workiq' | 'decision' | 'fill' | 'fields' | 'tasks' | 'process';
 const STAGES: readonly AiStage[] = ['confirm', 'generate', 'verify'];
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;

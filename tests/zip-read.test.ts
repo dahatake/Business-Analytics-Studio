@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { samplePack } from '../src/data/sample.ts';
 import { analyzeImport, MAX_PACK_FILE_BYTES } from '../src/data/packImport.ts';
 import { isZipFile, readZipJson, readZipLogo } from '../src/data/zipRead.ts';
+import { decodeText } from '../src/data/textDecode.ts';
 
 interface ZipInput { name: string; data: Buffer | string; deflate?: boolean; declaredSize?: number }
 
@@ -56,12 +57,35 @@ const packJson = JSON.stringify(sourced, null, 2);
 const readme = '# Sources\n- 統合報告書 https://example.com/ir\n';
 
 describe('zip import (FR-307: the single Copilot prompt returns <packId>.zip)', () => {
-  it('extracts only an exact logo path and rejects duplicates and oversized images', async () => {
+  it('extracts the referenced logo and rejects duplicates and oversized images', async () => {
     const zip = makeZip([{ name: 'brand/logo.png', data: 'image', deflate: true }, { name: '../brand/logo.png', data: 'other' }]);
     expect(new TextDecoder().decode((await readZipLogo(zip, 'brand/logo.png'))!)).toBe('image');
     expect(await readZipLogo(zip, 'brand/missing.png')).toBeNull();
     await expect(readZipLogo(makeZip([{ name: 'brand/logo.png', data: 'a' }, { name: 'brand/logo.png', data: 'b' }]), 'brand/logo.png')).rejects.toThrow('duplicate');
     await expect(readZipLogo(makeZip([{ name: 'brand/logo.png', data: 'a', declaredSize: MAX_PACK_FILE_BYTES + 1 }]), 'brand/logo.png')).rejects.toThrow('too large');
+  });
+  it('finds the logo as people write its path: "./", backslashes, a top folder, letter case, or the only file of that name', async () => {
+    const read = async (entries: { name: string; data: string }[], path: string) => {
+      const bytes = await readZipLogo(makeZip(entries), path);
+      return bytes ? new TextDecoder().decode(bytes) : null;
+    };
+    expect(await read([{ name: 'brand/logo.png', data: 'a' }], './brand/logo.png')).toBe('a');
+    expect(await read([{ name: 'brand/logo.png', data: 'a' }], 'brand\\logo.png')).toBe('a');
+    expect(await read([{ name: 'acme/pack.json', data: '{}' }, { name: 'acme/brand/logo.png', data: 'b' }], 'brand/logo.png')).toBe('b');
+    expect(await read([{ name: 'Brand/Logo.PNG', data: 'c' }], 'brand/logo.png')).toBe('c');
+    expect(await read([{ name: 'images/logo.png', data: 'd' }], 'brand/logo.png')).toBe('d');
+    await expect(read([{ name: 'a/logo.png', data: 'x' }, { name: 'b/logo.png', data: 'y' }], 'brand/logo.png')).rejects.toThrow('duplicate');
+  });
+  it('reads pack.json written as UTF-16 or Shift_JIS and names the encoding', async () => {
+    expect(decodeText(Buffer.from('{"a":1}', 'utf16le')).encoding).toBe('utf-16le');
+    expect(decodeText(Buffer.from('{"a":1}', 'utf8'))).toEqual({ text: '{"a":1}', encoding: 'utf-8' });
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(packJson, 'utf16le')]);
+    const sjis = Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0x93, 0xfa, 0x96, 0x7b, 0x22, 0x7d]); // {"a":"日本"} in Shift_JIS
+    const r = await readZipJson('w.zip', makeZip([{ name: 'pack.json', data: utf16 }, { name: 'note.json', data: sjis }]));
+    expect(r.rejected).toEqual([]);
+    expect(r.docs.map((d) => [d.name, d.encoding])).toEqual([['w.zip/pack.json', 'utf-16le'], ['w.zip/note.json', 'shift_jis']]);
+    expect(JSON.parse(r.docs[1]!.text)).toEqual({ a: '日本' });
+    expect(analyzeImport(r.docs, r.rejected).canImport).toBe(true);
   });
   it.each([false, true])('reads pack.json from a zip (deflate=%s), ignores README.md and imports it', async (deflate) => {
     const zip = makeZip([{ name: 'pack.json', data: packJson, deflate }, { name: 'README.md', data: readme, deflate }]);

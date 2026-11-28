@@ -15,7 +15,7 @@ import { parseGlossary } from '../src/modules/project/discussion.ts';
 import { verifyPack } from '../src/data/verify.ts';
 import { verifyPack as cliVerifyPack } from '../scripts/lib/verify.ts';
 import {
-  analyzeImport, buildFixPrompt, extractJson, FIX_PROMPT_MAX_PROBLEMS, isReadableFile, normalizePack, preparePackLogo,
+  analyzeImport, buildFixPrompt, composedImportProblems, extractJson, FIX_PROMPT_MAX_PROBLEMS, isReadableFile, normalizePack, preparePackLogo,
 } from '../src/data/packImport.ts';
 import {
   deleteImportedPack, importedPackMeta, loadCompanyLayer, loadImportedPack, loadProjectLayer, PACK_INDEX_KEY, saveImportedPack, setMemoryPackStore,
@@ -24,6 +24,7 @@ import {
 import { composePack, diffCompanyLayers, mergeCompanyLayers, splitPack } from '../src/data/packLayers.ts';
 import { exportProjectPack, importProject, previewProjectPack } from '../src/modules/project/projectFile.ts';
 import { copilotPrompt, copilotPromptDocument, copilotResearchPrompt, promptSection } from '../src/modules/project/packPrompt.ts';
+import { createDestination, removeDestination } from '../src/modules/project/importDestination.ts';
 import { companyAnchorPrompt } from '../src/data/companyAnchor.ts';
 import { AI_PROMPT_SUFFIX } from '../src/ai/promptSuffix.ts';
 
@@ -102,8 +103,20 @@ describe('extractJson (FR-302: a pasted Copilot answer)', () => {
     expect(extractJson('no json here').values).toEqual([]);
   });
 
-  it('reports a broken block instead of silently dropping it', () => {
-    const r = extractJson('```json\n{"a":1,}\n```');
+  it('a ``` inside a JSON string does not end the block; ~~~ fences and an unclosed last block are read', () => {
+    const value = { description: { ja: '例:\n```\ncode\n```', en: 'x' } };
+    expect(extractJson(fence(value)).values).toEqual([value]);
+    expect(extractJson('~~~json\n{"a":1}\n~~~').values).toEqual([{ a: 1 }]);
+    const cut = extractJson('```json\n{"a":1}\n```\n続きです\n```json\n{"b":2}');
+    expect(cut.values).toEqual([{ a: 1 }, { b: 2 }]);
+    expect(extractJson('```json\n{"b":\n').errors[0]).toMatch(/^block 1 \(not closed\): /);
+  });
+
+  it('reads comments and trailing commas; a block that is still broken is reported instead of silently dropped', () => {
+    const relaxed = extractJson('```json\n{"a":1, // note\n}\n```');
+    expect(relaxed.values).toEqual([{ a: 1 }]);
+    expect(relaxed.relaxed).toBe(1);
+    const r = extractJson('```json\n{"a":}\n```');
     expect(r.values).toEqual([]);
     expect(r.errors[0]).toMatch(/^block 1: /);
   });
@@ -128,13 +141,14 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
     expect(cliVerifyPack(a.pack).ok).toBe(true);
   });
 
-  it('flags missing PARTs and keeps the first value when PARTs disagree', () => {
+  it('flags missing PARTs; when PARTs disagree the first value is a draft and the other is kept (D-60)', () => {
     const answers = copilotAnswers();
     const conflicting = answers[1]!.replace(/"entities"/, '"isSample": false, "entities"');
     const a = analyzeImport([{ name: 'answer', text: [answers[0], conflicting].join('\n') }]);
     expect(a.notes.find((n) => n.code === 'partMissing')?.count).toBe(answers.length - 2);
-    expect(a.notes.find((n) => n.code === 'conflict')?.detail).toBe('isSample');
+    expect(a.notes.find((n) => n.code === 'conflictDrafted')?.detail).toBe('isSample');
     expect(a.pack!.isSample).toBe(true);
+    expect((a.pack!.extensions as { importDrafts: { items: unknown[] } }).importDrafts.items).toContainEqual(expect.objectContaining({ path: 'isSample', kind: 'conflict', value: true, alternatives: [false] }));
     expect(a.canImport).toBe(false);
   });
 
@@ -210,13 +224,20 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
     it.each([
       ['dataCatalog', { items: [{ columns: ['x'] }] }],
       ['glossary', [{ term: 'missing definition' }]],
-      ['architecture', { asIs: [{ layer: 'not-a-layer', name: 'ERP' }] }],
       ['coreObject', { candidates: 'not an array' }],
       ['collection', { asOf: 'not-a-date' }],
     ])('rejects invalid %s instead of silently ignoring it', (key, value) => {
       const result = analyze({ ...sourcedSample, extensions: { [key as string]: value } });
       expect(result.canImport).toBe(false);
       expect(result.verify?.problems.some((p) => p.code === 'EXTENSION_SCHEMA')).toBe(true);
+    });
+
+    it('D-60: an option outside the list becomes the closest option as a low-confidence draft, never silently', () => {
+      const result = analyze({ ...sourcedSample, extensions: { architecture: { asIs: [{ layer: 'not-a-layer', name: 'ERP' }] } } });
+      expect(result.canImport).toBe(true);
+      const draft = (result.pack!.extensions as { importDrafts: { items: Record<string, unknown>[] } }).importDrafts.items[0];
+      expect(draft).toMatchObject({ path: 'extensions.architecture.asIs[0].layer', kind: 'option', original: 'not-a-layer', confidence: 'low' });
+      expect(result.verify?.problems.some((p) => p.code === 'DRAFT' && p.severity === 'warning')).toBe(true);
     });
 
     it('FR-380: reads an older report with a graph section and without a workflow section (warning only)', () => {
@@ -247,7 +268,7 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
       expect(analyze({ ...sourcedSample, extensions: { collection: falseClaim } }).canImport).toBe(false);
     });
 
-    it('rejects conflicting/missing parts and malformed blocks even when remaining entities are valid', () => {
+    it('rejects missing parts and malformed blocks; differing values between blocks become drafts (D-60)', () => {
       const good = fence({ ...sourcedSample, part: '1/2' });
       expect(analyzeImport([{ name: 'a', text: good }]).canImport).toBe(false);
       expect(analyzeImport([{ name: 'a', text: `${good}\n${fence({ part: '2/3', entities: [] })}` }]).canImport).toBe(false);
@@ -255,13 +276,18 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
       expect(analyze({ ...sourcedSample, regions: 'unreadable' }).canImport).toBe(false);
       expect(analyzeImport([{ name: 'a', text: `${fence(sourcedSample)}\n${fence({ entities: 'unreadable' })}` }]).canImport).toBe(false);
       expect(analyzeImport([{ name: 'a', text: `${fence(sourcedSample)}\n\`\`\`json\n{"entities": [}\n\`\`\`` }]).canImport).toBe(false);
-      const conflict = `${fence({ ...sourcedSample, extensions: { brand: { primary: '#1267B4' } } })}\n${fence({ extensions: { brand: { primary: '#000000' } } })}`;
-      expect(analyzeImport([{ name: 'a', text: conflict }]).canImport).toBe(false);
+      const conflict = analyzeImport([{ name: 'a', text: `${fence({ ...sourcedSample, extensions: { brand: { primary: '#1267B4' } } })}\n${fence({ extensions: { brand: { primary: '#000000' } } })}` }]);
+      expect(conflict.canImport).toBe(true);
+      expect((conflict.pack!.extensions as { brand: { primary: string } }).brand.primary).toBe('#1267B4');
+      expect(conflict.notes.find((n) => n.code === 'conflictDrafted')?.detail).toBe('extensions.brand.primary');
     });
 
-    it('rejects conflicting region ids, incorrect flow kinds and incorrect matrix dimensions', () => {
+    it('rejects incorrect flow kinds and matrix dimensions; a region written twice with different names is a draft', () => {
       expect(verifyPack({ ...sourcedSample, regions: [...sourcedSample.regions, sourcedSample.regions[0]] }).ok).toBe(false);
-      expect(analyze({ ...sourcedSample, regions: [...sourcedSample.regions, { ...sourcedSample.regions[0], name: { ja: '異なる地域', en: 'Different region' } }] }).canImport).toBe(false);
+      const region = analyze({ ...sourcedSample, regions: [...sourcedSample.regions, { ...sourcedSample.regions[0], name: { ja: '異なる地域', en: 'Different region' } }] });
+      expect(region.canImport).toBe(true);
+      expect(region.pack!.regions).toHaveLength(sourcedSample.regions.length);
+      expect((region.pack!.extensions as { importDrafts: { items: Record<string, unknown>[] } }).importDrafts.items[0]).toMatchObject({ path: `regions[${sourcedSample.regions[0]!.id}]`, kind: 'conflict' });
       expect(analyze({ ...sourcedSample, flows: [{ source: 'kpi-otd', target: 'site-nagoya', valueT: 1 }] }).canImport).toBe(false);
       expect(analyze({ ...sourcedSample, optimization: { ...sourcedSample.optimization, transportCostPerT: [[1]] } }).canImport).toBe(false);
       expect(analyze({ ...sourcedSample, optimization: { ...sourcedSample.optimization, regionDemandT: [1] } }).canImport).toBe(false);
@@ -269,7 +295,7 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
     });
   });
 
-  it('drops exact duplicates (Copilot repeats items when continuing) but reports conflicting ids', () => {
+  it('drops exact duplicates (Copilot repeats items when continuing); a repeat with other values keeps the first as a draft', () => {
     const kpi = sourcedSample.entities.find((e) => e.kind === 'kpi')!;
     const answers = copilotAnswers();
     const repeat = fence({ entities: [kpi] });
@@ -277,9 +303,11 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
     expect(ok.notes.find((n) => n.code === 'duplicateDropped')?.count).toBe(1);
     expect(ok.verify?.ok).toBe(true);
     const changed = fence({ entities: [{ ...kpi, current: kpi.current + 1 }] });
-    const bad = analyzeImport([{ name: 'a', text: [...answers, changed].join('\n') }]);
-    expect(bad.verify?.problems.some((p) => p.code === 'DUPLICATE_ID' && p.entityId === kpi.id)).toBe(true);
-    expect(bad.canImport).toBe(false);
+    const drafted = analyzeImport([{ name: 'a', text: [...answers, changed].join('\n') }]);
+    expect(drafted.verify?.problems.some((p) => p.code === 'DUPLICATE_ID')).toBe(false);
+    expect(drafted.canImport).toBe(true);
+    expect((drafted.pack!.entities as { id: string; current: number }[]).find((e) => e.id === kpi.id)!.current).toBe(kpi.current);
+    expect((drafted.pack!.extensions as { importDrafts: { items: Record<string, any>[] } }).importDrafts.items[0]).toMatchObject({ path: `entities[${kpi.id}]`, kind: 'conflict', alternatives: [expect.objectContaining({ current: kpi.current + 1 })] });
   });
 
   it('a pack without optimization, flows and regions still loads (FR-241) — nothing is invented', () => {
@@ -312,6 +340,188 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
     const a = analyzeImport([{ name: 'x', text: 'こんにちは' }]);
     expect(a.pack).toBeNull();
     expect(a.canImport).toBe(false);
+  });
+});
+
+describe('import audit 2026-11-28: what the Copilot prompt yields is imported, real errors still stop it (D-59)', () => {
+  type Raw = Record<string, any>;
+  const pack = (): Raw => ({ ...structuredClone(sourcedSample), isSample: false });
+  const first = (p: Raw, kind: string): Raw => p.entities.find((e: Raw) => e.kind === kind);
+  const analyze = (p: unknown) => analyzeImport([{ name: 'answer', text: fence(p) }], [], new Date('2026-11-28'));
+  const errors = (a: ReturnType<typeof analyze>) => a.verify?.problems.filter((p) => p.severity === 'error') ?? [];
+
+  it('D-60: the four cases the audit left as errors are imported as recorded drafts', () => {
+    const p = pack();
+    p.extensions = {
+      workflow: { stages: [{ id: 's1', name: '受付', asIs: { people: 2.5 }, toBe: { change: 'automate' } }] },
+      collection: { asOf: '2026-11-10', webSearch: 'blocked', webSearchReason: 'policy', sections: COLLECTION_SECTIONS.map((key, i) => ({ key, status: 'partial', sourceIds: [], missingFields: [], reason: i === 0 ? '' : 'r', nextAction: 'n' })) },
+    };
+    const { entities, ...head } = p;
+    const a = analyzeImport([{ name: 'a', text: `${fence({ ...head, entities })}\n${fence({ packId: `${p.packId}-v2`, entities: [] })}` }], [], new Date('2026-11-28'));
+    expect(errors(a)).toEqual([]);
+    expect(a.canImport).toBe(true);
+    const out = a.pack as Raw;
+    expect(out.extensions.workflow.stages[0].toBe.change).toBe('improve');
+    expect(out.extensions.workflow.stages[0].asIs.people).toBe(3);
+    expect(out.extensions.collection.sections[0].reason).toContain('要確認');
+    expect(out.packId).toBe(p.packId);
+    const items = out.extensions.importDrafts.items as Raw[];
+    expect(items.map((d) => `${d.kind}:${d.path}`).sort()).toEqual([
+      'conflict:packId', 'integer:extensions.workflow.stages[0].asIs.people', 'option:extensions.workflow.stages[0].toBe.change', 'text:extensions.collection.sections[0].reason',
+    ]);
+    expect(items.every((d) => d.at === '2026-11-28')).toBe(true);
+    expect(a.verify?.problems.find((x) => x.code === 'DRAFT')).toMatchObject({ severity: 'warning' });
+    expect(a.notes.map((n) => n.code)).toEqual(expect.arrayContaining(['conflictDrafted', 'draftInferred']));
+  });
+
+  it('D-60: a save that fails after the destination was created takes away exactly what was created', () => {
+    useProjects.setState({ companies: [], projects: [], relations: [] });
+    const fresh = createDestination(' Fabrikam ', '需要予測');
+    expect(fresh.ok && fresh.created.companyId && fresh.created.projectId).toBeTruthy();
+    if (fresh.ok) removeDestination(fresh.created);
+    expect(useProjects.getState().companies).toEqual([]);
+    expect(useProjects.getState().projects).toEqual([]);
+    // An existing company stays; only the new project goes, so a retry with the same names succeeds.
+    const existing = useProjects.getState().addCompany('Contoso');
+    const second = createDestination('Contoso', '在庫');
+    expect(second.ok && second.created.companyId).toBeUndefined();
+    if (second.ok) removeDestination(second.created);
+    expect(useProjects.getState().companies.map((c) => c.name)).toEqual(['Contoso']);
+    expect(useProjects.getState().projects).toEqual([]);
+    expect(createDestination('Contoso', '在庫').ok).toBe(true);
+    // A project that cannot be created leaves no new company behind.
+    expect(createDestination('Northwind', ' ')).toEqual({ ok: false, reason: 'emptyName' });
+    expect(useProjects.getState().companies.map((c) => c.name)).toEqual(['Contoso']);
+    expect(existing.ok).toBe(true);
+  });
+
+  it('reads values written in another notation and says so', () => {
+    const p = pack();
+    first(p, 'deal').closeDate = '2025/04/01';
+    first(p, 'deal').valueJpy = '¥1,200,000';
+    first(p, 'kpi').baseline = '12.5%';
+    const kpi = first(p, 'kpi');
+    delete kpi.ownerId;
+    kpi.ownerRole = '営業部長';
+    p.extensions = {
+      brand: { primary: '#1267B4', logo: { src: 'brand/logo.png', alt: 'ロゴ' } },
+      okr: { kpis: [{ id: 'okr-1', name: '稼働率', target: 95 }], orgUnits: [{ id: 'org-1', level: 'business', name: { ja: '営業本部', en: 'Sales' }, basis: 'stated' }] },
+      coreObject: { candidates: [{ name: first(p, 'product').name, scores: { volume: 120 } }], criteria: [{ id: 'volume', label: { ja: '量', en: 'Volume' } }] },
+      architecture: { toBe: [{ layer: 'data', name: { ja: 'データ基盤', en: 'Data platform' } }] },
+      engagements: { items: [{ id: 'eng-1', name: 'WS', period: '2025', count: 3, sourceIds: ['src-interview'] }] },
+      workflow: {
+        laborCostPerHourJpy: { value: 5000, evidence: { status: 'estimate', method: '賃金統計', sourceIds: [] } },
+        stages: [{ id: 's1', name: '受付', handoffTo: '物流部', asIs: { touchMinutes: 10, evidence: { status: 'estimate', method: '聞き取り', sourceIds: [] } } }],
+      },
+    };
+    const a = analyze(p);
+    expect(errors(a)).toEqual([]);
+    expect(a.canImport).toBe(true);
+    const out = a.pack as Raw;
+    expect([first(out, 'deal').closeDate, first(out, 'deal').valueJpy, first(out, 'kpi').baseline]).toEqual(['2025-04-01', 1200000, 12.5]);
+    expect(first(out, 'kpi').ownerRole).toEqual({ ja: '営業部長', en: '営業部長' });
+    expect(out.extensions.okr.kpis[0].target).toBe('95');
+    expect(out.extensions.coreObject.candidates[0].name).toBe(`${first(p, 'product').name.ja} / ${first(p, 'product').name.en}`);
+    expect(out.extensions.workflow.laborCostPerHourJpy).toBe(5000);
+    expect(out.extensions.workflow.laborCostEvidence).toMatchObject({ method: '賃金統計' });
+    expect(out.extensions.workflow.stages[0].asIs.evidence).toEqual({ touchMinutes: { status: 'estimate', method: '聞き取り', sourceIds: [] } });
+    expect(out.extensions.workflow.stages[0].handoffTo).toEqual(['物流部']);
+    expect(a.notes.find((n) => n.code === 'shapeRepaired')?.detail).toContain('entities');
+  });
+
+  it('rewrites ids in another notation together with every reference to them', () => {
+    const p = pack();
+    const kpi = first(p, 'kpi');
+    const old = kpi.id as string;
+    kpi.id = 'KPI_Lead Time';
+    for (const e of p.entities) if (Array.isArray(e.kpiIds)) e.kpiIds = e.kpiIds.map((x: string) => (x === old ? kpi.id : x));
+    p.extensions = { delayCost: undefined, workflow: { stages: [{ id: 's1', name: 'A' }, { id: 's2', name: 'B' }], kpiSpans: [{ kpiId: kpi.id, from: 's1', to: 's2' }] } };
+    const a = analyze(p);
+    expect(a.canImport).toBe(true);
+    const out = a.pack as Raw;
+    expect(out.entities.some((e: Raw) => e.id === 'KPI_Lead Time')).toBe(false);
+    expect(first(out, 'kpi').id).toBe(old);
+    expect(out.entities.filter((e: Raw) => e.kpiIds?.includes(old)).length).toBeGreaterThan(0);
+    expect(out.extensions.workflow.kpiSpans[0].kpiId).toBe(old);
+    expect(a.notes.find((n) => n.code === 'idNormalized')?.detail).toBe(`KPI_Lead Time→${old}`);
+  });
+
+  it('leaves out a date without a day or an empty optional value, and shows the original; a required one stays an error', () => {
+    const p = pack();
+    const source = first(p, 'source');
+    source.publishedDate = '2024年';
+    Object.assign(source, { origin: 'm365', accessedDate: '2026-11-01', locator: 'SharePoint/報告書', url: '' });
+    const a = analyze(p);
+    expect(a.canImport).toBe(true);
+    expect(first(a.pack as Raw, 'source')).not.toHaveProperty('publishedDate');
+    expect(a.notes.find((n) => n.code === 'valueDropped')?.detail).toContain('publishedDate="2024年"');
+    const q = pack();
+    first(q, 'deal').closeDate = '2025-04';
+    expect(errors(analyze(q)).some((e) => e.code === 'ENTITY_SCHEMA' && e.cause.includes('closeDate'))).toBe(true);
+  });
+
+  it('adds the darker brand foreground the app applies instead of refusing a light brand colour', () => {
+    const a = analyze({ ...pack(), extensions: { brand: { primary: '#00A0E9' } } });
+    expect(a.canImport).toBe(true);
+    const brand = BrandProfile.parse((a.pack as Raw).extensions.brand);
+    expect(brand.primary).toBe('#00A0E9');
+    expect(brand.foreground).toMatch(/^#[0-9A-F]{6}$/i);
+    expect(a.notes.map((n) => n.code)).toContain('brandForegroundAdded');
+  });
+
+  it('leaves out a null entity and a collection section the app has no place for', () => {
+    const p = pack();
+    p.entities.splice(3, 0, null);
+    const a = analyze(p);
+    expect(a.canImport).toBe(true);
+    expect(a.notes.find((n) => n.code === 'nullDropped')?.detail).toBe('entities[3]');
+    const c = analyze({ ...pack(), extensions: { collection: { asOf: '2026-11-10', webSearch: 'blocked', webSearchReason: 'policy', sections: [
+      ...COLLECTION_SECTIONS.map((key) => ({ key, status: 'partial', sourceIds: [], missingFields: [], reason: 'r', nextAction: 'n' })),
+      { key: 'okr', status: 'partial', sourceIds: [], missingFields: [], reason: 'r', nextAction: 'n' },
+    ] } } });
+    expect(c.canImport).toBe(true);
+    expect(c.notes.find((n) => n.code === 'valueDropped')?.detail).toContain('"okr"');
+  });
+
+  it('one broken source is one problem: the references to it depend on it and stay out of the fix prompt', () => {
+    const p = pack();
+    first(p, 'source').url = 'not a url';
+    const a = analyze(p);
+    const errs = errors(a);
+    const roots = errs.filter((e) => !e.dependsOn);
+    expect(roots).toHaveLength(1);
+    expect(roots[0]!.code).toBe('ENTITY_SCHEMA');
+    expect(errs.length).toBeGreaterThan(10);
+    expect(errs.filter((e) => e.dependsOn).every((e) => e.dependsOn === roots[0]!.path)).toBe(true);
+    expect(buildFixPrompt(a.verify!.problems, 'en')).toContain('Problems (1)');
+  });
+
+  it('PARTs: key order and "PART k/N" labels do not conflict; a manifest beside pack.json is not a part', () => {
+    const answers = copilotAnswers();
+    const reordered = answers[0]!.replace(/"part": "1\/(\d+)"/, '"part": "PART 1/$1"');
+    const { name, industry } = sourcedSample.company;
+    // PART 2 repeats the company with its keys in another order (a model retyping it).
+    const part2 = answers[1]!.replace(/("part": "2\/\d+",)/, `$1 "company": ${JSON.stringify({ industry, name })},`);
+    expect(part2).toContain('"company"');
+    const a = analyzeImport([{ name: 'a', text: [reordered, part2, ...answers.slice(2)].join('\n') }]);
+    expect(a.notes.filter((n) => n.code === 'conflict' || n.code === 'partMissing')).toEqual([]);
+    expect(a.canImport).toBe(true);
+    const withManifest = analyzeImport([{ name: 'pack.json', text: JSON.stringify(sourcedSample) }, { name: 'manifest.json', text: JSON.stringify({ packId: 'other', files: ['pack.json'] }) }]);
+    expect(withManifest.files.map((f) => f.status)).toEqual(['used', 'unrecognized']);
+    expect(withManifest.canImport).toBe(true);
+  });
+
+  it('checks the pack as it will be stored: merged into the company\'s shared data', () => {
+    const existing = splitPack(pack()).company;
+    const incoming = pack();
+    incoming.regions = [...incoming.regions, { id: 'region-hokkaido', name: { ja: '北海道', en: 'Hokkaido' } }];
+    incoming.optimization.regionDemandT = [...incoming.optimization.regionDemandT, 10];
+    for (const k of ['transportCostPerT', 'leadTimeDays', 'co2TransportPerT', 'currentAllocation']) incoming.optimization[k] = incoming.optimization[k].map((r: number[]) => [...r, 1]);
+    expect(verifyPack(incoming).ok).toBe(true);
+    expect(composedImportProblems(existing, incoming, 'keep').map((p) => p.code)).toContain('OPTIMIZATION');
+    expect(composedImportProblems(existing, incoming, 'incoming')).toEqual([]);
+    expect(composedImportProblems(null, incoming, 'keep')).toEqual([]);
+    expect(composedImportProblems(existing, pack(), 'keep')).toEqual([]);
   });
 });
 

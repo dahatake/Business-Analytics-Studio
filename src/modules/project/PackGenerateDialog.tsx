@@ -10,10 +10,13 @@ import { AiLiveError, aiLive, preflight, readLedger, rebindLedgerScope } from '.
 import { jstDay } from '../../ai/budget.ts';
 import { PACK_BUILD_TIMEOUT_MS, PER_USE_LIMITS, workIqAllowedFor, workIqRequiredFor } from '../../ai/policy.ts';
 import { recordsOfScope, summarizeTokens, type TokenTotals } from '../../ai/tokenUsage.ts';
-import { isReadableFile, preparePackLogo, withoutPackLogo } from '../../data/packImport.ts';
+import { composedImportProblems, isReadableFile, preparePackLogo, withoutPackLogo } from '../../data/packImport.ts';
+import { decodeText } from '../../data/textDecode.ts';
+import { problemText } from '../../data/problemText.ts';
+import { createDestination, removeDestination, type CreatedDestination } from './importDestination.ts';
 import { anchorFreshness } from '../../data/companyAnchor.ts';
 import { NewsRequest } from '../../data/news.ts';
-import { importedPackMeta, loadImportedPack, saveImportedPack } from '../../data/packStore.ts';
+import { importedPackMeta, loadCompanyLayer, loadImportedPack, saveImportedPack } from '../../data/packStore.ts';
 import { useI18n, type Lang } from '../../i18n/index.ts';
 import { MAX_PROJECTS_PER_COMPANY, useProjects } from '../../state/projects.ts';
 import { latestCompanyAnchor } from '../../state/companyAnchors.ts';
@@ -245,38 +248,20 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
     for (const f of Array.from(files)) {
       if (!isReadableFile(f.name, f.type)) { notes.push(t('proj.gen.fileUnsupported', { name: f.name })); continue; }
       if (f.size > MAX_FILE_BYTES) { notes.push(t('proj.gen.fileTooLarge', { name: f.name })); continue; }
-      added.push({ name: f.name, text: (await f.text()).replace(/^\uFEFF/, '') });
+      added.push({ name: f.name, text: decodeText(new Uint8Array(await f.arrayBuffer())).text });
     }
     setMaterials((m) => [...m, ...added.filter((a) => !m.some((x) => x.name === a.name))]);
     setFileNotes(notes);
   };
 
   /** The project to save into; for a new target, also what was created so a failed save can undo exactly that. */
-  const resolveProject = (): { projectId: string; created: { companyId?: string; projectId?: string } } | null => {
+  const resolveProject = (): { projectId: string; created: CreatedDestination } | null => {
     if (target.kind === 'project') return { projectId: target.projectId, created: {} };
-    const { addCompany, addProject, deleteCompany } = useProjects.getState();
-    const name = companyName.trim();
-    let companyId = useProjects.getState().companies.find((c) => c.name === name)?.id;
-    let newCompany: string | undefined;
-    if (!companyId) {
-      const r = addCompany(name);
-      if (!r.ok) return null;
-      companyId = r.id;
-      newCompany = r.id;
-    }
-    const r = addProject(companyId, projectName.trim());
-    if (!r.ok) {
-      if (newCompany) deleteCompany(newCompany);
-      return null;
-    }
-    return { projectId: r.id, created: { ...(newCompany ? { companyId: newCompany } : {}), projectId: r.id } };
+    const r = createDestination(companyName, projectName);
+    return r.ok ? { projectId: r.projectId, created: r.created } : null;
   };
 
-  const rollback = (created: { companyId?: string; projectId?: string }) => {
-    const { deleteCompany, deleteProject } = useProjects.getState();
-    if (created.companyId) deleteCompany(created.companyId);
-    else if (created.projectId) deleteProject(created.projectId);
-  };
+  const rollback = removeDestination;
 
   /** Keep what was entered with the company (shared) and the project, so neither is typed again. */
   const remember = (projectId: string) => {
@@ -357,6 +342,17 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
       return;
     }
     const { projectId, created } = resolved;
+    const toSave = logoApproved && logoBytes ? preparePackLogo(result.pack, true, logoBytes) : withoutPackLogo(result.pack);
+    // FR-346: the project shows the pack merged into the company's shared data; never store a merge that breaks it.
+    const companyId = useProjects.getState().projects.find((p) => p.id === projectId)?.companyId;
+    const mergeErrors = composedImportProblems(companyId ? await loadCompanyLayer(companyId).catch(() => null) : null, toSave, 'keep');
+    if (mergeErrors.length) {
+      const tokens = runTokens();
+      rollback(created);
+      if (target.kind === 'project') rebindLedgerScope(runScope, target.projectId);
+      setPhase({ kind: 'error', code: 'saveFailed', detail: `${t('proj.pack.mergeProblems', { count: mergeErrors.length })} ${mergeErrors.slice(0, 5).map((p) => `${p.path}: ${problemText(p, lang).cause}`).join(' / ')}`, tokens });
+      return;
+    }
     try {
       await saveImportedPack({
         projectId,
@@ -366,7 +362,7 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
         entities: result.summary.entities,
         importedAt: new Date().toISOString(),
         files: [`generated:${settings.provider}`, ...materials.map((m) => m.name)],
-      }, logoApproved && logoBytes ? preparePackLogo(result.pack, true, logoBytes) : withoutPackLogo(result.pack), { company: 'keep' });
+      }, toSave, { company: 'keep' });
     } catch (err) {
       const tokens = runTokens();
       rollback(created);

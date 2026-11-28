@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { parseModelOutput } from '../ai/modelJson.ts';
-import { extractJson } from './packImport.ts';
+import { extractJson } from './jsonExtract.ts';
 import { appendAiPromptSuffix } from '../ai/promptSuffix.ts';
 
 const text = z.string().trim().min(1);

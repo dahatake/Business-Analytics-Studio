@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Button, Checkbox, Field, MessageBar, MessageBarBody, Select, Textarea } from '@fluentui/react-components';
 import { ArrowUpload20Regular } from '@fluentui/react-icons';
 import { anchorEvidenceChecks, anchorFreshness, companyAnchorPrompt, missingAnchorSections, parseCompanyAnchor } from '../../data/companyAnchor.ts';
+import { decodeText } from '../../data/textDecode.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { readCompanyAnchorDocument } from '../../state/companyAnchors.ts';
 import { useProjects, type Company } from '../../state/projects.ts';
@@ -52,7 +53,7 @@ export function CompanyAnchorPanel({ company }: { company: Company }) {
   const readFile = async (file: File) => {
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error(t('proj.anchor.fileTooLarge'));
-      setText(await file.text());
+      setText(decodeText(new Uint8Array(await file.arrayBuffer())).text);
       setIdentityOk(false);
       setEditing(true);
       setMessage(null);

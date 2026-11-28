@@ -1,6 +1,6 @@
 import { DelayCostExtension } from '../../data/extensionSchemas.ts';
 import type { DelayEstimate } from './deliverables.ts';
-import { PRIORITY_WEIGHTS } from './priorityAnalysis.ts';
+import { PRIORITY_WEIGHTS } from './priorityWeights.ts';
 import type { RobustnessSummary } from './priorityRobustness.ts';
 import { mulberry32, SIM_RUNS, triangular, triangularMean, type Range3 } from './simulate.ts';
 

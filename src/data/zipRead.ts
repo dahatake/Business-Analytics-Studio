@@ -1,4 +1,5 @@
 import { MAX_PACK_FILE_BYTES, type FileReport, type InputDoc } from './packImport.ts';
+import { decodeText } from './textDecode.ts';
 
 /** A zip from Copilot holds pack.json and README.md; more JSON entries than this is not a pack. */
 export const MAX_ZIP_JSON_ENTRIES = 20;
@@ -87,12 +88,36 @@ async function entryBytes(view: DataView, e: Entry): Promise<Uint8Array> {
   throw new Error(`compression method ${e.method} is not supported`);
 }
 
+/** A logo path as written in the pack ("./brand/logo.png", "brand\\logo.png") in the form zip entry names use. */
+const zipPath = (s: string) => s.normalize('NFC').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '');
+
+/**
+ * The entry a logo path means: exactly as written; relative to the folder of pack.json (a zip with a top folder);
+ * ignoring letter case; then the only file with that name. Two candidates at the same step are refused (ambiguous).
+ */
+function logoEntry(entries: Entry[], path: string): Entry | null {
+  const want = zipPath(path);
+  const files = entries.filter((e) => !e.name.endsWith('/') && !e.name.startsWith('__MACOSX/') && !zipPath(e.name).split('/').includes('..'));
+  const name = (e: Entry) => zipPath(e.name);
+  const folders = [...new Set(files.filter((e) => /(^|\/)pack\.json$/i.test(name(e))).map((e) => name(e).replace(/[^/]*$/, '')))];
+  const steps: ((e: Entry) => boolean)[] = [
+    (e) => name(e) === want,
+    (e) => folders.some((f) => name(e) === `${f}${want}`),
+    (e) => name(e).toLowerCase() === want.toLowerCase() || folders.some((f) => name(e).toLowerCase() === `${f}${want}`.toLowerCase()),
+    (e) => name(e).split('/').pop()!.toLowerCase() === want.split('/').pop()!.toLowerCase(),
+  ];
+  for (const step of steps) {
+    const hits = files.filter(step);
+    if (hits.length > 1) throw new Error('duplicate logo entries');
+    if (hits.length === 1) return hits[0]!;
+  }
+  return null;
+}
+
 /** Extract only the referenced image, after the user confirms its rights. */
 export async function readZipLogo(data: ArrayBuffer, path: string): Promise<Uint8Array | null> {
   const view = new DataView(data);
-  const entries = centralDirectory(view).filter((e) => e.name === path);
-  if (entries.length > 1) throw new Error('duplicate logo entries');
-  const entry = entries[0];
+  const entry = logoEntry(centralDirectory(view), path);
   if (!entry) return null;
   if (entry.size > MAX_PACK_FILE_BYTES || entry.size === 0xffffffff) throw new Error('logo is too large');
   if (entry.flags & 1) throw new Error('encrypted logo');
@@ -121,13 +146,13 @@ export async function readZipJson(zipName: string, data: ArrayBuffer): Promise<{
   if (json.length > MAX_ZIP_JSON_ENTRIES) {
     return { docs, rejected: [{ name: zipName, status: 'unsupported', fragments: 0, detail: `more than ${MAX_ZIP_JSON_ENTRIES} JSON entries` }] };
   }
-  const decoder = new TextDecoder('utf-8', { fatal: true });
   for (const e of json) {
     const name = `${zipName}/${e.name}`;
     if (e.size > MAX_PACK_FILE_BYTES || e.size === 0xffffffff) { rejected.push({ name, status: 'tooLarge', fragments: 0 }); continue; }
     if (e.flags & 1) { rejected.push({ name, status: 'unsupported', fragments: 0, detail: 'encrypted entry' }); continue; }
     try {
-      docs.push({ name, text: decoder.decode(await entryBytes(view, e)) });
+      const { text, encoding } = decodeText(await entryBytes(view, e));
+      docs.push({ name, text, ...(encoding !== 'utf-8' ? { encoding } : {}) });
     } catch (err) {
       rejected.push({ name, status: 'parseError', fragments: 0, detail: (err as Error).message });
     }

@@ -9,27 +9,32 @@ import { useProjects } from '../../state/projects.ts';
 import type { ProjectPackPreview } from './projectFile.ts';
 
 /** FR-346: what an import does to the company's shared data, and the user's choice for same-id conflicts. */
-export function SharedDataMerge({ diff, companyId, companyName, policy, onPolicy }: {
+export function SharedDataMerge({ diff, companyId, companyName, policy, onPolicy, recommended = 'keep', hint }: {
   diff: CompanyLayerDiff | null;
   companyId: string | undefined;
   companyName: string;
   policy: CompanyMergePolicy;
   onPolicy: (policy: CompanyMergePolicy) => void;
+  /** The choice marked as recommended (D-60: "incoming" when no other project uses the shared data). */
+  recommended?: CompanyMergePolicy;
+  /** Why that choice is recommended. */
+  hint?: string;
 }) {
   const { t } = useI18n();
   const projects = useProjects((s) => s.projects);
   if (!diff) return <p data-testid="pack-shared">{t('proj.pack.sharedNew')}</p>;
   const packs = importedPacks();
   const sharing = projects.filter((p) => p.companyId === companyId && packs[p.id]).length;
+  const label = (value: CompanyMergePolicy) => `${t(value === 'keep' ? 'proj.pack.sharedKeep' : 'proj.pack.sharedIncoming')}${value === recommended ? t('proj.pack.sharedRecommended') : ''}`;
   return (
     <div data-testid="pack-shared">
       <p>{t('proj.pack.sharedSummary', { company: companyName, projects: sharing, added: diff.added.length, identical: diff.identical, differing: diff.differing.length })}</p>
       {diff.differingOther.length > 0 && <p>{t('proj.pack.sharedOther', { items: diff.differingOther.map((k) => t(`proj.pack.sharedPart.${k}`)).join(t('ai.listSep')) })}</p>}
       {(diff.differing.length > 0 || diff.differingOther.length > 0) && (
-        <Field label={t('proj.pack.sharedPolicy')}>
+        <Field label={t('proj.pack.sharedPolicy')} hint={hint}>
           <RadioGroup value={policy} onChange={(_, d) => onPolicy(d.value as CompanyMergePolicy)} data-testid="pack-shared-policy">
-            <Radio value="keep" label={t('proj.pack.sharedKeep')} />
-            <Radio value="incoming" label={t('proj.pack.sharedIncoming')} />
+            <Radio value="keep" label={label('keep')} />
+            <Radio value="incoming" label={label('incoming')} />
           </RadioGroup>
         </Field>
       )}

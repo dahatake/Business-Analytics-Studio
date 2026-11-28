@@ -149,6 +149,76 @@ test.describe('data management: Project pack import (FR-302〜FR-304)', () => {
       }
     });
   }
+  test('a null entity or PARTs that disagree never blank the screen; disagreeing values become drafts', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await open(page, '/data');
+    const { pack } = copilotParts();
+    await page.getByTestId('pack-paste').fill(JSON.stringify({ ...pack, entities: [null, ...pack.entities] }));
+    await page.getByTestId('pack-check').click();
+    await expect(page.getByTestId('pack-verdict')).toContainText('検査に合格しました');
+    await expect(page.getByTestId('pack-notes')).toContainText('null');
+    const { name, industry } = pack.company;
+    const part1 = { ...pack, part: '1/2' };
+    const part2 = { part: '2/2', company: { ...{ industry, name }, name: { ja: '別の会社', en: 'Another company' } }, entities: [] };
+    await page.getByTestId('pack-paste').fill(`\`\`\`json\n${JSON.stringify(part1)}\n\`\`\`\n\`\`\`json\n${JSON.stringify(part2)}\n\`\`\``);
+    await page.getByTestId('pack-check').click();
+    // D-60: PARTs that disagree are not refused; the first value is a draft and the other is kept beside it.
+    await expect(page.getByTestId('pack-notes')).toContainText('最初に読んだ値をドラフトとして使います');
+    await expect(page.getByTestId('pack-drafts').locator('[data-testid="pack-draft-row"][data-kind="conflict"]')).toContainText('別の会社');
+    await expect(page.getByTestId('pack-verdict')).toContainText('検査に合格しました');
+    await expect(page.locator('main')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+  test('D-60: values that cannot be used as written are imported as recorded drafts; problems read in Japanese', async ({ page }) => {
+    await open(page, '/data');
+    const { pack } = copilotParts();
+    const withDrafts = { ...pack, extensions: { ...pack.extensions, workflow: { stages: [{ id: 's1', name: '受注', asIs: { people: 2.5 }, toBe: { change: 'automate' } }] } } };
+    await page.getByTestId('pack-paste').fill(JSON.stringify(withDrafts));
+    await page.getByTestId('pack-check').click();
+    await expect(page.getByTestId('pack-verdict')).toContainText('検査に合格しました');
+    const drafts = page.getByTestId('pack-drafts');
+    await expect(drafts).toContainText('推論したドラフト（2 件・要確認）');
+    await expect(drafts.locator('[data-testid="pack-draft-row"][data-kind="option"]')).toContainText('improve');
+    await expect(drafts.locator('[data-testid="pack-draft-row"][data-kind="integer"]')).toContainText('四捨五入');
+    await expect(page.getByTestId('pack-problems')).toContainText('ドラフトとして推論しました');
+    // A real error: the cause comes from the schema, in Japanese, and the action too.
+    const broken = { ...pack, entities: pack.entities.map((e: Record<string, unknown>) => (e.kind === 'kpi' ? { ...e, baseline: 'many' } : e)) };
+    await page.getByTestId('pack-paste').fill(JSON.stringify(broken));
+    await page.getByTestId('pack-check').click();
+    await expect(page.getByTestId('pack-verdict')).toContainText('取り込めません');
+    const row = page.getByTestId('pack-problems').locator('tbody tr', { hasText: 'baseline' }).first();
+    await expect(row).toContainText('無効な入力');
+    await expect(row).toContainText('示した項目を直してください');
+    expect(await scan(page)).toEqual([]);
+  });
+
+  test('importing a corrected pack again applies the corrections to the shared company data by default', async ({ page }) => {
+    await open(page, '/data');
+    const { pack } = copilotParts();
+    const importPack = async (p: unknown, project?: string) => {
+      await page.getByTestId('pack-paste').fill(JSON.stringify(p));
+      await page.getByTestId('pack-check').click();
+      await page.getByTestId('pack-check-approved').check();
+      await page.getByTestId('pack-check-classified').check();
+      await page.getByTestId('pack-check-people').check();
+      if (project) await page.getByTestId('pack-dest-project').fill(project);
+    };
+    await importPack(pack, '再取り込み');
+    await page.getByTestId('pack-import-apply').click();
+    await expect(page.getByTestId('pack-imported-notice')).toContainText('Fabrikam 精工-再取り込み', { timeout: 4000 });
+    const corrected = { ...pack, entities: pack.entities.map((e: Record<string, unknown>) => (e.id === 'site-gifu' ? { ...e, name: { ja: '岐阜第一工場', en: 'Gifu Plant 1' } } : e)) };
+    await importPack(corrected);
+    await expect(page.getByTestId('pack-shared-policy').getByRole('radio', { name: /このパックの内容で上書きする（推奨）/ })).toBeChecked();
+    await expect(page.getByTestId('pack-shared')).toContainText('既定でこのパックの内容を使います');
+    // The import restarts the app on the stored pack; wait for that reload before navigating.
+    const reloaded = page.waitForEvent('load');
+    await page.getByTestId('pack-import-apply').click();
+    await reloaded;
+    await expect(page.getByTestId('pack-imported-notice')).toBeVisible({ timeout: 4000 });
+    await page.evaluate(() => { window.location.hash = '/directory'; });
+    await expect(page.locator('main#main')).toContainText('岐阜第一工場');
+  });
   test('a missing approved logo can be supplied separately', async ({ page }) => {
     await open(page, '/data');
     const basePack = copilotParts().pack;

@@ -485,3 +485,24 @@ export const CoreObjectExtension = z.object({
   criteria: z.array(z.object({ id: z.string(), label: z.string() }).passthrough()).optional(),
   reason: z.string().optional(),
 }).passthrough();
+
+/**
+ * D-60: values inferred at import instead of failing it (a PART conflict, an enum value outside the list, a fraction
+ * of a headcount, an empty required text). Each keeps where it is, what the input said, what was used and why, so a
+ * person confirms it; the screens never present a draft as a fact.
+ */
+export const IMPORT_DRAFT_KINDS = ['conflict', 'option', 'integer', 'range', 'text'] as const;
+export const ImportDraftsExtension = z.object({
+  items: z.array(z.object({
+    path: z.string().min(1),
+    kind: z.enum(IMPORT_DRAFT_KINDS),
+    original: z.unknown().optional(),
+    value: z.unknown().optional(),
+    /** conflict: the other values found for the same place (in the order they were read). */
+    alternatives: z.array(z.unknown()).optional(),
+    reason: z.string().min(1),
+    confidence: z.enum(['high', 'low']),
+    at: z.iso.date(),
+  }).passthrough()),
+}).passthrough();
+export type ImportDraftsExtension = z.infer<typeof ImportDraftsExtension>;

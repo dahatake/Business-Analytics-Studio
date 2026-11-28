@@ -823,9 +823,10 @@ test.describe('step deliverables and to-do band', () => {
     const progress = dialog.getByTestId('dlv-draft-progress');
     await expect(page.getByTestId('ai-live-confirm')).toHaveCount(0);
     await expect(progress).toHaveAttribute('data-stage', 'generate');
-    await expect(progress).toHaveAttribute('data-activity', 'fields');
-    await expect(progress.getByRole('status')).toHaveText('成果物の各項目を作成しています…');
-    await expect(progress.getByTestId('dlv-draft-progress-detail')).toContainText('2 回のうち 1 回目');
+    // As-Is drafts the business process first (FR-380), then the fields and the tasks (D-44): three named phases.
+    await expect(progress).toHaveAttribute('data-activity', 'process');
+    await expect(progress.getByRole('status')).toHaveText('業務プロセス（現状とあるべき姿）を作成しています…');
+    await expect(progress.getByTestId('dlv-draft-progress-detail')).toContainText('作業 3 件のうち 1 件目');
     await expect(progress.locator('[data-step="confirm"]')).toHaveAttribute('data-status', 'done');
     await expect(progress.locator('[data-step="generate"]')).toHaveAttribute('data-status', 'running');
     await expect(progress.getByTestId('dlv-draft-progress-bar')).toBeVisible();
@@ -985,7 +986,8 @@ test.describe('step deliverables and to-do band', () => {
     await fakeAi(page);
     await page.locator('.proj-step[data-step="deliverable"]').click();
     const band = page.getByTestId('dlv-band');
-    await expect(band).toContainText('ステップ 5/5: 要求定義・計画');
+    // The band names its deliverable; the step itself is shown by the stepper (band redesign, 2026-11-27).
+    await expect(band).toHaveAttribute('data-step', 'deliverable');
     await expect(band).toContainText('成果物: 要求定義書・プロジェクト計画書');
     await expect(page.getByTestId('dlv-todo-plan-schedule')).toHaveAttribute('data-done', 'true');
     await openStepDraft(page);

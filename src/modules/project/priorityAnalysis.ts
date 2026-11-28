@@ -1,4 +1,5 @@
-import { rankIssues, type PriorityWeights } from '../../domain/priority.ts';
+import { rankIssues } from '../../domain/priority.ts';
+import { PRIORITY_WEIGHTS } from './priorityWeights.ts';
 import type { EntityOf } from '../../data/schema.ts';
 import { analyzeRobustness, summarizeRobustness, type RobustnessSummary } from './priorityRobustness.ts';
 import { analyzeCostOfDelay, methodReadiness, summarizeCostOfDelay, type CostOfDelaySummary, type ReadinessRow } from './costOfDelay.ts';
@@ -142,7 +143,7 @@ export interface PriorityAnalysis {
   triage?: TriageSummary;
 }
 
-export const PRIORITY_WEIGHTS: PriorityWeights = { impact: 60, feasibility: 40 };
+export { PRIORITY_WEIGHTS } from './priorityWeights.ts';
 
 export function analyzeCandidates(inputs: PriorityInput[]): { candidates: PriorityCandidate[]; stats: PriorityStats } {
   const byId = new Map(inputs.map((i) => [i.id, i]));

@@ -2,11 +2,15 @@ import { z } from 'zod';
 import { CustomerPack, Entity, LText, type EntityKind } from './schema.ts';
 import { samplePack } from './sample.ts';
 import { EXTENSION_SCHEMAS, verifyPack, type Problem, type VerifyResult } from './verify.ts';
-import { dropRejectedNulls } from '../ai/modelJson.ts';
+import { dropRejectedNulls, inferModelDrafts, repairModelShape, type ShapeFix } from '../ai/modelJson.ts';
 import { parseDecisionReport, type ReportImport } from './reportImport.ts';
-import type { DecisionReport } from './extensionSchemas.ts';
-import { DEFAULT_PRIMARY, parseBrand } from '../modules/ops/brand.ts';
+import { ImportDraftsExtension, METRIC_FIELDS, type DecisionReport } from './extensionSchemas.ts';
+import { COLLECTION_SECTIONS, LEGACY_COLLECTION_SECTIONS } from './collection.ts';
+import { BrandProfile, DEFAULT_PRIMARY, parseBrand } from '../modules/ops/brand.ts';
+import { CONTRAST_TEXT, contrastRatio, ensureContrast, isHex, LIGHT_BG, normalizeHex } from '../modules/ops/color.ts';
+import { composePack, mergeCompanyLayers, splitPack, type CompanyLayer, type CompanyMergePolicy } from './packLayers.ts';
 import { appendAiPromptSuffix } from '../ai/promptSuffix.ts';
+import { extractJson } from './jsonExtract.ts';
 
 /**
  * FR-302〜FR-304: turn files or a pasted Microsoft 365 Copilot answer into one Project pack.
@@ -22,6 +26,8 @@ export const FIX_PROMPT_MAX_PROBLEMS = 50;
 export interface InputDoc {
   name: string;
   text: string;
+  /** How the file was decoded when it was not plain UTF-8 (shown to the user). */
+  encoding?: string;
 }
 
 export type FileStatus = 'used' | 'unrecognized' | 'parseError' | 'tooLarge' | 'unsupported';
@@ -32,12 +38,15 @@ export interface FileReport {
   fragments: number;
   /** Parser message (English, technical) for parseError. */
   detail?: string;
+  /** The text encoding the file was read in, when it was not UTF-8. */
+  encoding?: string;
 }
 
 export type NoteCode =
   | 'langFilled' | 'sourceIdsAdded' | 'classificationDefaulted' | 'authorDefaulted' | 'worldTypeFilled'
   | 'illustrationFilled' | 'numberParsed' | 'packIdGenerated' | 'isSampleDefaulted' | 'regionsDefaulted'
-  | 'flowsDefaulted' | 'nullDropped' | 'duplicateDropped' | 'partMissing' | 'conflict' | 'reportRead' | 'industryNotStated';
+  | 'flowsDefaulted' | 'nullDropped' | 'duplicateDropped' | 'partMissing' | 'conflict' | 'reportRead' | 'industryNotStated'
+  | 'shapeRepaired' | 'idNormalized' | 'valueDropped' | 'brandForegroundAdded' | 'conflictDrafted' | 'draftInferred' | 'jsonRelaxed';
 
 /** A change made to the shape (not the facts) of the input, shown to the user before import. */
 export interface Note {
@@ -119,48 +128,7 @@ export interface ImportAnalysis {
 
 /* ---------- 1. Extract JSON from files or a pasted answer ---------- */
 
-const FENCE = /```[ \t]*([A-Za-z]*)[^\n]*\n([\s\S]*?)```/g;
-
-export interface ExtractResult {
-  values: unknown[];
-  errors: string[];
-}
-
-/** ```json blocks first (a Copilot answer mixes prose and code); otherwise the whole text, then the outermost {...}. */
-export function extractJson(text: string): ExtractResult {
-  const clean = text.replace(/^\uFEFF/, '');
-  const values: unknown[] = [];
-  const errors: string[] = [];
-  const blocks = [...clean.matchAll(FENCE)];
-  const tryParse = (s: string, label: string, required: boolean) => {
-    try {
-      values.push(JSON.parse(s));
-    } catch (err) {
-      if (required) errors.push(`${label}: ${(err as Error).message}`);
-    }
-  };
-  if (blocks.length) {
-    blocks.forEach((m, i) => {
-      const lang = (m[1] ?? '').toLowerCase();
-      const body = (m[2] ?? '').trim();
-      const looksJson = body.startsWith('{') || body.startsWith('[');
-      if (lang && !lang.startsWith('json')) return;
-      if (!looksJson) return;
-      tryParse(body, `block ${i + 1}`, true);
-    });
-    return { values, errors };
-  }
-  const trimmed = clean.trim();
-  if (!trimmed) return { values, errors };
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    tryParse(trimmed, 'text', true);
-    return { values, errors };
-  }
-  const first = trimmed.indexOf('{');
-  const last = trimmed.lastIndexOf('}');
-  if (first >= 0 && last > first) tryParse(trimmed.slice(first, last + 1), 'text', true);
-  return { values, errors };
-}
+export { extractJson, type ExtractResult } from './jsonExtract.ts';
 
 /* ---------- 2. Classify and merge parts ---------- */
 
@@ -169,33 +137,53 @@ const SCALAR_KEYS = ['packId', 'company', 'isSample', 'optimization'] as const;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isEntityLike = (v: unknown) => isRecord(v) && typeof v.kind === 'string';
+/** "1/3", "PART 1/3", "Part 1 of 3", full-width digits. */
+const PART_LABEL = /^\s*(?:part\s*)?(\d+)\s*(?:\/|of)\s*(\d+)\s*$/i;
 
 type Part = { order: number; total: number | null; label: string | null; value: Record<string, unknown> };
 
-/** A pack part, a bare entity array or a single entity become pack parts; anything else is unrecognized. */
+/**
+ * A pack part, a bare entity array or a single entity become pack parts; anything else is unrecognized. An object whose
+ * only pack key is packId (a manifest or metadata file next to pack.json) carries no pack data and is not a part.
+ */
 export function toPart(value: unknown, fallbackOrder: number): Part | null {
   if (Array.isArray(value)) {
     return value.length > 0 && value.every(isEntityLike) ? { order: fallbackOrder, total: null, label: null, value: { entities: value } } : null;
   }
   if (!isRecord(value)) return null;
-  if (PACK_KEYS.some((k) => k in value)) {
-    const m = typeof value.part === 'string' ? /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(value.part) : null;
+  if ('part' in value || PACK_KEYS.some((k) => k !== 'packId' && k in value)) {
+    const m = typeof value.part === 'string' ? PART_LABEL.exec(value.part.normalize('NFKC')) : null;
     return { order: m ? Number(m[1]) : fallbackOrder, total: m ? Number(m[2]) : null, label: m ? `${m[1]}/${m[2]}` : null, value };
   }
   if (isEntityLike(value) && typeof value.id === 'string') return { order: fallbackOrder, total: null, label: null, value: { entities: [value] } };
   return null;
 }
 
-const stable = (v: unknown) => JSON.stringify(v);
+/** Key order does not matter: Python's json.dumps and a model retyping a PART order keys differently. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (isRecord(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'undefined';
+}
 
-export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes: Note[] } {
+/** D-60: two values read for the same place. The first one read is used as a draft; the others are kept beside it. */
+export interface MergeConflict { path: string; kept: unknown; alternatives: unknown[] }
+
+export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes: Note[]; conflicts: MergeConflict[] } {
   const notes: Note[] = [];
-  const conflicts: string[] = [];
+  // Structural problems (unreadable PART numbers, a list that is not a list) cannot be drafted: the answer is incomplete.
+  const broken: string[] = [];
+  const valueConflicts = new Map<string, MergeConflict>();
+  const conflict = (path: string, kept: unknown, other: unknown) => {
+    const c = valueConflicts.get(path) ?? { path, kept, alternatives: [] };
+    if (stable(other) !== stable(c.kept) && !c.alternatives.some((a) => stable(a) === stable(other))) c.alternatives.push(other);
+    valueConflicts.set(path, c);
+  };
   const sorted = [...parts].sort((a, b) => a.order - b.order);
   const totals = new Set(sorted.map((p) => p.total).filter((t): t is number => t !== null));
   if (totals.size) {
     if (totals.size > 1 || sorted.some((p) => p.total !== null && (!Number.isSafeInteger(p.order) || !Number.isSafeInteger(p.total) || p.order < 1 || p.order > p.total || p.total > 10000))) {
-      conflicts.push('PART numbering');
+      broken.push('PART numbering');
     }
     const total = Math.max(...totals);
     const seen = new Set(sorted.filter((p) => p.label).map((p) => p.order));
@@ -203,21 +191,15 @@ export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes
     if (missing.length) notes.push({ code: 'partMissing', count: missing.length, detail: missing.map((n) => `PART ${n}/${total}`).join(', ') });
   }
   const raw: Record<string, unknown> = {};
-  const numberedParts = new Map<string, string>();
   for (const p of sorted) {
-    if ('part' in p.value && p.label === null) conflicts.push('PART numbering');
-    if (p.label) {
-      const previous = numberedParts.get(p.label);
-      if (previous !== undefined && previous !== stable(p.value)) conflicts.push(`PART ${p.label}`);
-      numberedParts.set(p.label, stable(p.value));
-    }
+    if ('part' in p.value && p.label === null) broken.push('PART numbering');
     for (const key of ['entities', 'regions', 'flows'] as const) {
-      if (key in p.value && !Array.isArray(p.value[key])) conflicts.push(`${key}: expected an array`);
+      if (key in p.value && !Array.isArray(p.value[key])) broken.push(`${key}: expected an array`);
     }
     for (const key of SCALAR_KEYS) {
       if (!(key in p.value)) continue;
       if (!(key in raw)) raw[key] = p.value[key];
-      else if (stable(raw[key]) !== stable(p.value[key])) conflicts.push(key);
+      else if (stable(raw[key]) !== stable(p.value[key])) conflict(key, raw[key], p.value[key]);
     }
   }
   const mergeExtension = (previous: unknown, next: unknown, path: string): unknown => {
@@ -233,7 +215,7 @@ export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes
       }
       return merged;
     }
-    conflicts.push(path);
+    conflict(path, previous, next);
     return previous;
   };
   for (const p of sorted) {
@@ -244,6 +226,7 @@ export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes
   const concat = (key: 'entities' | 'flows') => {
     const out: unknown[] = [];
     const seen = new Set<string>();
+    const byId = new Map<string, unknown>();
     for (const p of sorted) {
       const list = p.value[key];
       if (!Array.isArray(list)) continue;
@@ -254,6 +237,13 @@ export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes
           continue;
         }
         seen.add(s);
+        // The same entity written twice with different values (a model repeating it while continuing): one is kept.
+        const id = key === 'entities' && isRecord(item) && typeof item.id === 'string' ? item.id : null;
+        if (id !== null && byId.has(id)) {
+          conflict(`entities[${id}]`, byId.get(id), item);
+          continue;
+        }
+        if (id !== null) byId.set(id, item);
         out.push(item);
       }
     }
@@ -270,16 +260,17 @@ export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes
         const id = isRecord(r) && typeof r.id === 'string' ? r.id : stable(r);
         if (!regions.has(id)) regions.set(id, r);
         else if (stable(regions.get(id)) === stable(r)) dropped++;
-        else conflicts.push(`regions.${id}`);
+        else conflict(`regions[${id}]`, regions.get(id), r);
       }
     }
     raw.regions = [...regions.values()];
   }
   if (dropped) notes.push({ code: 'duplicateDropped', count: dropped });
-  if (conflicts.length) notes.push({ code: 'conflict', count: conflicts.length, detail: [...new Set(conflicts)].join(', ') });
-  return { raw, notes };
+  if (broken.length) notes.push({ code: 'conflict', count: new Set(broken).size, detail: [...new Set(broken)].join(', ') });
+  const conflicts = [...valueConflicts.values()];
+  if (conflicts.length) notes.push({ code: 'conflictDrafted', count: conflicts.length, detail: conflicts.map((c) => c.path).slice(0, 20).join(', ') });
+  return { raw, notes, conflicts };
 }
-
 /* ---------- 3. Normalize the shape (never invent facts) ---------- */
 
 type Shape = Record<string, z.ZodType>;
@@ -288,7 +279,7 @@ const optionShapes: Map<string, Shape> = new Map(
 );
 /** Bilingual fields per kind, read from the schema so this never drifts from src/data/schema.ts. */
 const LTEXT_FIELDS: Map<string, string[]> = new Map(
-  [...optionShapes].map(([kind, shape]) => [kind, Object.keys(shape).filter((k) => shape[k] === LText)]),
+  [...optionShapes].map(([kind, shape]) => [kind, Object.keys(shape).filter((k) => shape[k] === LText || (shape[k] instanceof z.ZodOptional && (shape[k] as z.ZodOptional<z.ZodType>).unwrap() === LText))]),
 );
 const NUMBER_FIELDS: Map<string, string[]> = new Map(
   [...optionShapes].map(([kind, shape]) => [kind, Object.keys(shape).filter((k) => shape[k] instanceof z.ZodNumber || (shape[k] instanceof z.ZodOptional && (shape[k] as z.ZodOptional<z.ZodType>).unwrap() instanceof z.ZodNumber))]),
@@ -321,7 +312,7 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
-export function normalizePack(input: Record<string, unknown>, now: Date = new Date()): { pack: Record<string, unknown>; notes: Note[] } {
+export function normalizePack(input: Record<string, unknown>, now: Date = new Date(), conflicts: readonly MergeConflict[] = []): { pack: Record<string, unknown>; notes: Note[] } {
   const counts = new Map<NoteCode, number>();
   const bump = (code: NoteCode, n = 1) => counts.set(code, (counts.get(code) ?? 0) + n);
   // D-57: a model writes null for "unknown"; where the schema has no null, it means the field was left out.
@@ -332,6 +323,14 @@ export function normalizePack(input: Record<string, unknown>, now: Date = new Da
     return r.value;
   };
   const pack = structuredClone(dropNulls(PackShell, input, '')) as Record<string, unknown>;
+  // An entity written as null is an entity left out (the list item itself, which PackShell's unknown[] accepts).
+  if (Array.isArray(pack.entities)) {
+    pack.entities = pack.entities.flatMap((e, i) => {
+      if (e !== null) return [e];
+      nullPaths.push(`entities[${i}]`);
+      return [];
+    });
+  }
   if (Array.isArray(pack.entities)) pack.entities = pack.entities.map((e, i) => dropNulls(Entity, e, `entities[${i}]`));
   if (isRecord(pack.extensions)) {
     const ext = pack.extensions;
@@ -396,7 +395,8 @@ export function normalizePack(input: Record<string, unknown>, now: Date = new Da
       }
     }
     if (!Array.isArray(e.sourceIds)) {
-      e.sourceIds = [];
+      // One id written without its list is kept; anything else becomes the empty list (verify then asks for sources).
+      e.sourceIds = typeof e.sourceIds === 'string' && e.sourceIds.trim() ? [e.sourceIds] : [];
       bump('sourceIdsAdded');
     }
     if (e.classification === undefined) {
@@ -420,10 +420,187 @@ export function normalizePack(input: Record<string, unknown>, now: Date = new Da
   }
   // Keys of the pack only; the part marker is not part of the schema.
   delete pack.part;
-  const order: NoteCode[] = ['packIdGenerated', 'isSampleDefaulted', 'regionsDefaulted', 'flowsDefaulted', 'nullDropped', 'langFilled', 'numberParsed', 'worldTypeFilled', 'sourceIdsAdded', 'classificationDefaulted', 'authorDefaulted', 'illustrationFilled'];
+
+  // D-59: values in another notation than the schema's, and the shapes the Copilot prompt can be read as.
+  const repaired: string[] = [];
+  const dropped: string[] = [];
+  const record = (at: string, fixes: ShapeFix[]) => {
+    for (const f of fixes) {
+      const where = `${at}${f.path.map((k) => (typeof k === 'number' ? `[${k}]` : `.${k}`)).join('')}`.replace(/^\./, '');
+      if (f.kind === 'empty' || f.kind === 'partialDate') dropped.push(`${where}=${JSON.stringify(f.from)}`);
+      else repaired.push(`${where} (${f.kind})`);
+    }
+  };
+  if (isRecord(pack.extensions)) repaired.push(...extensionNotation(pack.extensions));
+  const shell = repairModelShape(PackShell, pack, { bilingual: true });
+  if (shell.fixes.length) {
+    Object.assign(pack, shell.value as Record<string, unknown>);
+    record('', shell.fixes);
+  }
+  pack.entities = (pack.entities as unknown[]).map((e, i) => {
+    const r = repairModelShape(Entity, e, { bilingual: true });
+    record(`entities[${i}]`, r.fixes);
+    return r.value;
+  });
+  if (isRecord(pack.extensions)) {
+    const ext = pack.extensions;
+    const schemas: [string, z.ZodType][] = [...Object.entries(EXTENSION_SCHEMAS), ['brand', BrandProfile]];
+    for (const [key, schema] of schemas) {
+      if (ext[key] === undefined) continue;
+      const r = repairModelShape(schema, ext[key], { bilingual: key === 'brand' });
+      record(`extensions.${key}`, r.fixes);
+      ext[key] = r.value;
+    }
+    dropped.push(...unknownCollectionSections(ext));
+  }
+  const renamed = normalizeEntityIds(pack);
+  const foreground = addBrandForeground(pack);
+  const inferred = inferDrafts(pack, now, conflicts);
+  if (repaired.length) bump('shapeRepaired', repaired.length);
+  if (renamed.length) bump('idNormalized', renamed.length);
+  if (dropped.length) bump('valueDropped', dropped.length);
+  if (foreground) bump('brandForegroundAdded');
+  if (inferred.length) bump('draftInferred', inferred.length);
+  const details: Partial<Record<NoteCode, string[]>> = {
+    nullDropped: nullPaths, shapeRepaired: repaired, idNormalized: renamed, valueDropped: dropped, brandForegroundAdded: foreground ? [foreground] : [], draftInferred: inferred,
+  };
+  const order: NoteCode[] = ['packIdGenerated', 'isSampleDefaulted', 'regionsDefaulted', 'flowsDefaulted', 'nullDropped', 'valueDropped', 'langFilled', 'numberParsed', 'shapeRepaired', 'idNormalized', 'brandForegroundAdded', 'draftInferred', 'worldTypeFilled', 'sourceIdsAdded', 'classificationDefaulted', 'authorDefaulted', 'illustrationFilled'];
   return { pack, notes: order.filter((c) => counts.has(c)).map((code) => ({
-    code, count: counts.get(code)!, ...(code === 'nullDropped' ? { detail: nullPaths.slice(0, 20).join(', ') } : {}),
+    code, count: counts.get(code)!, ...(details[code]?.length ? { detail: details[code].slice(0, 20).join(', ') } : {}),
   })) };
+}
+
+/**
+ * D-60: what the schema still rejects after the shape repair is replaced by an inferred draft (inferModelDrafts), and
+ * every PART conflict keeps its first value; both are recorded in extensions.importDrafts (with the earlier ones of a
+ * re-imported pack) so a person confirms them. Returns "path: original→value" per inferred draft.
+ */
+function inferDrafts(pack: Record<string, unknown>, now: Date, conflicts: readonly MergeConflict[]): string[] {
+  const at = now.toISOString().slice(0, 10);
+  const items: ImportDraftsExtension['items'] = conflicts.map((c) => ({
+    path: c.path, kind: 'conflict', value: c.kept, alternatives: c.alternatives, reason: 'firstRead', confidence: 'low', at,
+  }));
+  const shown: string[] = [];
+  const where = (base: string, path: (string | number)[]) => `${base}${path.map((k) => (typeof k === 'number' ? `[${k}]` : `.${k}`)).join('')}`.replace(/^\./, '');
+  const infer = (schema: z.ZodType, value: unknown, base: string) => {
+    const r = inferModelDrafts(schema, value);
+    for (const d of r.drafts) {
+      const path = where(base, d.path);
+      items.push({ path, kind: d.kind, original: d.from, value: d.to, reason: d.reason, confidence: d.confidence, at });
+      shown.push(`${path}: ${JSON.stringify(d.from)}→${JSON.stringify(d.to)}`);
+    }
+    return r.value;
+  };
+  Object.assign(pack, infer(PackShell, pack, '') as Record<string, unknown>);
+  pack.entities = (pack.entities as unknown[]).map((e, i) => infer(Entity, e, `entities[${isRecord(e) && typeof e.id === 'string' ? e.id : i}]`));
+  if (isRecord(pack.extensions)) {
+    const ext = pack.extensions;
+    const schemas: [string, z.ZodType][] = [...Object.entries(EXTENSION_SCHEMAS).filter(([key]) => key !== 'importDrafts'), ['brand', BrandProfile]];
+    for (const [key, schema] of schemas) if (ext[key] !== undefined) ext[key] = infer(schema, ext[key], `extensions.${key}`);
+  }
+  if (items.length) {
+    const ext = isRecord(pack.extensions) ? pack.extensions : (pack.extensions = {});
+    const earlier = ImportDraftsExtension.safeParse(ext.importDrafts);
+    ext.importDrafts = { items: [...(earlier.success ? earlier.data.items : []), ...items] };
+  }
+  return shown;
+}
+
+/**
+ * The Copilot prompt asks for evidence on "each metrics and laborCostPerHourJpy"; a model may write it as one object
+ * beside the numbers. Moved to where the schema keeps it (laborCostEvidence, evidence per metric field); nothing is added.
+ */
+function extensionNotation(ext: Record<string, unknown>): string[] {
+  const changes: string[] = [];
+  const wf = ext.workflow;
+  if (!isRecord(wf)) return changes;
+  const labor = wf.laborCostPerHourJpy;
+  if (isRecord(labor) && typeof labor.value === 'number') {
+    if (wf.laborCostEvidence === undefined && labor.evidence !== undefined) wf.laborCostEvidence = labor.evidence;
+    wf.laborCostPerHourJpy = labor.value;
+    changes.push('extensions.workflow.laborCostPerHourJpy (evidence)');
+  }
+  (Array.isArray(wf.stages) ? wf.stages : []).forEach((stage, i) => {
+    if (!isRecord(stage)) return;
+    const metrics: [string, unknown][] = [['asIs', stage.asIs], ['toBe.metrics', isRecord(stage.toBe) ? stage.toBe.metrics : undefined]];
+    for (const [at, m] of metrics) {
+      if (!isRecord(m) || !isRecord(m.evidence) || typeof m.evidence.status !== 'string') continue;
+      const single = m.evidence;
+      const fields = METRIC_FIELDS.filter((f) => m[f] !== undefined);
+      if (!fields.length) continue;
+      m.evidence = Object.fromEntries(fields.map((f) => [f, structuredClone(single)]));
+      changes.push(`extensions.workflow.stages[${i}].${at}.evidence (evidence)`);
+    }
+  });
+  return changes;
+}
+
+/** Sections the app has no place for (e.g. "okr" reported out of diligence) are left out instead of failing the pack. */
+function unknownCollectionSections(ext: Record<string, unknown>): string[] {
+  const c = ext.collection;
+  if (!isRecord(c) || !Array.isArray(c.sections)) return [];
+  const known = new Set<string>([...COLLECTION_SECTIONS, ...LEGACY_COLLECTION_SECTIONS]);
+  const out: string[] = [];
+  c.sections = c.sections.filter((s, i) => {
+    if (!isRecord(s) || typeof s.key !== 'string' || known.has(s.key)) return true;
+    out.push(`extensions.collection.sections[${i}]=${JSON.stringify(s.key)}`);
+    return false;
+  });
+  return out;
+}
+
+const ENTITY_ID = /^[a-z]+-[a-z0-9-]+$/;
+const isPairText = (v: Record<string, unknown>) => Object.keys(v).length > 0 && Object.keys(v).every((k) => k === 'ja' || k === 'en');
+
+/**
+ * Ids in another notation ("KPI-01", "kpi_01", "Ｋ１") become the schema's lowercase-hyphen form, and every reference
+ * to the old id (entity fields, flows, optimization, extensions) follows, so no reference is cut. Display text and the
+ * own ids of extension items are left alone. Returns "old→new" per renamed entity.
+ */
+function normalizeEntityIds(pack: Record<string, unknown>): string[] {
+  const entities = (pack.entities as unknown[]).filter(isRecord);
+  const taken = new Set<string>([
+    ...entities.map((e) => e.id).filter((id): id is string => typeof id === 'string' && ENTITY_ID.test(id)),
+    ...(Array.isArray(pack.regions) ? pack.regions : []).filter(isRecord).map((r) => r.id).filter((id): id is string => typeof id === 'string'),
+  ]);
+  const renames = new Map<string, string>();
+  for (const e of entities) {
+    if ((typeof e.id !== 'string' && typeof e.id !== 'number') || typeof e.kind !== 'string' || !/^[a-z]+$/.test(e.kind)) continue;
+    const old = String(e.id);
+    if (ENTITY_ID.test(old)) continue;
+    let next = renames.get(old);
+    if (!next) {
+      const body = old.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const base = ENTITY_ID.test(body) ? body : `${e.kind}-${body && body !== e.kind ? body : 'item'}`;
+      next = base;
+      for (let n = 2; taken.has(next); n++) next = `${base}-${n}`;
+      taken.add(next);
+      renames.set(old, next);
+    }
+    e.id = next;
+  }
+  if (!renames.size) return [];
+  const rewrite = (v: unknown): unknown => {
+    if (typeof v === 'string') return renames.get(v) ?? v;
+    if (Array.isArray(v)) return v.map(rewrite);
+    if (!isRecord(v) || isPairText(v)) return v;
+    for (const [k, x] of Object.entries(v)) if (k !== 'id') v[k] = rewrite(x);
+    return v;
+  };
+  for (const key of ['entities', 'flows', 'optimization', 'extensions'] as const) if (pack[key] !== undefined) pack[key] = rewrite(pack[key]);
+  return [...renames].map(([a, b]) => `${a}→${b}`);
+}
+
+/** FR-060: a brand colour too light for text gets the darker brand foreground the app would apply (as `bas build` does). */
+function addBrandForeground(pack: Record<string, unknown>): string | null {
+  const brand = isRecord(pack.extensions) && isRecord(pack.extensions.brand) ? pack.extensions.brand : null;
+  if (!brand || typeof brand.primary !== 'string' || !isHex(brand.primary)) return null;
+  const primary = normalizeHex(brand.primary);
+  if (contrastRatio(primary, LIGHT_BG) >= CONTRAST_TEXT) return null;
+  if (typeof brand.foreground === 'string' && isHex(brand.foreground) && contrastRatio(normalizeHex(brand.foreground), LIGHT_BG) >= CONTRAST_TEXT) return null;
+  const fg = ensureContrast(primary, LIGHT_BG, CONTRAST_TEXT);
+  brand.foreground = fg;
+  return `${primary}→${fg}`;
 }
 
 /* ---------- 4. Summary for the human check (FR-304) ---------- */
@@ -467,9 +644,12 @@ export function analyzeImport(docs: InputDoc[], rejected: FileReport[] = [], now
   const parts: Part[] = [];
   const reports: ReportImport[] = [];
   const reportFiles: string[] = [];
+  const relaxedFiles: string[] = [];
   let order = 1000;
   for (const doc of docs) {
-    const { values, errors } = extractJson(doc.text);
+    const { values, errors, relaxed } = extractJson(doc.text);
+    if (relaxed) relaxedFiles.push(doc.name);
+    const enc = doc.encoding && doc.encoding !== 'utf-8' ? { encoding: doc.encoding } : {};
     const docParts = values.map((v) => toPart(v, order++)).filter((p): p is Part => p !== null);
     // FR-321: a Markdown business report without JSON is read as a decision report.
     const report = docParts.length ? null : parseDecisionReport(doc.name, doc.text, now.toISOString().slice(0, 10));
@@ -477,23 +657,28 @@ export function analyzeImport(docs: InputDoc[], rejected: FileReport[] = [], now
       reports.push(report);
       reportFiles.push(doc.name);
       parts.push({ order: order++, total: null, label: null, value: report.part });
-      files.push({ name: doc.name, status: 'used', fragments: 1 });
+      files.push({ name: doc.name, status: 'used', fragments: 1, ...enc });
       continue;
     }
     parts.push(...docParts);
-    if (errors.length && !docParts.length) files.push({ name: doc.name, status: 'parseError', fragments: 0, detail: errors.join('\n') });
-    else if (!docParts.length) files.push({ name: doc.name, status: 'unrecognized', fragments: 0 });
-    else files.push({ name: doc.name, status: 'used', fragments: docParts.length, ...(errors.length ? { detail: errors.join('\n') } : {}) });
+    if (errors.length && !docParts.length) files.push({ name: doc.name, status: 'parseError', fragments: 0, detail: errors.join('\n'), ...enc });
+    else if (!docParts.length) files.push({ name: doc.name, status: 'unrecognized', fragments: 0, ...enc });
+    else files.push({ name: doc.name, status: 'used', fragments: docParts.length, ...(errors.length ? { detail: errors.join('\n') } : {}), ...enc });
   }
   if (!parts.length) return { files, notes: [], pack: null, verify: null, summary: null, canImport: false };
   const merged = mergeParts(parts);
-  const reportNotes: Note[] = [];
+  const reportNotes: Note[] = relaxedFiles.length ? [{ code: 'jsonRelaxed', count: relaxedFiles.length, detail: relaxedFiles.join(', ') }] : [];
   if (reports.length) {
     reportNotes.push({ code: 'reportRead', count: reports.length, detail: reportFiles.join(', ') });
     if (reports.length > 1 && isRecord(merged.raw.extensions)) {
-      // One decision report per pack: two reports are a conflict (an import error) rather than being mixed.
-      merged.raw.extensions.decisionReport = reports[reports.length - 1]!.report;
-      merged.notes.push({ code: 'conflict', count: 1, detail: 'extensions.decisionReport (one report per pack)' });
+      // One decision report per pack: the last one read is used as a draft and the others are kept beside it (D-60).
+      const kept = reports[reports.length - 1]!.report;
+      merged.raw.extensions.decisionReport = kept;
+      const conflict = { path: 'extensions.decisionReport', kept: { title: kept.title, file: reportFiles[reports.length - 1] }, alternatives: reports.slice(0, -1).map((r, i) => ({ title: r.report.title, file: reportFiles[i] })) };
+      merged.conflicts.push(conflict);
+      const note = merged.notes.find((n) => n.code === 'conflictDrafted');
+      if (note) { note.count++; note.detail = `${note.detail}, ${conflict.path}`; }
+      else merged.notes.push({ code: 'conflictDrafted', count: 1, detail: conflict.path });
     }
     const company = reports.find((r) => r.company)?.company;
     if (!('company' in merged.raw) && company) {
@@ -501,12 +686,12 @@ export function analyzeImport(docs: InputDoc[], rejected: FileReport[] = [], now
       reportNotes.push({ code: 'industryNotStated', count: 1 });
     }
   }
-  const normalized = normalizePack(merged.raw, now);
+  const normalized = normalizePack(merged.raw, now, merged.conflicts);
   const verify = verifyPack(normalized.pack);
   const importErrors: Problem[] = [
     ...merged.notes.filter((n) => n.code === 'partMissing' || n.code === 'conflict').map((n): Problem => ({
       severity: 'error', code: 'PARSE', path: 'parts', cause: `${n.code}: ${n.detail}`,
-      action: 'Provide every PART with consistent numbering and values. Do not import an incomplete or conflicting answer.',
+      action: 'Provide every PART with readable numbering. Do not import an incomplete answer.',
     })),
     ...files.filter((f) => f.status === 'used' && f.detail).map((f): Problem => ({
       severity: 'error', code: 'PARSE', path: f.name, cause: f.detail!,
@@ -526,7 +711,26 @@ export function analyzeImport(docs: InputDoc[], rejected: FileReport[] = [], now
   };
 }
 
-/* ---------- 6. Prompt back to Copilot with the problems (closing the loop) ---------- */
+/* ---------- 6. The pack as it will be stored: merged into the company's shared layer (FR-346) ---------- */
+
+const problemKey = (p: Problem) => [p.code, p.entityId ?? '', p.path, p.cause].join('|').replace(/\[\d+\]/g, '[]');
+
+/**
+ * Errors the merge into the company's shared data would introduce: the incoming pack is checked on its own, but the
+ * project then shows the composed pack (e.g. 'keep' retains an optimization input sized for fewer regions). Errors
+ * that the incoming pack or the existing shared data already had are not counted here.
+ */
+export function composedImportProblems(existing: CompanyLayer | null, pack: Record<string, unknown>, policy: CompanyMergePolicy): Problem[] {
+  if (!existing) return [];
+  const { company, project } = splitPack(pack);
+  const composed = verifyPack(composePack(mergeCompanyLayers(existing, company, policy), project));
+  if (composed.ok) return [];
+  const shared = verifyPack(composePack(existing, { packId: pack.packId, company: pack.company, isSample: pack.isSample, regions: [], entities: [], flows: [] }));
+  const known = new Set([...verifyPack(pack).problems, ...shared.problems].map(problemKey));
+  return composed.problems.filter((p) => p.severity === 'error' && !known.has(problemKey(p)));
+}
+
+/* ---------- 7. Prompt back to Copilot with the problems (closing the loop) ---------- */
 
 const FIX_INTRO = {
   ja: [

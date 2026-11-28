@@ -4,7 +4,7 @@ import { askUntilValid, repairNote } from '../../ai/agentLoop.ts';
 import { aiLive, type AiRequest } from '../../ai/client.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { loadPack } from '../../data/pack.ts';
-import { extractJson } from '../../data/packImport.ts';
+import { extractJson } from '../../data/jsonExtract.ts';
 import { Entity } from '../../data/schema.ts';
 import type { PackChange } from '../../state/packEdits.ts';
 import type { ImprovementStep } from '../../state/projects.ts';

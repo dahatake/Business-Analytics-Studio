@@ -9,12 +9,14 @@ import {
 import { basePack, loaded, packOrigin } from '../../data/pack.ts';
 import { CompanyAnchorVersionSchema } from '../../data/companyAnchor.ts';
 import { CustomerPack, type EntityKind } from '../../data/schema.ts';
-import { REPORT_STEPS, type DecisionReport } from '../../data/extensionSchemas.ts';
+import { ImportDraftsExtension, REPORT_STEPS, type DecisionReport } from '../../data/extensionSchemas.ts';
+import { problemText } from '../../data/problemText.ts';
+import type { DraftReason } from '../../ai/modelJson.ts';
 import { reportCoverage } from '../../data/reportImport.ts';
 import { buildReportRequirements } from './reportRequirements.ts';
 import { CollectionReport, COLLECTION_SECTIONS, collectionPresence } from '../../data/collection.ts';
 import {
-  analyzeImport, buildFixPrompt, isReadableFile, MAX_PACK_FILE_BYTES, preparePackLogo, type FileReport, type ImportAnalysis, type InputDoc,
+  analyzeImport, buildFixPrompt, composedImportProblems, isReadableFile, MAX_PACK_FILE_BYTES, preparePackLogo, type FileReport, type ImportAnalysis, type InputDoc,
 } from '../../data/packImport.ts';
 import { deleteImportedPack, importedPackMeta, loadCompanyLayer, saveImportedPack } from '../../data/packStore.ts';
 import { diffCompanyLayers, splitPack, type CompanyLayer, type CompanyMergePolicy } from '../../data/packLayers.ts';
@@ -22,9 +24,11 @@ import { useI18n } from '../../i18n/index.ts';
 import { MAX_PROJECTS_PER_COMPANY, useActiveProject, useProjects } from '../../state/projects.ts';
 import { useSettings } from '../../state/settings.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
+import { ErrorBoundary } from '../../ui/ErrorBoundary.tsx';
 import { BackToHome, ConfirmDialog, downloadText, ScrollRegion } from './common.tsx';
 import { copilotPrompt, copilotPromptDocument, copilotResearchPrompt } from './packPrompt.ts';
 import { isZipFile, readZipJson, readZipLogo } from '../../data/zipRead.ts';
+import { decodeText } from '../../data/textDecode.ts';
 import { parseBrand } from '../ops/brand.ts';
 import { yyyymmdd } from './exportFormat.ts';
 import { hrefFor, navigate } from '../../state/router.ts';
@@ -33,6 +37,7 @@ import { prefillFromPack, type GenerationReport } from './packGenerate.ts';
 import { PackGenerateDialog } from './PackGenerateDialog.tsx';
 import { AUTO_GENERATE_KEY } from './packAutoGenerate.ts';
 import { SharedDataMerge } from './ProjectPackImportDialog.tsx';
+import { createDestination, removeDestination, type CreatedDestination } from './importDestination.ts';
 import { downloadProjectFile } from './ProjectMergeDialog.tsx';
 import { analyzePackPriority } from './priorityAnalysis.ts';
 import { packEntityName } from './priorityRobustness.ts';
@@ -362,6 +367,7 @@ function ImportPanel() {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [analysis, setAnalysis] = useState<ImportAnalysis | null>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
 
@@ -379,20 +385,30 @@ function ImportPanel() {
   const check = async () => {
     setBusy(true);
     setAnalysis(null);
-    const docs: InputDoc[] = [];
-    const rejected: FileReport[] = [];
-    for (const { file } of picked) {
-      if (file.size > MAX_PACK_FILE_BYTES) rejected.push({ name: file.name, status: 'tooLarge', fragments: 0 });
-      else if (isZipFile(file.name, file.type)) {
-        const zip = await readZipJson(file.name, await file.arrayBuffer());
-        docs.push(...zip.docs);
-        rejected.push(...zip.rejected);
-      } else if (!isReadableFile(file.name, file.type)) rejected.push({ name: file.name, status: 'unsupported', fragments: 0 });
-      else docs.push({ name: file.name, text: await file.text() });
+    setCheckError(null);
+    try {
+      const docs: InputDoc[] = [];
+      const rejected: FileReport[] = [];
+      for (const { file } of picked) {
+        if (file.size > MAX_PACK_FILE_BYTES) rejected.push({ name: file.name, status: 'tooLarge', fragments: 0 });
+        else if (isZipFile(file.name, file.type)) {
+          const zip = await readZipJson(file.name, await file.arrayBuffer());
+          docs.push(...zip.docs);
+          rejected.push(...zip.rejected);
+        } else if (!isReadableFile(file.name, file.type)) rejected.push({ name: file.name, status: 'unsupported', fragments: 0 });
+        else {
+          // UTF-16 (Windows PowerShell 5.1) and Shift_JIS (Notepad "ANSI") files are read too, not only UTF-8.
+          const { text, encoding } = decodeText(new Uint8Array(await file.arrayBuffer()));
+          docs.push({ name: file.name, text, ...(encoding !== 'utf-8' ? { encoding } : {}) });
+        }
+      }
+      if (paste.trim()) docs.push({ name: t('proj.pack.pastedName'), text: paste });
+      setAnalysis(analyzeImport(docs, rejected));
+    } catch (err) {
+      setCheckError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
-    if (paste.trim()) docs.push({ name: t('proj.pack.pastedName'), text: paste });
-    setAnalysis(analyzeImport(docs, rejected));
-    setBusy(false);
     requestAnimationFrame(() => resultRef.current?.focus());
   };
 
@@ -400,6 +416,7 @@ function ImportPanel() {
     setPicked([]);
     setPaste('');
     setAnalysis(null);
+    setCheckError(null);
   };
 
   return (
@@ -452,9 +469,16 @@ function ImportPanel() {
         </Button>
         <Button onClick={clear} disabled={busy}>{t('proj.pack.clear')}</Button>
       </div>
+      {checkError && (
+        <MessageBar intent="error" role="alert" data-testid="pack-check-error"><MessageBarBody>{t('proj.pack.checkFailed', { message: checkError })}</MessageBarBody></MessageBar>
+      )}
       {analysis && (
         <div ref={resultRef} tabIndex={-1} className="pack-result" aria-label={t('proj.pack.resultTitle')} data-testid="pack-result">
-          <ResultView analysis={analysis} picked={picked} />
+          <ErrorBoundary resetKey={analysis} fallback={(error) => (
+            <MessageBar intent="error" role="alert" data-testid="pack-result-error"><MessageBarBody>{t('proj.pack.resultFailed', { message: error.message })}</MessageBarBody></MessageBar>
+          )}>
+            <ResultView analysis={analysis} picked={picked} />
+          </ErrorBoundary>
         </div>
       )}
     </Panel>
@@ -512,10 +536,58 @@ function ReportCoverageView({ name, report }: { name: string; report: DecisionRe
   );
 }
 
+const MAX_DRAFT_ROWS = 50;
+const ENCODING_LABEL: Readonly<Record<string, string>> = { 'utf-16le': 'UTF-16 LE', 'utf-16be': 'UTF-16 BE', shift_jis: 'Shift_JIS' };
+const shortJson = (v: unknown) => {
+  const s = v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v);
+  return s.length > 120 ? `${s.slice(0, 117)}…` : s;
+};
+
+/** D-60: what the import inferred instead of failing, with the original and the reason, for a person to confirm. */
+function ImportDraftList({ pack }: { pack: Record<string, unknown> }) {
+  const { t } = useI18n();
+  const ext = typeof pack.extensions === 'object' && pack.extensions !== null ? pack.extensions as Record<string, unknown> : {};
+  const parsed = ImportDraftsExtension.safeParse(ext.importDrafts);
+  if (!parsed.success || !parsed.data.items.length) return null;
+  const items = parsed.data.items;
+  return (
+    <section aria-labelledby="pack-drafts-title" className="pack-notes" data-testid="pack-drafts">
+      <h4 id="pack-drafts-title" className="proj-h2">{t('proj.pack.drafts.title', { count: items.length })}</h4>
+      <p>{t('proj.pack.drafts.body')}</p>
+      <ScrollRegion label={t('proj.pack.drafts.caption')}>
+        <table className="data-table compact">
+          <caption>{t('proj.pack.drafts.caption')}</caption>
+          <thead><tr>
+            <th scope="col">{t('proj.pack.drafts.col.where')}</th><th scope="col">{t('proj.pack.drafts.col.original')}</th>
+            <th scope="col">{t('proj.pack.drafts.col.value')}</th><th scope="col">{t('proj.pack.drafts.col.reason')}</th>
+            <th scope="col">{t('proj.pack.drafts.col.confidence')}</th>
+          </tr></thead>
+          <tbody>
+            {items.slice(0, MAX_DRAFT_ROWS).map((d, i) => (
+              <tr key={`${d.path}-${i}`} data-testid="pack-draft-row" data-kind={d.kind}>
+                <th scope="row"><span className="pack-tech" lang="en">{d.path}</span><div className="muted">{t(`proj.pack.drafts.kind.${d.kind}`)}</div></th>
+                <td lang="en">{shortJson(d.kind === 'conflict' ? d.alternatives : d.original)}</td>
+                <td lang="en">{shortJson(d.value)}</td>
+                <td>{d.reason === 'firstRead'
+                  ? t('proj.pack.drafts.reason.firstRead', { others: shortJson(d.alternatives) })
+                  : DRAFT_REASONS.includes(d.reason as DraftReason) ? t(`proj.pack.drafts.reason.${d.reason as DraftReason}`) : d.reason}</td>
+                <td>{t(`proj.pack.drafts.confidence.${d.confidence}`)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollRegion>
+      {items.length > MAX_DRAFT_ROWS && <p className="muted">{t('proj.pack.drafts.more', { count: items.length - MAX_DRAFT_ROWS })}</p>}
+    </section>
+  );
+}
+const DRAFT_REASONS: readonly DraftReason[] = ['synonym', 'similar', 'closest', 'rounded', 'percent', 'bound', 'placeholder'];
+
 function ResultView({ analysis, picked }: { analysis: ImportAnalysis; picked: Picked[] }) {
   const { t, tx, fmt, lang } = useI18n();
   const { verify, summary } = analysis;
   const errors = verify?.problems.filter((p) => p.severity === 'error') ?? [];
+  const dependent = errors.filter((p) => p.dependsOn).length;
   const warnings = verify?.problems.filter((p) => p.severity === 'warning') ?? [];
   const fixPrompt = useMemo(() => (verify ? buildFixPrompt(verify.problems, lang) : ''), [verify, lang]);
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -533,6 +605,7 @@ function ResultView({ analysis, picked }: { analysis: ImportAnalysis; picked: Pi
                 <th scope="row">{f.name}</th>
                 <td>
                   {t(`proj.pack.file.${f.status}`)}
+                  {f.encoding && <div className="muted" data-testid="pack-file-encoding">{t('proj.pack.fileEncoding', { encoding: ENCODING_LABEL[f.encoding] ?? f.encoding })}</div>}
                   {f.detail && <div className="muted pack-tech" lang="en">{f.detail}</div>}
                 </td>
                 <td className="num">{f.fragments}</td>
@@ -574,12 +647,15 @@ function ResultView({ analysis, picked }: { analysis: ImportAnalysis; picked: Pi
         </section>
       )}
 
+      {analysis.pack && <ImportDraftList pack={analysis.pack} />}
+
       {verify && (
         <MessageBar intent={verify.ok ? 'success' : 'error'} role={verify.ok ? 'status' : 'alert'} data-testid="pack-verdict">
           <MessageBarBody>
             {verify.ok
               ? t('proj.pack.pass', { warnings: warnings.length, valid: verify.stats.validEntities, total: verify.stats.entities })
               : t('proj.pack.fail', { errors: errors.length, warnings: warnings.length })}
+            {!verify.ok && dependent > 0 && <> {t('proj.pack.failDependent', { dependent, root: errors.length - dependent })}</>}
           </MessageBarBody>
         </MessageBar>
       )}
@@ -593,15 +669,19 @@ function ResultView({ analysis, picked }: { analysis: ImportAnalysis; picked: Pi
               <th scope="col">{t('proj.pack.col.cause')}</th><th scope="col">{t('proj.pack.col.action')}</th>
             </tr></thead>
             <tbody>
-              {verify.problems.slice(0, MAX_PROBLEM_ROWS).map((p, i) => (
-                <tr key={`${p.path}-${p.code}-${i}`}>
-                  <td><Badge appearance="tint" color={p.severity === 'error' ? 'danger' : 'warning'}>{t(`proj.pack.sev.${p.severity}`)}</Badge></td>
-                  <td>{t(`proj.pack.code.${p.code}`)}</td>
-                  <td lang="en" className="pack-tech">{p.path}{p.entityId ? ` (${p.entityId})` : ''}</td>
-                  <td lang="en">{p.cause}</td>
-                  <td lang="en">{p.action}</td>
-                </tr>
-              ))}
+              {verify.problems.slice(0, MAX_PROBLEM_ROWS).map((p, i) => {
+                // D-60: Japanese cause and action for a Japanese user; the path stays technical (English).
+                const text = problemText(p, lang);
+                return (
+                  <tr key={`${p.path}-${p.code}-${i}`}>
+                    <td><Badge appearance="tint" color={p.severity === 'error' ? 'danger' : 'warning'}>{t(`proj.pack.sev.${p.severity}`)}</Badge></td>
+                    <td>{t(`proj.pack.code.${p.code}`)}</td>
+                    <td lang="en" className="pack-tech">{p.path}{p.entityId ? ` (${p.entityId})` : ''}</td>
+                    <td lang={text.cause === p.cause ? 'en' : lang}>{text.cause}</td>
+                    <td lang={text.action === p.action ? 'en' : lang}>{text.action}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {verify.problems.length > MAX_PROBLEM_ROWS && <p className="muted">{t('proj.pack.moreProblems', { count: verify.problems.length - MAX_PROBLEM_ROWS })}</p>}
@@ -645,7 +725,12 @@ function ConfirmAndImport({ analysis, picked }: { analysis: ImportAnalysis; pick
   const sharedCompany = !toDemo && project ? companies.find((c) => c.id === project.companyId) : companies.find((c) => c.name === companyName.trim());
   const incoming = useMemo(() => splitPack(analysis.pack!).company, [analysis.pack]);
   const [existing, setExisting] = useState<{ companyId: string; layer: CompanyLayer | null } | null>(null);
-  const [policy, setPolicy] = useState<CompanyMergePolicy>('keep');
+  // Re-importing a corrected pack must apply the corrections: when no other project of the company uses the shared
+  // data, this pack's values win by default; otherwise the shared data is kept unless the user chooses (FR-346, D-60).
+  const projects = useProjects((s) => s.projects);
+  const othersShare = sharedCompany ? projects.some((p) => p.companyId === sharedCompany.id && p.id !== project?.id && importedPackMeta(p.id) !== null) : false;
+  const [chosenPolicy, setPolicy] = useState<CompanyMergePolicy | null>(null);
+  const policy: CompanyMergePolicy = chosenPolicy ?? (othersShare ? 'keep' : 'incoming');
   useEffect(() => {
     const id = sharedCompany?.id;
     if (!id) return;
@@ -655,24 +740,17 @@ function ConfirmAndImport({ analysis, picked }: { analysis: ImportAnalysis; pick
   }, [sharedCompany?.id]);
   const existingLayer = sharedCompany && existing?.companyId === sharedCompany.id ? existing.layer : null;
   const diff = existingLayer ? diffCompanyLayers(existingLayer, incoming) : null;
-  const ready = approved && classified && people && (!toDemo || (companyName.trim() && projectName.trim()));
+  // FR-346: the project will show the pack merged into the company's shared data, so check that, not only the file.
+  const mergeProblems = useMemo(() => composedImportProblems(existingLayer, analysis.pack!, policy), [existingLayer, analysis.pack, policy]);
+  const ready = approved && classified && people && (!toDemo || (companyName.trim() && projectName.trim())) && mergeProblems.length === 0;
 
-  const resolveProject = (): string | null => {
-    if (!toDemo && project) return project.id;
-    const { addCompany, addProject } = useProjects.getState();
-    const name = companyName.trim();
-    let companyId = useProjects.getState().companies.find((c) => c.name === name)?.id;
-    if (!companyId) {
-      const r = addCompany(name);
-      if (!r.ok) { setError(t('proj.err.duplicateCompany')); return null; }
-      companyId = r.id;
-    }
-    const r = addProject(companyId, projectName);
-    if (!r.ok) {
-      setError(t(r.reason === 'limit' ? 'proj.err.limit' : r.reason === 'duplicate' ? 'proj.err.duplicateProject' : 'proj.err.required', { max: MAX_PROJECTS_PER_COMPANY }));
-      return null;
-    }
-    return r.id;
+  /** The destination project; a company or project created here is reported so a failed save removes it again (FR-302 all or nothing). */
+  const resolveProject = (): { projectId: string; created: CreatedDestination } | null => {
+    if (!toDemo && project) return { projectId: project.id, created: {} };
+    const r = createDestination(companyName, projectName);
+    if (r.ok) return { projectId: r.projectId, created: r.created };
+    setError(t(r.reason === 'duplicateCompany' ? 'proj.err.duplicateCompany' : r.reason === 'limit' ? 'proj.err.limit' : r.reason === 'duplicate' ? 'proj.err.duplicateProject' : 'proj.err.required', { max: MAX_PROJECTS_PER_COMPANY }));
+    return null;
   };
 
   const onImport = async () => {
@@ -702,8 +780,17 @@ function ConfirmAndImport({ analysis, picked }: { analysis: ImportAnalysis; pick
       setSaving(false);
       return;
     }
-    const projectId = resolveProject();
-    if (!projectId) { setSaving(false); return; }
+    // The shared layer may have changed since the screen loaded it (another window or a slow load).
+    const companyNow = sharedCompany ? await loadCompanyLayer(sharedCompany.id).catch(() => null) : null;
+    const lateProblems = composedImportProblems(companyNow, pack, policy);
+    if (lateProblems.length) {
+      setError(t('proj.pack.mergeProblems', { count: lateProblems.length }));
+      setSaving(false);
+      return;
+    }
+    const resolved = resolveProject();
+    if (!resolved) { setSaving(false); return; }
+    const { projectId, created } = resolved;
     try {
       await saveImportedPack({
         projectId,
@@ -715,6 +802,7 @@ function ConfirmAndImport({ analysis, picked }: { analysis: ImportAnalysis; pick
         files: analysis.files.filter((f) => f.status === 'used').map((f) => f.name),
       }, pack, { company: policy });
     } catch (err) {
+      removeDestination(created);
       setError(t('proj.pack.saveFailed', { message: (err as Error).message }));
       setSaving(false);
       return;
@@ -761,7 +849,14 @@ function ConfirmAndImport({ analysis, picked }: { analysis: ImportAnalysis; pick
         </p>
       )}
       <h5 className="proj-h2">{t('proj.pack.sharedTitle')}</h5>
-      <SharedDataMerge diff={diff} companyId={sharedCompany?.id} companyName={sharedCompany?.name ?? ''} policy={policy} onPolicy={setPolicy} />
+      <SharedDataMerge diff={diff} companyId={sharedCompany?.id} companyName={sharedCompany?.name ?? ''} policy={policy} onPolicy={setPolicy}
+        recommended={othersShare ? 'keep' : 'incoming'} hint={t(othersShare ? 'proj.pack.sharedHintKeep' : 'proj.pack.sharedHintIncoming')} />
+      {mergeProblems.length > 0 && (
+        <MessageBar intent="error" role="alert" data-testid="pack-merge-problems"><MessageBarBody>
+          {t('proj.pack.mergeProblems', { count: mergeProblems.length })}
+          <ul className="pack-tech">{mergeProblems.slice(0, 10).map((p, i) => <li key={`${p.path}-${i}`}>{`${p.path}: ${problemText(p, lang).cause}`}</li>)}</ul>
+        </MessageBarBody></MessageBar>
+      )}
       {error && <MessageBar intent="error" role="alert"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
       <Button appearance="primary" icon={<Open20Regular />} disabled={!ready || saving} onClick={() => { void onImport(); }} data-testid="pack-import-apply">
         {t('proj.pack.apply')}
@@ -774,7 +869,8 @@ function ConfirmAndImport({ analysis, picked }: { analysis: ImportAnalysis; pick
 /** Firmness of the issue order (SMAA rank acceptability, FR-364) and the Cost of Delay order (FR-365) in the pack being imported. */
 function PackRobustness({ pack }: { pack: Record<string, unknown> }) {
   const { t, lang, fmt } = useI18n();
-  const analysis = useMemo(() => analyzePackPriority(Array.isArray(pack.entities) ? pack.entities : [], typeof pack.extensions === 'object' && pack.extensions !== null ? pack.extensions as Record<string, unknown> : undefined), [pack]);
+  // The pack shown here may still fail the check: only well-formed entities are analysed.
+  const analysis = useMemo(() => analyzePackPriority((Array.isArray(pack.entities) ? pack.entities : []).filter((e): e is Record<string, unknown> => typeof e === 'object' && e !== null && !Array.isArray(e)) as Parameters<typeof analyzePackPriority>[0], typeof pack.extensions === 'object' && pack.extensions !== null ? pack.extensions as Record<string, unknown> : undefined), [pack]);
   const rob = analysis.robustness;
   return (
     <>

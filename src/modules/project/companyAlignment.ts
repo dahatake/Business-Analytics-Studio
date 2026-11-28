@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { dropRejectedNulls } from '../../ai/modelJson.ts';
 import type { CompanyAnchor, CompanyAnchorVersion } from '../../data/companyAnchor.ts';
 import { OkrExtension } from '../../data/extensionSchemas.ts';
-import { extractJson } from '../../data/packImport.ts';
+import { extractJson } from '../../data/jsonExtract.ts';
 import type { CustomerPack, EntityOf } from '../../data/schema.ts';
 import { loc } from '../../state/text.ts';
 

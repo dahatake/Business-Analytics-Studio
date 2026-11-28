@@ -657,7 +657,10 @@ export function StepDashboardScreen() {
   const q = route.query.get('step');
   const step: ImprovementStep = isStep(q) ? q : activeStep;
   // A shared link or the back button opens a step other than the current one: make it current so the stepper agrees.
-  useEffect(() => { if (step !== activeStep) setStep(step); }, [step, activeStep, setStep]);
+  // A simulation link that evaluates another step's task (FR-382 `simStep`) only visits the workbench here; the step being
+  // worked on stays current, so its to-do band and the way back are not lost.
+  const visiting = route.query.get('sim') !== null && isStep(route.query.get('simStep'));
+  useEffect(() => { if (step !== activeStep && !visiting) setStep(step); }, [step, activeStep, setStep, visiting]);
   const ctx = useCheckContext();
   const audience = useSettings((s) => s.audience);
   const d = useMemo(() => stepDashboard(step, ctx), [step, ctx]);

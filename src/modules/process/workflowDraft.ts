@@ -113,13 +113,77 @@ export function assertWorkflowReferences(w: WorkflowExtension): void {
   const stages = new Set(w.stages.map((s) => s.id));
   const parties = new Set(w.parties?.map((s) => s.id));
   const phases = new Set(w.phases?.map((s) => s.id));
-  if (stages.size !== w.stages.length || parties.size !== (w.parties?.length ?? 0) || phases.size !== (w.phases?.length ?? 0)) throw new WorkflowDraftError('Duplicate workflow ids');
+  const repeated = (kind: string, list: { id: string }[] | undefined) => {
+    const ids = (list ?? []).map((x) => x.id);
+    const dup = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+    if (dup.length) throw new WorkflowDraftError(`Duplicate workflow ids (${kind}): ${dup.join(', ')}`);
+  };
+  repeated('stages', w.stages);
+  repeated('parties', w.parties);
+  repeated('phases', w.phases);
+  repeated('loops', w.loops);
   for (const s of w.stages) {
     if (s.next.some((id) => !stages.has(id)) || (s.toBe?.into && !stages.has(s.toBe.into))
       || (s.partyId && !parties.has(s.partyId)) || (s.phaseId && !phases.has(s.phaseId))) throw new WorkflowDraftError(`Invalid workflow reference: ${s.id}`);
     for (const a of [...s.inputs, ...s.outputs]) if (typeof a === 'object' && 'name' in a && a.partyId && !parties.has(a.partyId)) throw new WorkflowDraftError(`Invalid artifact party: ${s.id}`);
   }
   if (w.loops?.some((l) => !stages.has(l.from) || !stages.has(l.to))) throw new WorkflowDraftError('Invalid workflow loop reference');
+}
+
+/**
+ * D-58: the model's process is made consistent before it is checked, by fixed rules, never by a model call.
+ * An id repeated in one list: an exact copy is dropped; a different item keeps its content and gets a free id (`-2`, `-3`).
+ * A reference to nothing (next, merge target, lane, phase, artifact party, loop end) is dropped alone, so the step stays
+ * and, where the value is required (lane, phase), the repair call fills it. Ids of the existing process count as present.
+ * Measured 2026-11-28: a 18-minute run was lost on "Duplicate workflow ids".
+ */
+function makeIdsConsistent(answer: unknown, existing: WorkflowExtension | null): unknown {
+  if (!isRecord(answer) || !Array.isArray(answer.stages)) return answer;
+  const w = structuredClone(answer);
+  const keepDistinct = (list: unknown, known: readonly string[]): unknown => {
+    if (!Array.isArray(list)) return list;
+    const used = new Set([...known, ...list.filter(isRecord).map((x) => x.id).filter((x): x is string => typeof x === 'string')]);
+    const first = new Map<string, string>();
+    const out: unknown[] = [];
+    for (const item of list) {
+      if (!isRecord(item) || typeof item.id !== 'string') { out.push(item); continue; }
+      const body = JSON.stringify({ ...item, id: undefined });
+      const seen = first.get(item.id);
+      if (seen === undefined) { first.set(item.id, body); out.push(item); continue; }
+      if (seen === body) continue;
+      let n = 2;
+      while (used.has(`${item.id}-${n}`)) n++;
+      const renamed = `${item.id}-${n}`;
+      item.id = renamed;
+      used.add(renamed);
+      first.set(renamed, body);
+      out.push(item);
+    }
+    return out;
+  };
+  w.stages = keepDistinct(w.stages, []);
+  w.parties = keepDistinct(w.parties, []);
+  w.phases = keepDistinct(w.phases, []);
+  w.loops = keepDistinct(w.loops, []);
+  const idsOf = (list: unknown, old: { id: string }[] | undefined) => new Set<unknown>([
+    ...(Array.isArray(list) ? list.filter(isRecord).map((x) => x.id) : []), ...(old ?? []).map((x) => x.id),
+  ]);
+  const stageIds = idsOf(w.stages, existing?.stages);
+  const partyIds = idsOf(w.parties, existing?.parties);
+  const phaseIds = idsOf(w.phases, existing?.phases);
+  for (const s of w.stages as unknown[]) {
+    if (!isRecord(s)) continue;
+    if (Array.isArray(s.next)) s.next = s.next.filter((id) => stageIds.has(id));
+    if (isRecord(s.toBe) && s.toBe.into !== undefined && !stageIds.has(s.toBe.into)) delete s.toBe.into;
+    if (s.partyId !== undefined && !partyIds.has(s.partyId)) delete s.partyId;
+    if (s.phaseId !== undefined && !phaseIds.has(s.phaseId)) delete s.phaseId;
+    for (const key of ['inputs', 'outputs']) {
+      if (!Array.isArray(s[key])) continue;
+      for (const a of s[key] as unknown[]) if (isRecord(a) && a.partyId !== undefined && !partyIds.has(a.partyId)) delete a.partyId;
+    }
+  }
+  if (Array.isArray(w.loops)) w.loops = w.loops.filter((l) => isRecord(l) && stageIds.has(l.from) && stageIds.has(l.to));
+  return w;
 }
 
 const WorkflowCorrections = z.object({
@@ -289,7 +353,7 @@ export async function completeWorkflowWithRepair(
   let current = answer;
   let correctionError: string | undefined;
   for (let round = 0; ; round++) {
-    current = dropInvalidClaims(dropRejectedNulls(WorkflowExtension, current).value);
+    current = makeIdsConsistent(dropInvalidClaims(dropRejectedNulls(WorkflowExtension, current).value), existing);
     const parsed = WorkflowExtension.safeParse(current);
     let problems: RepairProblem[];
     let failure: string;
@@ -314,7 +378,7 @@ export async function completeWorkflowWithRepair(
 }
 
 export function completeWorkflow(existing: WorkflowExtension | null, answer: unknown, lang: Lang, evidence: readonly WorkflowEvidence[]): WorkflowExtension {
-  const w = mergeWorkflow(existing, WorkflowExtension.parse(dropInvalidClaims(dropRejectedNulls(WorkflowExtension, answer).value)), lang, evidence);
+  const w = mergeWorkflow(existing, WorkflowExtension.parse(makeIdsConsistent(dropInvalidClaims(dropRejectedNulls(WorkflowExtension, answer).value), existing)), lang, evidence);
   const gaps = workflowGaps(w);
   if (gaps.length) throw new WorkflowDraftError(`${lang === 'ja' ? '業務プロセスのドラフトに不足があります' : 'Incomplete business process draft'}: ${gaps.join(', ')}`);
   return w;

@@ -144,6 +144,43 @@ describe('FR-380 business process model', () => {
       expect(attempts).toBe(2);
     });
 
+    it('repairs duplicate ids and dangling references in the answer instead of failing the run (D-58)', async () => {
+      const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'ja', [])).workflow;
+      const stage = draft.stages[0]!;
+      const answer = {
+        ...draft,
+        parties: [draft.parties![0]!, { ...draft.parties![0]!, name: '別の部署' }, { ...draft.parties![0]! }],
+        phases: [draft.phases![0]!, draft.phases![0]!],
+        stages: [
+          { ...stage, id: 'a', next: ['a', 'ghost', 'b'], partyId: 'nobody', toBe: { ...stage.toBe!, into: 'ghost' } },
+          { ...stage, id: 'b', next: [], inputs: [{ name: '依頼', form: 'email', partyId: 'nobody' }] },
+          { ...stage, id: 'b', name: '同じ id の別の段', next: [] },
+          { ...stage, id: 'a', next: ['a', 'ghost', 'b'], partyId: 'nobody', toBe: { ...stage.toBe!, into: 'ghost' } },
+        ],
+        loops: [{ id: 'l', from: 'b', to: 'a', kind: 'rework' }, { id: 'l', from: 'b', to: 'a', kind: 'rework' }, { id: 'l2', from: 'ghost', to: 'a', kind: 'rework' }],
+      };
+      const result = await completeWorkflowWithRepair(null, answer, 'ja', [], async (repairPrompt) => {
+        const { problems } = JSON.parse(repairPrompt.split('\n').at(-1)!) as { problems: { path: (string | number)[]; message: string }[] };
+        return { fixes: problems.map((p) => ({ path: p.path, value: p.path.at(-1) === 'partyId' ? draft.parties![0]!.id : 1 })) };
+      });
+      expect(result.stages.map((s) => s.id)).toEqual(['a', 'b', 'b-2']);
+      expect(result.parties!.map((p) => p.id)).toEqual([draft.parties![0]!.id, `${draft.parties![0]!.id}-2`]);
+      expect(result.phases).toHaveLength(1);
+      expect(result.loops).toHaveLength(1);
+      expect(result.stages[0]!.next).toEqual(['a', 'b']);
+      expect(result.stages[0]!.partyId).toBe(draft.parties![0]!.id);
+      expect(result.stages[0]!.toBe!.into).toBeUndefined();
+      expect(workflowGaps(result)).toEqual([]);
+      expect(() => completeWorkflow(null, answer, 'ja', [])).not.toThrow(/Duplicate|Invalid workflow/);
+    });
+
+    it('does not let a draft stage that repeats an existing stage id duplicate it', () => {
+      const original = WorkflowExtension.parse({ stages: [{ id: 's', name: '既存' }] });
+      const draft = workflowAnswer(workflowPrompt(original, 'Purpose', 'ja', [])).workflow;
+      const result = completeWorkflow(original, { ...draft, stages: [...draft.stages, { ...draft.stages[0]!, name: '同じ id' }] }, 'ja', []);
+      expect(result.stages.map((s) => s.id)).toEqual(['s', 's-2']);
+    });
+
     it('does not request repairs for a valid workflow', async () => {
       const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'en', [])).workflow;
       let calls = 0;
@@ -171,11 +208,11 @@ describe('FR-380 business process model', () => {
       expect(result.laborCostEvidence!.status).toBe('estimate');
     });
 
-    it('rejects incomplete answers and invalid references instead of inventing success', () => {
+    it('rejects incomplete answers and drops references to nothing instead of failing', () => {
       expect(() => completeWorkflow(null, { stages: [{ id: 's', name: 'S' }] }, 'ja', [])).toThrow('不足');
       const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'en', [])).workflow;
       draft.stages[0]!.next = ['missing'];
-      expect(() => completeWorkflow(null, draft, 'en', [])).toThrow('reference');
+      expect(completeWorkflow(null, draft, 'en', []).stages[0]!.next).toEqual([]);
     });
 
     it('downgrades unsupported measured claims, retaining only exact quoted stated numbers', () => {

@@ -73,6 +73,7 @@ test('FR-381: the map zooms between bird\'s-eye, items and detail, opens sub-dat
   await expect(page).toHaveURL(/#\/relations\?.*edit=issue-lead-time&field=impact/);
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByTestId('portal-return-link').click();
   // The opened sub-data is kept, and focus returns to the row that was used.
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CustomerPack, Entity, type EntityKind } from './schema.ts';
 import { BrandProfile, parseBrand } from '../modules/ops/brand.ts';
-import { zodCauseJa, zodMessageJa } from './problemText.ts';
+import { T, zodCauseJa, zodMessageJa, type Msg } from './messages.ts';
 import { CONTRAST_TEXT, contrastRatio, ensureContrast, isHex, LIGHT_BG, normalizeHex } from '../modules/ops/color.ts';
 import { CollectionReport, COLLECTION_SECTIONS, collectionPresence, LATER_COLLECTION_SECTIONS, LEGACY_COLLECTION_SECTIONS } from './collection.ts';
 import { AiPlatformExtension, ArchitectureExtension, CoreObjectExtension, DecisionReportExtension, DelayCostExtension, EngagementsExtension, GlossarySchema, hasEngagementContext, ImportDraftsExtension, OkrExtension, RequirementEvidenceExtension, WorkflowExtension } from './extensionSchemas.ts';
@@ -29,8 +29,17 @@ export interface Problem {
   dependsOn?: string;
   cause: string;
   action: string;
-  /** D-60: the cause in Japanese when it comes from a schema (zod's Japanese locale); other causes are translated by problemText.ts. */
+  /** D-60: the same sentences in Japanese (messages.ts); absent only for text a schema supplies. */
   causeJa?: string;
+  actionJa?: string;
+}
+
+/** A problem as verify.ts writes it: every sentence is a Msg built with T(), so it always carries its Japanese text. */
+export type ProblemInput = Omit<Problem, 'cause' | 'action' | 'causeJa' | 'actionJa'> & { cause: Msg; action: Msg };
+
+/** Turns what verify.ts wrote into a Problem (English for the CLI, Japanese for the import screen). */
+export function toProblem({ cause, action, ...rest }: ProblemInput): Problem {
+  return { ...rest, cause: cause.en, action: action.en, ...(cause.ja !== undefined ? { causeJa: cause.ja } : {}), ...(action.ja !== undefined ? { actionJa: action.ja } : {}) };
 }
 
 export interface VerifyResult {
@@ -81,7 +90,7 @@ export const EXTENSION_SCHEMAS: Record<string, z.ZodType> = {
 export function verifyPack(raw: unknown): VerifyResult {
   const t0 = performance.now();
   const problems: Problem[] = [];
-  const add = (p: Problem) => problems.push(p);
+  const add = (p: ProblemInput) => problems.push(toProblem(p));
   const done = (entities = 0, validEntities = 0, internal = 0): VerifyResult => ({
     ok: !problems.some((p) => p.severity === 'error'),
     problems,
@@ -93,8 +102,8 @@ export function verifyPack(raw: unknown): VerifyResult {
   if (!shell.success) {
     for (const i of shell.error.issues) {
       add({
-        severity: 'error', code: 'SCHEMA', path: i.path.join('.') || '(root)', cause: i.message, causeJa: zodMessageJa(i),
-        action: 'Fix this top-level field (see docs/pack.schema.json). The app cannot load this pack and starts with the built-in sample.',
+        severity: 'error', code: 'SCHEMA', path: i.path.join('.') || '(root)', cause: { en: i.message, ja: zodMessageJa(i) },
+        action: T('Fix this top-level field (see docs/pack.schema.json). The app cannot load this pack and starts with the built-in sample.'),
       });
     }
     return done();
@@ -109,16 +118,16 @@ export function verifyPack(raw: unknown): VerifyResult {
     if (!r.success) {
       if (id) disabled.set(id, index);
       add({
-        severity: 'error', code: 'ENTITY_SCHEMA', path: `entities[${index}]`, ...(id ? { entityId: id } : {}), cause: zodIssues(r.error), causeJa: zodCauseJa(Entity, candidate),
-        action: 'Fix the listed fields. Until then the app disables only this item (FR-102); `bas build` self-correction can fill missing languages, ids and labels.',
+        severity: 'error', code: 'ENTITY_SCHEMA', path: `entities[${index}]`, ...(id ? { entityId: id } : {}),         cause: { en: zodIssues(r.error), ja: zodCauseJa(Entity, candidate) },
+                action: T('Fix the listed fields. Until then the app disables only this item (FR-102); `bas build` self-correction can fill missing languages, ids and labels.'),
       });
       return;
     }
     if (indexOf.has(r.data.id)) {
       add({
         severity: 'error', code: 'DUPLICATE_ID', path: `entities[${index}].id`, entityId: r.data.id,
-        cause: `id "${r.data.id}" is already used by entities[${indexOf.get(r.data.id)}] (FR-114: ids must be unique).`,
-        action: 'Give this item a unique id and update the references that mean it.',
+        cause: T('id "{id}" is already used by entities[{index}] (FR-114: ids must be unique).', { id: r.data.id, index: indexOf.get(r.data.id) ?? '' }),
+        action: T('Give this item a unique id and update the references that mean it.'),
       });
       return;
     }
@@ -128,22 +137,22 @@ export function verifyPack(raw: unknown): VerifyResult {
   const byId = new Map(valid.map((e) => [e.id, e] as const));
   const regionIds = new Set(pack.regions.map((r) => r.id));
   /** A reference to an item disabled by its own error resolves once that item is fixed (one cause, not many). */
-  const viaDisabled = (id: string | undefined): Pick<Problem, 'dependsOn' | 'cause' | 'action'> | null => (id !== undefined && disabled.has(id) ? {
+  const viaDisabled = (id: string | undefined): Pick<ProblemInput, 'dependsOn' | 'cause' | 'action'> | null => (id !== undefined && disabled.has(id) ? {
     dependsOn: `entities[${disabled.get(id)}]`,
-    cause: `"${id}" is entities[${disabled.get(id)}], which is disabled by its own error.`,
-    action: `Fix entities[${disabled.get(id)}] first; this reference then resolves.`,
+    cause: T('"{id}" is entities[{index}], which is disabled by its own error.', { id, index: disabled.get(id) ?? '' }),
+    action: T('Fix entities[{index}] first; this reference then resolves.', { index: disabled.get(id) ?? '' }),
   } : null);
   const checkSources = (ids: string[] | undefined, path: string) => {
     if (!ids?.length) {
-      add({ severity: 'warning', code: 'MISSING_SOURCE', path, cause: 'Numeric pack data has no sourceIds (legacy packs remain supported).', action: 'Collect the source ids for these numeric facts; do not invent them.' });
+      add({ severity: 'warning', code: 'MISSING_SOURCE', path, cause: T('Numeric pack data has no sourceIds (legacy packs remain supported).'), action: T('Collect the source ids for these numeric facts; do not invent them.') });
     }
     ids?.forEach((id, i) => {
-      if (byId.get(id)?.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `${path}[${i}]`, cause: `"${id}" is not an existing source.`, action: 'Use an existing source entity id.', ...viaDisabled(id) });
+      if (byId.get(id)?.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `${path}[${i}]`, cause: T('"{id}" is not an existing source.', { id }), action: T('Use an existing source entity id.'), ...viaDisabled(id) });
     });
   };
   const seenRegions = new Set<string>();
   pack.regions.forEach((r, i) => {
-    if (seenRegions.has(r.id) || byId.has(r.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `regions[${i}].id`, cause: `Region id "${r.id}" is not unique across regions and entities.`, action: 'Give each region a unique id and update references.' });
+    if (seenRegions.has(r.id) || byId.has(r.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `regions[${i}].id`, cause: T('Region id "{id}" is not unique across regions and entities.', { id: r.id }), action: T('Give each region a unique id and update references.') });
     seenRegions.add(r.id);
   });
 
@@ -152,8 +161,8 @@ export function verifyPack(raw: unknown): VerifyResult {
     if (e.kind === 'source' && e.origin !== undefined) {
       if (!e.accessedDate || (e.origin === 'web' ? !e.url : !e.locator)) add({
         severity: 'error', code: 'ENTITY_SCHEMA', path: `entities[${i}]`, entityId: e.id,
-        cause: 'A collected source needs accessedDate and a web URL or M365 locator.',
-        action: 'Keep the actual source URL/location and access date. Do not invent a publication date.',
+        cause: T('A collected source needs accessedDate and a web URL or M365 locator.'),
+        action: T('Keep the actual source URL/location and access date. Do not invent a publication date.'),
       });
     }
     const rec = e as unknown as Record<string, unknown>;
@@ -166,19 +175,19 @@ export function verifyPack(raw: unknown): VerifyResult {
         const target = byId.get(ref);
         const path = Array.isArray(value) ? `entities[${i}].${field}[${j}]` : `entities[${i}].${field}`;
         if (!target) {
-          add({ severity: 'error', code: 'DANGLING_REF', path, entityId: e.id, ...(disabled.has(ref) ? { dependsOn: `entities[${disabled.get(ref)}]` } : {}), cause: disabled.has(ref) ? `"${ref}" is entities[${disabled.get(ref)}], which is disabled by its own error.` : `"${ref}" does not exist in this pack.`, action: disabled.has(ref) ? `Fix entities[${disabled.get(ref)}] first; this reference then resolves.` : `Point ${field} to an existing ${kinds.join('/')} id, or remove the reference.` });
+          add({ severity: 'error', code: 'DANGLING_REF', path, entityId: e.id, ...(disabled.has(ref) ? { dependsOn: `entities[${disabled.get(ref)}]` } : {}), cause: disabled.has(ref) ? T('"{id}" is entities[{index}], which is disabled by its own error.', { id: ref, index: disabled.get(ref) ?? '' }) : T('"{id}" does not exist in this pack.', { id: ref }), action: disabled.has(ref) ? T('Fix entities[{index}] first; this reference then resolves.', { index: disabled.get(ref) ?? '' }) : T('Point {field} to an existing {kinds} id, or remove the reference.', { field, kinds: kinds.join('/') }) });
         } else if (!kinds.includes(target.kind)) {
-          add({ severity: 'error', code: 'DANGLING_REF', path, entityId: e.id, cause: `"${ref}" is a ${target.kind}, but ${field} needs a ${kinds.join('/')}.`, action: `Point ${field} to a ${kinds.join('/')} id.` });
+          add({ severity: 'error', code: 'DANGLING_REF', path, entityId: e.id, cause: T('"{id}" is a {kind}, but {field} needs a {kinds}.', { id: ref, kind: target.kind, field, kinds: kinds.join('/') }), action: T('Point {field} to a {kinds} id.', { field, kinds: kinds.join('/') }) });
         }
       });
     }
     if ((e.kind === 'customer' || e.kind === 'supplier') && !regionIds.has(e.regionId)) {
-      add({ severity: 'error', code: 'DANGLING_REF', path: `entities[${i}].regionId`, entityId: e.id, cause: `region "${e.regionId}" is not in regions.`, action: 'Add the region to regions or use an existing region id.' });
+      add({ severity: 'error', code: 'DANGLING_REF', path: `entities[${i}].regionId`, entityId: e.id, cause: T('region "{id}" is not in regions.', { id: e.regionId }), action: T('Add the region to regions or use an existing region id.') });
     }
     e.sourceIds.forEach((s, j) => {
       const src = byId.get(s);
-      if (!src) add({ severity: 'error', code: 'DANGLING_REF', path: `entities[${i}].sourceIds[${j}]`, entityId: e.id, cause: `source "${s}" does not exist.`, action: 'Add the source entity or remove the id.', ...viaDisabled(s) });
-      else if (src.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `entities[${i}].sourceIds[${j}]`, entityId: e.id, cause: `"${s}" is a ${src.kind}, not a source.`, action: 'sourceIds may only point to entities of kind "source".' });
+      if (!src) add({ severity: 'error', code: 'DANGLING_REF', path: `entities[${i}].sourceIds[${j}]`, entityId: e.id, cause: T('source "{id}" does not exist.', { id: s }), action: T('Add the source entity or remove the id.'), ...viaDisabled(s) });
+      else if (src.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `entities[${i}].sourceIds[${j}]`, entityId: e.id, cause: T('"{id}" is a {kind}, not a source.', { id: s, kind: src.kind }), action: T('sourceIds may only point to entities of kind "source".') });
     });
     const facts = NUMERIC_FACTS[e.kind];
     // FR-115: a number that is stated needs its source. A site or product without coordinates, capacity or price states none.
@@ -186,15 +195,15 @@ export function verifyPack(raw: unknown): VerifyResult {
     if (stated.length && e.sourceIds.length === 0) {
       add({
         severity: 'error', code: 'MISSING_SOURCE', path: `entities[${i}].sourceIds`, entityId: e.id,
-        cause: `numeric values (${stated.join(', ')}) have no source (FR-115).`,
-        action: 'Add the id of the source entity the numbers come from (research cache, report, or "sample").',
+        cause: T('numeric values ({fields}) have no source (FR-115).', { fields: stated.join(', ') }),
+        action: T('Add the id of the source entity the numbers come from (research cache, report, or "sample").'),
       });
     }
     if (e.classification === 'internal') {
       add({
         severity: 'warning', code: 'INTERNAL', path: `entities[${i}]`, entityId: e.id,
-        cause: 'classified internal (FR-117).',
-        action: 'Hidden for an external audience and excluded from AI prompts (D-2). Change to shareable only if the customer may see it.',
+        cause: T('classified internal (FR-117).'),
+        action: T('Hidden for an external audience and excluded from AI prompts (D-2). Change to shareable only if the customer may see it.'),
       });
     }
   }
@@ -202,7 +211,7 @@ export function verifyPack(raw: unknown): VerifyResult {
     checkSources(f.sourceIds, `flows[${j}].sourceIds`);
     for (const end of ['source', 'target'] as const) {
       const entity = byId.get(f[end]);
-      if (!regionIds.has(f[end]) && (!entity || !['supplier', 'site', 'customer'].includes(entity.kind))) add({ severity: 'error', code: 'DANGLING_REF', path: `flows[${j}].${end}`, cause: `"${f[end]}" is not a supplier/site/customer/region.`, action: 'Use an existing supplier/site/customer/region id or remove the flow.', ...viaDisabled(f[end]) });
+      if (!regionIds.has(f[end]) && (!entity || !['supplier', 'site', 'customer'].includes(entity.kind))) add({ severity: 'error', code: 'DANGLING_REF', path: `flows[${j}].${end}`, cause: T('"{id}" is not a supplier/site/customer/region.', { id: f[end] }), action: T('Use an existing supplier/site/customer/region id or remove the flow.'), ...viaDisabled(f[end]) });
     }
   });
   const opt = pack.optimization;
@@ -211,13 +220,13 @@ export function verifyPack(raw: unknown): VerifyResult {
     const plants = new Set<string>();
     opt.plants.forEach((p, j) => {
       const site = byId.get(p.siteId);
-      if (site?.kind !== 'site' || site.role !== 'plant') add({ severity: 'error', code: 'DANGLING_REF', path: `optimization.plants[${j}].siteId`, cause: `"${p.siteId}" is not a plant site.`, action: 'Use the id of an existing plant site.', ...viaDisabled(p.siteId) });
-      if (plants.has(p.siteId)) add({ severity: 'error', code: 'OPTIMIZATION', path: `optimization.plants[${j}]`, cause: 'Duplicate plant.', action: 'List each plant once.' });
+      if (site?.kind !== 'site' || site.role !== 'plant') add({ severity: 'error', code: 'DANGLING_REF', path: `optimization.plants[${j}].siteId`, cause: T('"{id}" is not a plant site.', { id: p.siteId }), action: T('Use the id of an existing plant site.'), ...viaDisabled(p.siteId) });
+      if (plants.has(p.siteId)) add({ severity: 'error', code: 'OPTIMIZATION', path: `optimization.plants[${j}]`, cause: T('Duplicate plant.'), action: T('List each plant once.') });
       plants.add(p.siteId);
     });
-    if (opt.regionDemandT.length !== pack.regions.length) add({ severity: 'error', code: 'OPTIMIZATION', path: 'optimization.regionDemandT', cause: 'Demand length differs from regions length.', action: 'Use exactly one demand per region, in regions order.' });
+    if (opt.regionDemandT.length !== pack.regions.length) add({ severity: 'error', code: 'OPTIMIZATION', path: 'optimization.regionDemandT', cause: T('Demand length differs from regions length.'), action: T('Use exactly one demand per region, in regions order.') });
     for (const key of ['transportCostPerT', 'leadTimeDays', 'co2TransportPerT', 'currentAllocation'] as const) {
-      if (opt[key].length !== opt.plants.length || opt[key].some((row) => row.length !== pack.regions.length)) add({ severity: 'error', code: 'OPTIMIZATION', path: `optimization.${key}`, cause: 'Matrix dimensions differ from plants × regions.', action: 'Supply one row per plant and one column per region in the same order.' });
+      if (opt[key].length !== opt.plants.length || opt[key].some((row) => row.length !== pack.regions.length)) add({ severity: 'error', code: 'OPTIMIZATION', path: `optimization.${key}`, cause: T('Matrix dimensions differ from plants × regions.'), action: T('Supply one row per plant and one column per region in the same order.') });
     }
   }
 
@@ -225,50 +234,50 @@ export function verifyPack(raw: unknown): VerifyResult {
     const raw = pack.extensions?.[key];
     if (raw === undefined) continue;
     const result = schema.safeParse(raw);
-    if (!result.success) add({ severity: 'error', code: 'EXTENSION_SCHEMA', path: `extensions.${key}`, cause: zodIssues(result.error), causeJa: zodCauseJa(schema, raw), action: 'Fix this extension using its documented structure; the screen would otherwise ignore invalid data.' });
+    if (!result.success) add({ severity: 'error', code: 'EXTENSION_SCHEMA', path: `extensions.${key}`, cause: { en: zodIssues(result.error), ja: zodCauseJa(schema, raw) }, action: T('Fix this extension using its documented structure; the screen would otherwise ignore invalid data.') });
   }
   const sourceRefs = (ids: string[] | undefined, path: string) => ids?.forEach((id, i) => {
-    if (byId.get(id)?.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `${path}[${i}]`, cause: `"${id}" is not an existing source.`, action: 'Use an existing source entity id.', ...viaDisabled(id) });
+    if (byId.get(id)?.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `${path}[${i}]`, cause: T('"{id}" is not an existing source.', { id }), action: T('Use an existing source entity id.'), ...viaDisabled(id) });
   });
   const companyAnchor = CompanyAnchorVersionSchema.safeParse(pack.extensions?.companyAnchor);
   const alignment = CompanyAlignmentSnapshotSchema.safeParse(pack.extensions?.companyAlignment);
   if (alignment.success && !companyAnchor.success) add({
     severity: 'error', code: 'EXTENSION_SCHEMA', path: 'extensions.companyAlignment',
-    cause: 'An alignment snapshot needs its company anchor snapshot.',
-    action: 'Include the company anchor used for the assessment.',
+    cause: T('An alignment snapshot needs its company anchor snapshot.'),
+    action: T('Include the company anchor used for the assessment.'),
   });
   if (companyAnchor.success) {
     const checks = anchorEvidenceChecks(companyAnchor.data.anchor);
     for (const result of checks.filter((entry) => entry.missing.length)) add({
       severity: 'warning', code: 'MISSING_SOURCE', path: `extensions.companyAnchor.anchor.${result.path}`,
-      cause: `The supplied excerpt does not contain: ${result.missing.join(', ')}.`,
-      action: 'Compare the value, metric, period, unit and scope against the original source; an excerpt match alone is not proof.',
+      cause: T('The supplied excerpt does not contain: {items}.', { items: result.missing.join(', ') }),
+      action: T('Compare the value, metric, period, unit and scope against the original source; an excerpt match alone is not proof.'),
     });
     const freshness = anchorFreshness(companyAnchor.data.anchor, new Date());
     if (freshness.stale || freshness.future) add({
       severity: 'warning', code: 'EXTENSION_SCHEMA', path: 'extensions.companyAnchor.anchor.asOf',
-      cause: 'The company analysis is in the future, older than 30 days, or has a later refresh event.',
-      action: 'Review the company analysis before relying on it.',
+      cause: T('The company analysis is in the future, older than 30 days, or has a later refresh event.'),
+      action: T('Review the company analysis before relying on it.'),
     });
     add({
       severity: 'warning', code: 'INTERNAL', path: 'extensions.companyAnchor',
-      cause: 'The company analysis snapshot can contain internal sources, hypotheses and project records.',
-      action: 'Do not share this raw pack without reviewing the snapshot and obtaining the data owner’s permission.',
+      cause: T('The company analysis snapshot can contain internal sources, hypotheses and project records.'),
+      action: T('Do not share this raw pack without reviewing the snapshot and obtaining the data owner’s permission.'),
     });
   }
   if (alignment.success && companyAnchor.success) {
     const sourceIds = valid.filter((entity) => entity.kind === 'source').map((entity) => entity.id);
     if (!alignment.data.alignments.length) add({
       severity: 'warning', code: 'EXTENSION_SCHEMA', path: 'extensions.companyAlignment.alignments',
-      cause: 'The project has no alignment assessment.',
-      action: 'Ask the customer sponsor how the project supports an objective or obligation; generation is not blocked.',
+      cause: T('The project has no alignment assessment.'),
+      action: T('Ask the customer sponsor how the project supports an objective or obligation; generation is not blocked.'),
     });
     alignment.data.alignments.forEach((item, index) => {
       const result = assessAlignment(alignment.data.projectPurpose, companyAnchor.data, item, sourceIds);
       if (result.issues.length || result.outdated || item.status === 'draft' || result.kind === 'unaligned') add({
         severity: 'warning', code: 'EXTENSION_SCHEMA', path: `extensions.companyAlignment.alignments[${index}]`,
-        cause: `Alignment needs review: ${[...result.issues, ...(result.outdated ? ['outdated'] : []), ...(item.status === 'draft' ? ['draft'] : []), ...(result.kind === 'unaligned' ? ['unaligned'] : [])].join(', ')}.`,
-        action: 'Review the evidence and company version with the customer; this warning does not block the pack.',
+        cause: T('Alignment needs review: {items}.', { items: [...result.issues, ...(result.outdated ? ['outdated'] : []), ...(item.status === 'draft' ? ['draft'] : []), ...(result.kind === 'unaligned' ? ['unaligned'] : [])].join(', ') }),
+        action: T('Review the evidence and company version with the customer; this warning does not block the pack.'),
       });
     });
   }
@@ -278,35 +287,34 @@ export function verifyPack(raw: unknown): VerifyResult {
     const stageIds = new Set(w.stages.map((s) => s.id));
     const partyIds = new Set((w.parties ?? []).map((p) => p.id));
     const phaseIds = new Set((w.phases ?? []).map((p) => p.id));
-    const dangling = (path: string, ref: string, what: string, action: string) =>
-      add({ severity: 'error', code: 'DANGLING_REF', path, cause: `"${ref}" is not ${what}.`, action });
+    const dangling = (path: string, cause: Msg, action: Msg) => add({ severity: 'error', code: 'DANGLING_REF', path, cause, action });
     w.stages.forEach((s, i) => {
       const at = `extensions.workflow.stages[${i}]`;
       s.next.forEach((n, j) => {
-        if (!stageIds.has(n)) dangling(`${at}.next[${j}]`, n, 'a stage id', 'Point next at an existing stage id, or name the team in handoffTo.');
+        if (!stageIds.has(n)) dangling(`${at}.next[${j}]`, T('"{id}" is not a stage id.', { id: n }), T('Point next at an existing stage id, or name the team in handoffTo.'));
       });
-      if (s.partyId && !partyIds.has(s.partyId)) dangling(`${at}.partyId`, s.partyId, 'a party id', 'Add the party to extensions.workflow.parties or name the lane in team.');
-      if (s.phaseId && !phaseIds.has(s.phaseId)) dangling(`${at}.phaseId`, s.phaseId, 'a phase id', 'Add the phase to extensions.workflow.phases or remove phaseId.');
-      if (s.toBe?.into && !stageIds.has(s.toBe.into)) dangling(`${at}.toBe.into`, s.toBe.into, 'a stage id', 'Point into at the stage that absorbs this one.');
+      if (s.partyId && !partyIds.has(s.partyId)) dangling(`${at}.partyId`, T('"{id}" is not a party id.', { id: s.partyId }), T('Add the party to extensions.workflow.parties or name the lane in team.'));
+      if (s.phaseId && !phaseIds.has(s.phaseId)) dangling(`${at}.phaseId`, T('"{id}" is not a phase id.', { id: s.phaseId }), T('Add the phase to extensions.workflow.phases or remove phaseId.'));
+      if (s.toBe?.into && !stageIds.has(s.toBe.into)) dangling(`${at}.toBe.into`, T('"{id}" is not a stage id.', { id: s.toBe.into }), T('Point into at the stage that absorbs this one.'));
       [...s.inputs, ...s.outputs].forEach((a) => {
-        if (typeof a === 'object' && 'partyId' in a && typeof a.partyId === 'string' && !partyIds.has(a.partyId)) dangling(`${at}.inputs/outputs`, a.partyId, 'a party id', 'Use an existing party id or omit partyId.');
+        if (typeof a === 'object' && 'partyId' in a && typeof a.partyId === 'string' && !partyIds.has(a.partyId)) dangling(`${at}.inputs/outputs`, T('"{id}" is not a party id.', { id: a.partyId }), T('Use an existing party id or omit partyId.'));
       });
       sourceRefs(s.sourceIds, `${at}.sourceIds`);
       // A stated number needs its source; an estimate is labelled as one and may stand without it.
       const stated = [s.asIs, s.toBe?.metrics].some((m) => m && m.basis !== 'estimate' && ['touchMinutes', 'waitHours', 'volumePerMonth', 'firstPassPct'].some((k) => (m as Record<string, unknown>)[k] !== undefined));
-      if (stated && !s.sourceIds?.length && s.toBe?.basis !== 'hypothesis') add({ severity: 'warning', code: 'MISSING_SOURCE', path: `${at}.sourceIds`, cause: 'Step numbers are given without a source and are not marked as estimates.', action: 'Cite the source of the numbers, or set basis to "estimate".' });
+      if (stated && !s.sourceIds?.length && s.toBe?.basis !== 'hypothesis') add({ severity: 'warning', code: 'MISSING_SOURCE', path: `${at}.sourceIds`, cause: T('Step numbers are given without a source and are not marked as estimates.'), action: T('Cite the source of the numbers, or set basis to "estimate".') });
     });
     (w.parties ?? []).forEach((p, i) => {
-      if (p.entityId && !byId.has(p.entityId)) dangling(`extensions.workflow.parties[${i}].entityId`, p.entityId, 'an entity id', 'Use an existing customer/supplier/person/site id or omit entityId.');
+      if (p.entityId && !byId.has(p.entityId)) dangling(`extensions.workflow.parties[${i}].entityId`, T('"{id}" is not an entity id.', { id: p.entityId }), T('Use an existing customer/supplier/person/site id or omit entityId.'));
       sourceRefs(p.sourceIds, `extensions.workflow.parties[${i}].sourceIds`);
     });
     (w.loops ?? []).forEach((l, i) => {
-      for (const end of ['from', 'to'] as const) if (!stageIds.has(l[end])) dangling(`extensions.workflow.loops[${i}].${end}`, l[end], 'a stage id', 'Point the loop at existing stage ids.');
+      for (const end of ['from', 'to'] as const) if (!stageIds.has(l[end])) dangling(`extensions.workflow.loops[${i}].${end}`, T('"{id}" is not a stage id.', { id: l[end] }), T('Point the loop at existing stage ids.'));
       sourceRefs(l.sourceIds, `extensions.workflow.loops[${i}].sourceIds`);
     });
     (w.kpiSpans ?? []).forEach((k, i) => {
-      if (byId.get(k.kpiId)?.kind !== 'kpi') dangling(`extensions.workflow.kpiSpans[${i}].kpiId`, k.kpiId, 'a kpi entity', 'Use an existing kpi id.');
-      for (const end of ['from', 'to'] as const) if (!stageIds.has(k[end])) dangling(`extensions.workflow.kpiSpans[${i}].${end}`, k[end], 'a stage id', 'Use existing stage ids.');
+      if (byId.get(k.kpiId)?.kind !== 'kpi') dangling(`extensions.workflow.kpiSpans[${i}].kpiId`, T('"{id}" is not a kpi entity.', { id: k.kpiId }), T('Use an existing kpi id.'));
+      for (const end of ['from', 'to'] as const) if (!stageIds.has(k[end])) dangling(`extensions.workflow.kpiSpans[${i}].${end}`, T('"{id}" is not a stage id.', { id: k[end] }), T('Use existing stage ids.'));
     });
   }
   const aiPlatform = AiPlatformExtension.safeParse(pack.extensions?.aiPlatform);
@@ -315,7 +323,7 @@ export function verifyPack(raw: unknown): VerifyResult {
     aiPlatform.data.areas.forEach((a, i) => {
       const at = `extensions.aiPlatform.areas[${i}]`;
       a.solutionIds.forEach((id, j) => {
-        if (byId.get(id)?.kind !== 'solution') add({ severity: 'error', code: 'DANGLING_REF', path: `${at}.solutionIds[${j}]`, cause: `"${id}" is not a solution.`, action: 'Use an existing solution id or remove it.', ...viaDisabled(id) });
+        if (byId.get(id)?.kind !== 'solution') add({ severity: 'error', code: 'DANGLING_REF', path: `${at}.solutionIds[${j}]`, cause: T('"{id}" is not a solution.', { id }), action: T('Use an existing solution id or remove it.'), ...viaDisabled(id) });
       });
       a.checks.forEach((c, j) => sourceRefs(c.sourceIds, `${at}.checks[${j}].sourceIds`));
       a.evaluations.forEach((e, j) => sourceRefs(e.sourceIds, `${at}.evaluations[${j}].sourceIds`));
@@ -331,8 +339,8 @@ export function verifyPack(raw: unknown): VerifyResult {
     const low = drafts.data.items.filter((d) => d.confidence === 'low').length;
     add({
       severity: 'warning', code: 'DRAFT', path: 'extensions.importDrafts',
-      cause: `${drafts.data.items.length} values were inferred at import as drafts (${low} with low confidence): ${[...new Set(drafts.data.items.map((d) => d.kind))].join(', ')}.`,
-      action: 'Confirm each draft against the source material and correct it; until then it is a draft, not a fact.',
+      cause: T('{count} values were inferred at import as drafts ({low} with low confidence): {kinds}.', { count: drafts.data.items.length, low, kinds: [...new Set(drafts.data.items.map((d) => d.kind))].join(', ') }),
+      action: T('Confirm each draft against the source material and correct it; until then it is a draft, not a fact.'),
     });
   }
   const decision = DecisionReportExtension.safeParse(pack.extensions?.decisionReport);
@@ -341,8 +349,8 @@ export function verifyPack(raw: unknown): VerifyResult {
     const hypotheses = decision.data.claims.filter((c) => c.evidence === 'hypothesis' || c.evidence === 'toConfirm').length;
     add({
       severity: 'warning', code: 'INTERNAL', path: 'extensions.decisionReport',
-      cause: `The decision report keeps the original analysis text (${decision.data.claims.length} labelled claims, ${hypotheses} hypotheses or items to confirm).`,
-      action: 'Review the report before sharing this pack; confirm hypotheses with the customer before treating them as facts.',
+      cause: T('The decision report keeps the original analysis text ({claims} labelled claims, {hypotheses} hypotheses or items to confirm).', { claims: decision.data.claims.length, hypotheses }),
+      action: T('Review the report before sharing this pack; confirm hypotheses with the customer before treating them as facts.'),
     });
   }
   const evidenceExt = RequirementEvidenceExtension.safeParse(pack.extensions?.requirementEvidence);
@@ -350,19 +358,19 @@ export function verifyPack(raw: unknown): VerifyResult {
     const ids = new Set<string>();
     evidenceExt.data.items.forEach((item, i) => {
       const path = `extensions.requirementEvidence.items[${i}]`;
-      if (ids.has(item.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.id`, cause: `Evidence id "${item.id}" is not unique.`, action: 'Use a unique evidence id.' });
+      if (ids.has(item.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.id`, cause: T('Evidence id "{id}" is not unique.', { id: item.id }), action: T('Use a unique evidence id.') });
       ids.add(item.id);
       sourceRefs(item.sourceIds, `${path}.sourceIds`);
     });
-    if (evidenceExt.data.items.length) add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.requirementEvidence', cause: 'Rules, user voices and evaluation data are internal.', action: 'Hidden for an external audience. Review sources before sharing the pack.' });
+    if (evidenceExt.data.items.length) add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.requirementEvidence', cause: T('Rules, user voices and evaluation data are internal.'), action: T('Hidden for an external audience. Review sources before sharing the pack.') });
   }
   const delayCost = DelayCostExtension.safeParse(pack.extensions?.delayCost);
   if (delayCost.success) {
     const seenIssues = new Set<string>();
     delayCost.data.items.forEach((item, i) => {
       const path = `extensions.delayCost.items[${i}]`;
-      if (byId.get(item.issueId)?.kind !== 'issue') add({ severity: 'error', code: 'DANGLING_REF', path: `${path}.issueId`, cause: `"${item.issueId}" is not an existing issue.`, action: 'Use an existing issue id, or remove only this item.', ...viaDisabled(item.issueId) });
-      if (seenIssues.has(item.issueId)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.issueId`, cause: `Issue "${item.issueId}" has more than one delay-cost item.`, action: 'Keep one item per issue.' });
+      if (byId.get(item.issueId)?.kind !== 'issue') add({ severity: 'error', code: 'DANGLING_REF', path: `${path}.issueId`, cause: T('"{id}" is not an existing issue.', { id: item.issueId }), action: T('Use an existing issue id, or remove only this item.'), ...viaDisabled(item.issueId) });
+      if (seenIssues.has(item.issueId)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.issueId`, cause: T('Issue "{id}" has more than one delay-cost item.', { id: item.issueId }), action: T('Keep one item per issue.') });
       seenIssues.add(item.issueId);
       sourceRefs(item.sourceIds, `${path}.sourceIds`);
     });
@@ -374,15 +382,15 @@ export function verifyPack(raw: unknown): VerifyResult {
       .flatMap((e) => [e.name.ja.trim().toLowerCase(), e.name.en.trim().toLowerCase()]);
     engagements.data.items.forEach((item, i) => {
       const path = `extensions.engagements.items[${i}]`;
-      if (ids.has(item.id) || byId.has(item.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.id`, cause: `Engagement id "${item.id}" is not unique.`, action: 'Use a unique engagement id.' });
+      if (ids.has(item.id) || byId.has(item.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.id`, cause: T('Engagement id "{id}" is not unique.', { id: item.id }), action: T('Use a unique engagement id.') });
       ids.add(item.id);
-      if (!hasEngagementContext(item)) add({ severity: 'error', code: 'EXTENSION_SCHEMA', path, cause: 'An engagement needs a period, customer or status as well as its name.', action: 'Use context stated in the material, or remove only this item. Do not invent values.' });
-      if (item.customerId && byId.get(item.customerId)?.kind !== 'customer') add({ severity: 'error', code: 'DANGLING_REF', path: `${path}.customerId`, cause: `"${item.customerId}" is not an existing customer.`, action: 'Use an existing customer id, or omit customerId and keep the customer text from the material.', ...viaDisabled(item.customerId) });
+      if (!hasEngagementContext(item)) add({ severity: 'error', code: 'EXTENSION_SCHEMA', path, cause: T('An engagement needs a period, customer or status as well as its name.'), action: T('Use context stated in the material, or remove only this item. Do not invent values.') });
+      if (item.customerId && byId.get(item.customerId)?.kind !== 'customer') add({ severity: 'error', code: 'DANGLING_REF', path: `${path}.customerId`, cause: T('"{id}" is not an existing customer.', { id: item.customerId }), action: T('Use an existing customer id, or omit customerId and keep the customer text from the material.'), ...viaDisabled(item.customerId) });
       sourceRefs(item.sourceIds, `${path}.sourceIds`);
       const itemNames = typeof item.name === 'string' ? [item.name] : [item.name.ja, item.name.en];
-      if (itemNames.some((name) => names.includes(name.trim().toLowerCase()))) add({ severity: 'warning', code: 'EXTENSION_SCHEMA', path, cause: 'An engagement has the same name as a deal, deliverable or initiative.', action: 'Check the source and keep the same work in only one representation.' });
+      if (itemNames.some((name) => names.includes(name.trim().toLowerCase()))) add({ severity: 'warning', code: 'EXTENSION_SCHEMA', path, cause: T('An engagement has the same name as a deal, deliverable or initiative.'), action: T('Check the source and keep the same work in only one representation.') });
     });
-    if (engagements.data.items.length) add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.engagements', cause: 'Engagement records are internal.', action: 'Hidden for an external audience. Review sources before sharing the pack.' });
+    if (engagements.data.items.length) add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.engagements', cause: T('Engagement records are internal.'), action: T('Hidden for an external audience. Review sources before sharing the pack.') });
   }
   const report = CollectionReport.safeParse(pack.extensions?.collection);
   if (report.success) {
@@ -390,32 +398,33 @@ export function verifyPack(raw: unknown): VerifyResult {
     const seen = new Set<string>();
     report.data.sections.forEach((section, i) => {
       const path = `extensions.collection.sections[${i}]`;
-      if (seen.has(section.key)) add({ severity: 'error', code: 'COLLECTION', path, cause: 'Duplicate collection section.', action: 'Report each section exactly once.' });
+      if (seen.has(section.key)) add({ severity: 'error', code: 'COLLECTION', path, cause: T('Duplicate collection section.'), action: T('Report each section exactly once.') });
       seen.add(section.key);
       if ((LEGACY_COLLECTION_SECTIONS as readonly string[]).includes(section.key)) return;
-      if (section.status === 'complete' && (!presence[section.key as keyof typeof presence] || section.missingFields.length > 0 || section.sourceIds.length === 0)) add({ severity: 'error', code: 'COLLECTION', path, cause: 'A complete section needs data, sources and no missingFields.', action: 'Use partial/unavailable and list missing fields instead of claiming completeness.' });
+      if (section.status === 'complete' && (!presence[section.key as keyof typeof presence] || section.missingFields.length > 0 || section.sourceIds.length === 0)) add({ severity: 'error', code: 'COLLECTION', path, cause: T('A complete section needs data, sources and no missingFields.'), action: T('Use partial/unavailable and list missing fields instead of claiming completeness.') });
       section.sourceIds.forEach((id) => {
-        if (byId.get(id)?.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `${path}.sourceIds`, cause: `"${id}" is not an existing source.`, action: 'Use an existing source entity id.', ...viaDisabled(id) });
+        if (byId.get(id)?.kind !== 'source') add({ severity: 'error', code: 'SOURCE_KIND', path: `${path}.sourceIds`, cause: T('"{id}" is not an existing source.', { id }), action: T('Use an existing source entity id.'), ...viaDisabled(id) });
       });
     });
     for (const key of COLLECTION_SECTIONS) {
-      if (!seen.has(key)) add({ severity: LATER_COLLECTION_SECTIONS.includes(key) ? 'warning' : 'error', code: 'COLLECTION', path: 'extensions.collection.sections', cause: `Collection section "${key}" is missing.`, action: 'Report every section, including unavailable and notApplicable sections.' });
+      if (!seen.has(key)) add({ severity: LATER_COLLECTION_SECTIONS.includes(key) ? 'warning' : 'error', code: 'COLLECTION', path: 'extensions.collection.sections', cause: T('Collection section "{key}" is missing.', { key }), action: T('Report every section, including unavailable and notApplicable sections.') });
     }
   }
 
   const brand = parseBrand(pack.extensions);
   if (!brand.ok) {
-    add({ severity: 'error', code: 'BRAND_SCHEMA', path: 'extensions.brand', cause: brand.issues.join('; '), causeJa: zodCauseJa(BrandProfile, pack.extensions?.brand, ['brand']), action: 'Fix the brand profile, or remove it to use the default theme (FR-122). The app uses the default theme meanwhile.' });
+    add({ severity: 'error', code: 'BRAND_SCHEMA', path: 'extensions.brand', cause: { en: brand.issues.join('; '), ja: zodCauseJa(BrandProfile, pack.extensions?.brand, ['brand']) }, action: T('Fix the brand profile, or remove it to use the default theme (FR-122). The app uses the default theme meanwhile.') });
   } else if (brand.profile) {
     const p = normalizeHex(brand.profile.primary);
     const ratio = contrastRatio(p, LIGHT_BG);
     const fg = brand.profile.foreground && isHex(brand.profile.foreground) ? normalizeHex(brand.profile.foreground) : null;
     const fgOk = fg !== null && contrastRatio(fg, LIGHT_BG) >= CONTRAST_TEXT;
     if (ratio < CONTRAST_TEXT && !fgOk) {
+      const values = { primary: p, ratio: ratio.toFixed(2), bg: LIGHT_BG, need: CONTRAST_TEXT };
       add({
         severity: 'error', code: 'BRAND_CONTRAST', path: 'extensions.brand.primary',
-        cause: `primary ${p} has ${ratio.toFixed(2)}:1 against ${LIGHT_BG} (needs ${CONTRAST_TEXT}:1, PARAM-018)${fg ? `; foreground ${fg} also fails` : ''}.`,
-        action: `Set extensions.brand.foreground to a darker brand colour such as ${ensureContrast(p, LIGHT_BG, CONTRAST_TEXT)} (the app applies this correction automatically, FR-060).`,
+        cause: fg ? T('primary {primary} has {ratio}:1 against {bg} (needs {need}:1, PARAM-018); foreground {fg} also fails.', { ...values, fg }) : T('primary {primary} has {ratio}:1 against {bg} (needs {need}:1, PARAM-018).', values),
+        action: T('Set extensions.brand.foreground to a darker brand colour such as {color} (the app applies this correction automatically, FR-060).', { color: ensureContrast(p, LIGHT_BG, CONTRAST_TEXT) }),
       });
     }
   }

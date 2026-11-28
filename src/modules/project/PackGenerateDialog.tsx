@@ -12,7 +12,7 @@ import { PACK_BUILD_TIMEOUT_MS, PER_USE_LIMITS, workIqAllowedFor, workIqRequired
 import { recordsOfScope, summarizeTokens, type TokenTotals } from '../../ai/tokenUsage.ts';
 import { composedImportProblems, isReadableFile, preparePackLogo, withoutPackLogo } from '../../data/packImport.ts';
 import { decodeText } from '../../data/textDecode.ts';
-import { problemText } from '../../data/problemText.ts';
+import { problemText } from '../../data/messages.ts';
 import { createDestination, removeDestination, type CreatedDestination } from './importDestination.ts';
 import { anchorFreshness } from '../../data/companyAnchor.ts';
 import { NewsRequest } from '../../data/news.ts';

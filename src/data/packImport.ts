@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { CustomerPack, Entity, LText, type EntityKind } from './schema.ts';
 import { samplePack } from './sample.ts';
-import { EXTENSION_SCHEMAS, verifyPack, type Problem, type VerifyResult } from './verify.ts';
+import { EXTENSION_SCHEMAS, toProblem, verifyPack, type Problem, type VerifyResult } from './verify.ts';
+import { T } from './messages.ts';
 import { dropRejectedNulls, inferModelDrafts, repairModelShape, type ShapeFix } from '../ai/modelJson.ts';
 import { parseDecisionReport, type ReportImport } from './reportImport.ts';
 import { ImportDraftsExtension, METRIC_FIELDS, type DecisionReport } from './extensionSchemas.ts';
@@ -689,13 +690,15 @@ export function analyzeImport(docs: InputDoc[], rejected: FileReport[] = [], now
   const normalized = normalizePack(merged.raw, now, merged.conflicts);
   const verify = verifyPack(normalized.pack);
   const importErrors: Problem[] = [
-    ...merged.notes.filter((n) => n.code === 'partMissing' || n.code === 'conflict').map((n): Problem => ({
-      severity: 'error', code: 'PARSE', path: 'parts', cause: `${n.code}: ${n.detail}`,
-      action: 'Provide every PART with readable numbering. Do not import an incomplete answer.',
+    ...merged.notes.filter((n) => n.code === 'partMissing' || n.code === 'conflict').map((n): Problem => toProblem({
+      severity: 'error', code: 'PARSE', path: 'parts',
+      cause: n.code === 'partMissing' ? T('partMissing: {detail}', { detail: n.detail ?? '' }) : T('conflict: {detail}', { detail: n.detail ?? '' }),
+      action: T('Provide every PART with readable numbering. Do not import an incomplete answer.'),
     })),
-    ...files.filter((f) => f.status === 'used' && f.detail).map((f): Problem => ({
-      severity: 'error', code: 'PARSE', path: f.name, cause: f.detail!,
-      action: 'Correct the malformed JSON block; valid blocks alone may omit required data.',
+    ...files.filter((f) => f.status === 'used' && f.detail).map((f): Problem => toProblem({
+      severity: 'error', code: 'PARSE', path: f.name,
+      cause: { en: f.detail!, ja: `JSON として読めません: ${f.detail}` },
+      action: T('Correct the malformed JSON block; valid blocks alone may omit required data.'),
     })),
   ];
   verify.problems.push(...importErrors);

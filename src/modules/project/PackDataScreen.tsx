@@ -10,7 +10,7 @@ import { basePack, loaded, packOrigin } from '../../data/pack.ts';
 import { CompanyAnchorVersionSchema } from '../../data/companyAnchor.ts';
 import { CustomerPack, type EntityKind } from '../../data/schema.ts';
 import { ImportDraftsExtension, REPORT_STEPS, type DecisionReport } from '../../data/extensionSchemas.ts';
-import { problemText } from '../../data/problemText.ts';
+import { problemText } from '../../data/messages.ts';
 import type { DraftReason } from '../../ai/modelJson.ts';
 import { reportCoverage } from '../../data/reportImport.ts';
 import { buildReportRequirements } from './reportRequirements.ts';

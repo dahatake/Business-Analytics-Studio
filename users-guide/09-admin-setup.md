@@ -197,4 +197,4 @@ az group delete -n rg-bas
 az ad group delete --group "BAS Users"
 ```
 
-次は[ユーザーガイド目次](README.md)に戻るか、利用者向けの[第1章](01-setup.md)を確認してください。
+次は[第10章 他の組織・制限された PC で使う](10-other-organizations.md)（別の組織への展開と、管理者・利用者の分担）、[ユーザーガイド目次](README.md)、または利用者向けの[第1章](01-setup.md)を確認してください。

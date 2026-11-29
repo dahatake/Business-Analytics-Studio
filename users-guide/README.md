@@ -17,6 +17,7 @@
 | 7 | [実データとProjectパック](07-real-data-pack.md) | 概要・地図・業務フロー・最適化に実データを反映する。Copilot でProjectパックを作り、Work IQ で社内情報を加える |
 | 8 | [会議での確認・出力・保管](08-meetings-and-backup.md) | 数値を読み、出力を確認し、バックアップする |
 | 9 | [管理者向け：AzureとGitHub Copilotの準備・社内ユーザーの追加](09-admin-setup.md) | （管理者）Microsoft Foundry のリソースと権限を用意し、社内ユーザーを追加・削除する。GitHub Copilot のシートとポリシーを設定する |
+| 10 | [他の組織・制限された PC で使う（管理者と利用者の分担）](10-other-organizations.md) | 別の組織や、インストールが禁止された PC で使う。Azure・Entra・IT・利用者のだれが何をするか、2人目以降の追加 |
 
 ## 目的別の読み方
 
@@ -25,6 +26,7 @@
 - **会議資料を作る:** [分析・KPI](04-analysis-kpi.md) → [議論](05-discussion.md) → [会議・保管](08-meetings-and-backup.md)。
 - **Work IQ（Microsoft 365 の社内情報）でProjectパックを作る:** [セットアップの「Work IQ を使う場合の準備」](01-setup.md#work-iq-を使う場合の準備任意) → [Foundry の接続](07-real-data-pack.md#foundry-の接続を設定する) → [Work IQ で社内情報を加える](07-real-data-pack.md#work-iq-で社内情報を加えるmicrosoft-foundry-のときだけ)。
 - **管理者として社内に展開する:** [管理者向けの準備](09-admin-setup.md) → [社内ユーザーの追加](09-admin-setup.md#3-社内ユーザーを追加削除する) → 利用者に[セットアップ](01-setup.md)を案内。
+- **他の組織・インストールできない PC に展開する:** [担当と全体の流れ](10-other-organizations.md#全体の流れだれが何をするか) → [管理者がすること](10-other-organizations.md#管理者がすること) → 利用者に[利用者がすること](10-other-organizations.md#利用者がすること)を案内 → [2人目以降の追加](10-other-organizations.md#2人目以降の利用者を追加する)。
 
 ## 画面図とスクリーンショット
 

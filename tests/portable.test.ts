@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_ID, DEFAULT_PORTS, LaunchError, applyNetworkFile, defaultDataDir, parseArgs, startApp, type Running } from '../server/main.ts';
 import { lockClosure, writeZip } from '../scripts/portable.ts';
+import { formatPreflight, runPreflight, type PreflightDeps } from '../server/preflight.ts';
 
 const temps: string[] = [];
 const temp = () => {
@@ -49,8 +50,84 @@ describe('FR-373: portable launcher options', () => {
     expect(() => applyNetworkFile([file], {})).toThrow(/unknown key "proxi"/);
     writeFileSync(file, '{ "systemCa": "yes" }');
     expect(() => applyNetworkFile([file], {})).toThrow(/true or false/);
+    writeFileSync(file, '{ "entraClientId": "11111111-2222-3333-4444-555555555555" }');
+    const org: Record<string, string | undefined> = {};
+    applyNetworkFile([file], org);
+    expect(org).toEqual({ BAS_ENTRA_CLIENT_ID: '11111111-2222-3333-4444-555555555555' });
+    writeFileSync(file, '{ "entraClientId": "my-app" }');
+    expect(() => applyNetworkFile([file], {})).toThrow(/application \(client\) ID/);
     writeFileSync(file, '{ broken');
     expect(() => applyNetworkFile([file], {})).toThrow(/not valid JSON/);
+  });
+});
+
+describe('locked-down PC preflight (--check)', () => {
+  const deps = (over: Partial<PreflightDeps> = {}): PreflightDeps => ({
+    platform: 'win32',
+    env: {},
+    execPath: join(tmpdir(), 'no-pkg', 'runtime', 'node.exe'),
+    nodeVersion: '24.1.0',
+    arch: 'x64',
+    languageMode: () => 'FullLanguage',
+    signatures: (files) => new Map(files.map((f) => [f, { status: 'Valid', signer: 'OpenJS Foundation' }])),
+    zoneOf: () => null,
+    dpapiWorks: () => true,
+    portFree: async () => true,
+    network: async () => 'direct',
+    checkHost: async (host) => ({ host, ok: true, via: 'direct', status: 200 }),
+    ...over,
+  });
+
+  it('parses --check without changing the other defaults', () => {
+    expect(parseArgs(['--check'], {}, join(tmpdir(), 'pkg', 'server'))).toMatchObject({ check: true, open: true, ports: DEFAULT_PORTS });
+    expect(parseArgs([], {}, join(tmpdir(), 'pkg', 'server'))).not.toHaveProperty('check');
+  });
+
+  it('reports a ready PC, and names the cause and the next step on a locked-down one', async () => {
+    const app = temp();
+    writeFileSync(join(app, 'index.html'), '<!doctype html>');
+    const data = join(temp(), 'data');
+    const ready = await runPreflight({ appDir: app, dataDir: data, ports: [4300] }, deps());
+    expect(ready.filter((i) => i.level === 'fail' || i.level === 'warn')).toEqual([]);
+    expect(ready.map((i) => i.id)).toEqual(expect.arrayContaining(['node', 'app', 'motw', 'signature', 'powershell', 'keyProtection', 'dataDir', 'port', 'network', 'reach', 'workiq', 'entraClient']));
+    expect(formatPreflight(ready)).toMatch(/起動できます/);
+
+    const locked = await runPreflight({ appDir: temp(), dataDir: data, ports: [4300] }, deps({
+      zoneOf: () => 3,
+      languageMode: () => 'ConstrainedLanguage',
+      dpapiWorks: () => false,
+      portFree: async () => false,
+      checkHost: async (host) => host === 'registry.npmjs.org' ? { host, ok: false, via: 'direct', error: 'networkError' } : { host, ok: true, via: 'direct', status: 200 },
+    }));
+    const level = (id: string) => locked.filter((i) => i.id === id).map((i) => i.level);
+    expect(level('app')).toEqual(['fail']);
+    expect(level('motw')).toEqual(['warn']);
+    expect(level('powershell')).toEqual(['warn']);
+    expect(level('keyProtection')).toEqual(['warn']);
+    expect(level('port')).toEqual(['warn']);
+    const npm = locked.find((i) => i.label.includes('registry.npmjs.org'));
+    expect(npm).toMatchObject({ level: 'warn' });
+    expect(npm?.next).toMatch(/tools\\workiq/);
+    expect(formatPreflight(locked)).toMatch(/結果: NG 1 件/);
+  });
+
+  it('skips the npm registry once workiq.exe is placed in tools\\workiq, and fails when sign-in is unreachable', async () => {
+    const pkg = temp();
+    const exe = join(pkg, 'tools', 'workiq', 'workiq.exe');
+    mkdirSync(join(pkg, 'tools', 'workiq'), { recursive: true });
+    writeFileSync(exe, '');
+    const seen: string[] = [];
+    const items = await runPreflight({ appDir: pkg, dataDir: join(pkg, 'data'), ports: [0] }, deps({
+      execPath: join(pkg, 'runtime', 'node.exe'),
+      checkHost: async (host) => {
+        seen.push(host);
+        return host === 'login.microsoftonline.com' ? { host, ok: false, via: 'direct', error: 'timeout' } : { host, ok: true, via: 'direct', status: 200 };
+      },
+    }));
+    expect(seen).not.toContain('registry.npmjs.org');
+    expect(items.find((i) => i.id === 'workiq')?.detail).toContain(join(pkg, 'runtime', '..', 'tools', 'workiq', 'workiq.exe'));
+    expect(items.filter((i) => i.id === 'signature')).toHaveLength(2);
+    expect(items.find((i) => i.label.includes('login.microsoftonline.com'))).toMatchObject({ level: 'fail' });
   });
 });
 

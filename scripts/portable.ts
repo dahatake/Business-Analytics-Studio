@@ -247,6 +247,11 @@ const NETWORK_EXAMPLE = `{
 }
 `;
 
+const WORKIQ_PLACEHOLDER = `このフォルダーに Microsoft の Work IQ CLI の実行ファイル（Windows: workiq.exe、macOS/Linux: workiq）を置くと、
+BAS は npx で取得する代わりにそれを使います。入手方法と利用条件: https://github.com/microsoft/work-iq
+Place Microsoft's Work IQ CLI executable (workiq.exe on Windows) here to use it instead of downloading it with npx.
+`;
+
 function readme(version: string, nodeVersion: string, target: Target, copilot: boolean): string {
   const win = target.os === 'win32';
   const start = win ? 'start.cmd' : target.os === 'darwin' ? 'start.command' : 'start.sh';
@@ -289,6 +294,23 @@ ${win ? '   %LOCALAPPDATA%\\BusinessAnalyticsStudio' : target.os === 'darwin' ? 
 環境変数 BAS_PROXY / BAS_PAC_URL / BAS_NO_PROXY / BAS_SYSTEM_CA でも指定できます（network.json より優先）。
 NTLM / Kerberos 認証だけを受け付けるプロキシには対応していません。接続先を許可リストに加えるか、
 基本認証のプロキシ URL を指定してください。
+
+■ 事前チェック（起動せずに、この PC で止まりそうな点を確認）
+   ${start} --check${win ? `（または runtime\\node.exe server\\main.mjs --check）` : ''}
+   結果はデータの保存先の preflight.txt にも保存します。IT 部門への相談にそのまま渡せます。
+${win ? `
+■ start.cmd を実行できない PC（スクリプトの実行が禁止され、EXE の起動だけ許可されている場合）
+   runtime\\node.exe へのショートカットを作り、リンク先を次のようにします（<展開先> は展開したフォルダー）:
+     "<展開先>\\runtime\\node.exe" --use-system-ca "<展開先>\\server\\main.mjs"
+   作業フォルダーは <展開先> にします。ショートカットをダブルクリックすると start.cmd と同じように起動します。
+   事前チェックは、リンク先の最後に --check を付けた別のショートカットで実行します。
+` : ''}
+■ Work IQ CLI を事前に置く（npm レジストリに接続できない PC、署名済みのプログラムだけ許可する PC）
+   Microsoft の Work IQ CLI（@microsoft/workiq）の ${win ? 'bin\\win-x64\\workiq.exe（ARM64 の PC は bin\\win-arm64\\workiq.exe）' : 'workiq'} を、
+   次のどちらかに置くと npx を使わずにそれを使います（Microsoft の署名付き。利用条件は同梱の EULA に従います）:
+     ${win ? 'tools\\workiq\\workiq.exe（このフォルダー）' : 'tools/workiq/workiq（このフォルダー）'}
+     ${win ? '%LOCALAPPDATA%\\BusinessAnalyticsStudio\\tools\\workiq\\workiq.exe（新しい版に置き換えても残ります）' : '<データの保存先>/tools/workiq/workiq'}
+   環境変数 BAS_WORKIQ_CLI を設定した場合は、そちらが優先です。
 
 ■ うまく起動しないとき
 - 「ポートが使用中」: 4300〜4309 の空いているポートを順に使います。すべて使用中のときは --port <番号> で指定してください。
@@ -429,6 +451,7 @@ async function main(): Promise<void> {
     else add(target.os === 'darwin' ? 'start.command' : 'start.sh', Buffer.from(startUnix(), 'utf8'), 0o755);
     add('README.txt', Buffer.from(readme(ver, opts.node, target, opts.copilot), 'utf8'));
     add('network.example.json', Buffer.from(NETWORK_EXAMPLE, 'utf8'));
+    add('tools/workiq/README.txt', Buffer.from(target.os === 'win32' ? crlf(WORKIQ_PLACEHOLDER) : WORKIQ_PLACEHOLDER, 'utf8'));
     add('VERSION.txt', Buffer.from(`${ver}\nnode ${opts.node}\n${target.id}\n`, 'utf8'));
     const sums = files.map((f) => `${sha256(f.data)}  ${f.name.slice(top.length + 1)}`).join('\n') + '\n';
     add('SHA256SUMS.txt', Buffer.from(sums, 'utf8'));

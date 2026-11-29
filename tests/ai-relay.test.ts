@@ -1444,6 +1444,21 @@ process.stdin.on('data', (d) => {
     expect(workIqCliCommand({}, join(dir, 'rt', 'bin', 'node'), 'darwin')).toEqual({ command: join(dir, 'rt', 'bin', 'node'), args: [join(dir, 'rt', 'bin', '..', 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js'), '-y', WORKIQ_CLI_PACKAGE, 'mcp'], shell: false });
   });
 
+  it('uses a workiq.exe placed in tools\\workiq (package, then data folder) before npx; BAS_WORKIQ_CLI still wins', () => {
+    const pkg = join(dir, 'pkg-preplaced');
+    const node = join(pkg, 'runtime', 'node.exe');
+    const data = join(dir, 'data-preplaced');
+    const inData = join(data, 'tools', 'workiq', 'workiq.exe');
+    mkdirSync(dirname(inData), { recursive: true });
+    writeFileSync(inData, '');
+    expect(workIqCliCommand({ BAS_DATA_DIR: data }, node, 'win32')).toEqual({ command: inData, args: ['mcp'], shell: false });
+    const inPackage = join(pkg, 'runtime', '..', 'tools', 'workiq', 'workiq.exe');
+    mkdirSync(dirname(inPackage), { recursive: true });
+    writeFileSync(inPackage, '');
+    expect(workIqCliCommand({ BAS_DATA_DIR: data }, node, 'win32')).toEqual({ command: inPackage, args: ['mcp'], shell: false });
+    expect(workIqCliCommand({ BAS_DATA_DIR: data, BAS_WORKIQ_CLI: 'C:\\it\\workiq.exe' }, node, 'win32').command).toBe('C:\\it\\workiq.exe');
+  });
+
   it('verifies only with a Microsoft 365 source URL, seals the result in the vault, and saves no retrieved content', async () => {
     expect((await call(req('PUT', '/relay/workiq', { method: 'cli', tenantId: 'x' }))).body).toEqual({ error: 'invalidSettings' });
     expect((await call(req('PUT', '/relay/workiq', { method: 'cli' }))).body).toEqual({ workiq: { method: 'cli', tenantId: null, clientId: null, account: null, signedIn: false, verifiedAt: null } });

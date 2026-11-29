@@ -336,11 +336,18 @@ Proxy settings can be distributed by IT as `network.json`, placed next to the st
 { "proxy": "http://proxy.example.com:8080", "noProxy": ["intranet.example.com", ".corp.example.com"], "systemCa": true }
 ```
 
-The keys are `proxy`, `pacUrl`, `noProxy` (a string or an array) and `systemCa`. Keys that start with `$` or `_` are
+The keys are `proxy`, `pacUrl`, `noProxy` (a string or an array), `systemCa` and `entraClientId` (the organisation's own
+public client for Microsoft Entra ID sign-in, as `BAS_ENTRA_CLIENT_ID`; must be a GUID). Keys that start with `$` or `_` are
 comments. Any other key stops the launch with an error. Variables that are already set override the file.
 
 Launcher options: `--data-dir <path>` (pins the data folder, as `BAS_DEVICE_DIR` does), `--port <n>`, `--no-open`,
-`--help`. The same settings are available as `BAS_DATA_DIR` and `BAS_NO_OPEN=1`.
+`--check` (read-only preflight of this PC without starting; prints the report and saves `preflight.txt` in the data
+folder; exit code 1 when an item fails), `--help`. The same settings are available as `BAS_DATA_DIR` and `BAS_NO_OPEN=1`.
+
+The Work IQ CLI is started from a pre-placed `workiq.exe` (`workiq` on macOS/Linux) when one exists in
+`tools/workiq/` next to the start file or under the data folder; precedence is `BAS_WORKIQ_CLI` > `tools/workiq` > npx.
+For PCs that allow only executables (no scripts), a shortcut to
+`runtime\node.exe --use-system-ca "<folder>\server\main.mjs"` starts BAS exactly as `start.cmd` does.
 
 ### Releases, download page and customer guide (FR-374, D-48)
 

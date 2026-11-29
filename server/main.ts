@@ -14,6 +14,7 @@ import { createDeviceService } from '../scripts/lib/device.ts';
 import { serveStatic } from '../scripts/lib/serve.ts';
 import { handleApiRequest } from '../src/api/handler.ts';
 import { describeNetwork } from './network.ts';
+import { defaultPreflightDeps, formatPreflight, runPreflight } from './preflight.ts';
 import { newRelayToken, relayConfigFromEnv, relayMiddleware, startNetwork } from './relay.ts';
 import { SecretVault } from './vault.ts';
 
@@ -30,6 +31,8 @@ export interface LaunchOptions {
   ports: number[];
   open: boolean;
   networkFiles: string[];
+  /** `--check`: run the read-only preflight (server/preflight.ts) instead of starting. */
+  check?: boolean;
 }
 
 export class LaunchError extends Error {}
@@ -47,6 +50,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   let dataDir = env.BAS_DATA_DIR ? resolve(env.BAS_DATA_DIR) : null;
   let ports = DEFAULT_PORTS;
   let open = env.BAS_NO_OPEN !== '1';
+  let check = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     const value = () => {
@@ -56,6 +60,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     };
     if (arg === '--help' || arg === '-h') return 'help';
     else if (arg === '--no-open') open = false;
+    else if (arg === '--check') check = true;
     else if (arg === '--app-dir') appDir = resolve(value());
     else if (arg === '--data-dir') dataDir = resolve(value());
     else if (arg === '--port') {
@@ -65,10 +70,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     } else throw new LaunchError(`unknown option ${arg}`);
   }
   const resolvedData = dataDir ?? defaultDataDir(env);
-  return { appDir, dataDir: resolvedData, dataDirFixed: dataDir !== null, ports, open, networkFiles: [join(root, NETWORK_FILE), join(resolvedData, NETWORK_FILE)] };
+  return { appDir, dataDir: resolvedData, dataDirFixed: dataDir !== null, ports, open, networkFiles: [join(root, NETWORK_FILE), join(resolvedData, NETWORK_FILE)], ...(check ? { check } : {}) };
 }
 
-const NETWORK_KEYS = { proxy: 'BAS_PROXY', pacUrl: 'BAS_PAC_URL', noProxy: 'BAS_NO_PROXY', systemCa: 'BAS_SYSTEM_CA' } as const;
+const NETWORK_KEYS = { proxy: 'BAS_PROXY', pacUrl: 'BAS_PAC_URL', noProxy: 'BAS_NO_PROXY', systemCa: 'BAS_SYSTEM_CA', entraClientId: 'BAS_ENTRA_CLIENT_ID' } as const;
+const GUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Reads `network.json` (next to the launcher for an IT-distributed setting, else in the data folder) into BAS_* variables.
@@ -95,6 +101,8 @@ export function applyNetworkFile(files: string[], env: Record<string, string | u
     } else if (key === 'noProxy' && Array.isArray(value) && value.every((v) => typeof v === 'string')) text = value.join(',');
     else if (typeof value === 'string') text = value;
     else throw new LaunchError(`${file}: "${key}" must be a string`);
+    // The organisation's own public client for Microsoft Entra ID sign-in (when the Azure CLI client is blocked).
+    if (key === 'entraClientId' && !GUID_TEXT.test(text.trim())) throw new LaunchError(`${file}: "entraClientId" must be an application (client) ID`);
     if (env[name] === undefined || env[name] === '') env[name] = text;
   }
   return file;
@@ -226,6 +234,8 @@ const HELP = `Business Analytics Studio
   --port <n>           待ち受けポート / port (default: 4300-4309, then any free port)
   --no-open            ブラウザーを開かない / do not open the browser
   --app-dir <folder>   アプリの場所 / built app folder (default: ../app)
+  --check              起動せずに事前チェックし、データの保存先に preflight.txt を保存 / check this PC without starting
+Work IQ CLI: workiq.exe in tools\\workiq next to start.cmd or in the data folder is used before npx.
 Network: network.json next to start.cmd or in the data folder, or BAS_PROXY / BAS_PAC_URL / BAS_NO_PROXY / BAS_SYSTEM_CA / HTTPS_PROXY.`;
 
 async function main(): Promise<void> {
@@ -236,6 +246,26 @@ async function main(): Promise<void> {
   }
   const file = applyNetworkFile(opts.networkFiles);
   if (file) console.log(`  network.json: ${file}`);
+  // The Work IQ CLI lookup (tools/workiq under the data folder) follows an explicit --data-dir too.
+  if (opts.dataDirFixed && !process.env.BAS_DATA_DIR) process.env.BAS_DATA_DIR = opts.dataDir;
+  if (opts.check) {
+    const items = await runPreflight(opts, defaultPreflightDeps(opts.dataDir));
+    const report = formatPreflight(items);
+    console.log(report);
+    const saved = join(opts.dataDir, 'preflight.txt');
+    try {
+      writeFileSync(saved, `${report}\n`);
+      console.log(`\n保存しました / saved: ${saved}`);
+    } catch { /* the data folder check above already reports it */ }
+    process.exitCode = items.some((i) => i.level === 'fail') ? 1 : 0;
+    // Started from a shortcut, the console window would close before the report can be read.
+    if (process.stdin.isTTY) {
+      process.stdout.write('\nEnter キーで閉じます / Press Enter to close.');
+      await new Promise((done) => process.stdin.once('data', done));
+      process.stdin.pause();
+    }
+    return;
+  }
   const started = await startApp(opts);
   if ('reused' in started) {
     console.log(`Business Analytics Studio は起動済みです / already running: ${started.reused}`);

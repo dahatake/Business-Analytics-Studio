@@ -18,6 +18,13 @@
 | [07-overview.png](07-overview.png) | エグゼクティブサマリー・KPI | [第2章](../02-orientation.md)、[第8章](../08-meetings-and-backup.md) |
 | [08-optimization.png](08-optimization.png) | 最適化の前提と結果 | [第7章](../07-real-data-pack.md)、[第8章](../08-meetings-and-backup.md) |
 | [09-export.png](09-export.png) | 議論エクスポートダイアログ | [第8章](../08-meetings-and-backup.md) |
+| [10-unblock-zip.png](10-unblock-zip.png) | zip のプロパティの「許可する」（枠で強調） | [第10章](../10-other-organizations.md) |
+| [10-check-report.png](10-check-report.png) | 事前チェック（`--check`）の結果 | [第10章](../10-other-organizations.md) |
+| [10-started.png](10-started.png) | 起動したときのウィンドウ | [第10章](../10-other-organizations.md) |
+| [10-shortcut.png](10-shortcut.png) | `node.exe` へのショートカットのリンク先（枠で強調） | [第10章](../10-other-organizations.md) |
+| [10-ai-entra-signin.png](10-ai-entra-signin.png) | ポータブル版の AI 設定で Microsoft Entra ID のサインイン（ボタンを枠で強調） | [第10章](../10-other-organizations.md) |
+| [10-ai-workiq-cli.png](10-ai-workiq-cli.png) | Work IQ の接続方法「この PC の Work IQ CLI」（枠で強調） | [第10章](../10-other-organizations.md) |
+| [10-network-check.png](10-network-check.png) | ネットワークの確認の結果（枠で強調） | [第10章](../10-other-organizations.md) |
 
 撮影日: 2026-11-09
 表示言語: 日本語
@@ -25,6 +32,8 @@
 注意: 時計、ライブフィード、生成時刻など動的な値はキャプチャの後に変化することがあります。実際のサンプル数値は出典のある実績データではありません。
 
 `01-setup-*.png` の4枚は 2026-11-27 に、新しく準備した BAS フォルダー（作業データなし）を `run.cmd` で起動し、日本語UI・1280 × 800 CSS px で撮影しました。サインイン前の状態で、アカウントやテナントの情報は含みません。
+
+`10-*.png` の7枚は 2026-11-29 に、`node scripts/guide-screenshots-locked-down.ts --zip <ポータブル zip> --workiq <workiq.exe>` で撮影しました。zip（`win-arm64`、Copilot 部品なし）を `C:\Users\Public\BAS-guide` にインターネットから来た印付きで置き、エクスプローラーのプロパティ画面、実際の `--check` と起動の出力、展開した BAS の AI 設定（日本語UI・1280 × 800 CSS px、サインイン前）を撮影しています。
 
 **前:** [ユーザーガイド目次](../README.md)
 

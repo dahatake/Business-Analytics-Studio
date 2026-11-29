@@ -34,6 +34,21 @@ export interface WorkIqCliCommand {
 }
 
 /**
+ * Where IT (or the user) may place Microsoft's signed `workiq` executable so PCs that cannot reach the npm registry, or
+ * whose allow-list covers only signed programs, need neither npx nor an environment variable: `tools/workiq/` next to
+ * the portable package's launcher, then the same folder under the per-user data folder (kept when the zip is replaced).
+ */
+export function workIqCliCandidates(env: Record<string, string | undefined> = process.env, execPath = process.execPath, platform: NodeJS.Platform = process.platform): string[] {
+  const exe = platform === 'win32' ? 'workiq.exe' : 'workiq';
+  // runtime\node.exe on Windows, runtime/bin/node elsewhere: the package root is one or two levels up.
+  const packageRoot = platform === 'win32' ? join(dirname(execPath), '..') : join(dirname(execPath), '..', '..');
+  const dataRoot = env.BAS_DATA_DIR?.trim() || (platform === 'win32' ? (env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'BusinessAnalyticsStudio') : null)
+    : platform === 'darwin' ? (env.HOME ? join(env.HOME, 'Library', 'Application Support', 'BusinessAnalyticsStudio') : null)
+    : env.XDG_DATA_HOME ? join(env.XDG_DATA_HOME, 'BusinessAnalyticsStudio') : env.HOME ? join(env.HOME, '.local', 'share', 'BusinessAnalyticsStudio') : null);
+  return [join(packageRoot, 'tools', 'workiq', exe), ...(dataRoot ? [join(dataRoot, 'tools', 'workiq', exe)] : [])];
+}
+
+/**
  * How the relay starts the CLI's MCP server. `BAS_WORKIQ_CLI` points at an installed `workiq` executable (or a .js/.mjs
  * entry run with this Node); otherwise npm's own npx next to this Node runs the pinned package, as VS Code does.
  */
@@ -42,6 +57,8 @@ export function workIqCliCommand(env: Record<string, string | undefined> = proce
   if (override) {
     return /\.[cm]?js$/i.test(override) ? { command: execPath, args: [override, 'mcp'], shell: false } : { command: override, args: ['mcp'], shell: false };
   }
+  const preplaced = workIqCliCandidates(env, execPath, platform).find((p) => existsSync(p));
+  if (preplaced) return { command: preplaced, args: ['mcp'], shell: false };
   // Windows keeps npm next to node.exe; the macOS/Linux distributions keep it in lib/ beside bin/node.
   const npxCli = [join(dirname(execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js'), join(dirname(execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js')].find((p) => existsSync(p));
   if (npxCli) return { command: execPath, args: [npxCli, '-y', WORKIQ_CLI_PACKAGE, 'mcp'], shell: false };

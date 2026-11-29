@@ -105,6 +105,8 @@ Microsoft Work IQ は、あなたが Microsoft 365 でアクセスできるメ�
 
 BAS は既定で、Microsoft が公開している **Work IQ CLI**（npm のパッケージ `@microsoft/workiq`）を中継プロセスから起動して Work IQ を使います。サインインは CLI が Windows のアカウント（またはブラウザー）で行うので、BAS 用のアプリの登録や管理者の同意は不要です。テナントがカスタム アプリへの同意を許可しない場合でも使えます。CLI は BAS と同じ Node.js で動き、別にインストールする必要はありません（初回だけ npx がダウンロードします）。
 
+> Work IQ CLI 自身（Microsoft のアプリ）には、テナントで1回、管理者の同意が必要です。まだ同意していない組織では、初回のサインインで管理者の承認を求められます。管理者の作業は[第10章「A5. Work IQ CLI への管理者の同意」](10-other-organizations.md#a5-work-iq-cli-への管理者の同意entram365-管理者テナントで1回)を参照してください。
+
 PowerShell で BAS のフォルダーに移動し、次を実行します。
 
 ```powershell

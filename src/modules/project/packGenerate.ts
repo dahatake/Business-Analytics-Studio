@@ -22,7 +22,7 @@ import { AnalysisDataSchema, METHODS, newId, type AnalysisData, type AnalysisIte
 import { methodKey } from './analysisText.ts';
 import { translate } from '../../i18n/core.ts';
 import { RelayError } from '../ai/relayClient.ts';
-import { completeWorkflowWithRepair, MAX_WORKFLOW_REPAIRS, WorkflowDraftError, workflowForPrompt, workflowGaps, workflowPrompt } from '../process/workflowDraft.ts';
+import { completeWorkflowWithRepair, fillWorkflowGaps, MAX_WORKFLOW_REPAIRS, WorkflowDraftError, workflowForPrompt, workflowGaps, workflowPrompt } from '../process/workflowDraft.ts';
 import { sanitizePlatform } from '../aifirst/model.ts';
 
 /**
@@ -741,52 +741,58 @@ export function analysisPrompt(pack: Record<string, unknown>, lang: Lang, entrie
   ].join('\n\n');
 }
 
+/**
+ * D-63: the five methods are always complete. A repeated method keeps its first result, an item that cannot be read is
+ * skipped, a text in one language serves both, a score is clamped to 1..5, and a category the answer left out gets a
+ * draft item (neutral score 3) that says it must be confirmed, instead of failing the run after all earlier work.
+ */
 function analysisDataFrom(raw: Record<string, unknown>, at: string): AnalysisData {
   const entries = Array.isArray(raw.analyses) ? raw.analyses : [];
   const byMethod = new Map<MethodId, Record<string, unknown>>();
   for (const entry of entries) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const candidate = entry as Record<string, unknown>;
-    if (typeof candidate.method === 'string' && METHODS.includes(candidate.method as MethodId)) {
-      const method = candidate.method as MethodId;
-      if (byMethod.has(method)) throw new PackGenError('invalidAnalysis', `duplicate method: ${method}`);
-      byMethod.set(method, candidate);
+    if (typeof candidate.method === 'string' && METHODS.includes(candidate.method as MethodId) && !byMethod.has(candidate.method as MethodId)) {
+      byMethod.set(candidate.method as MethodId, candidate);
     }
   }
-  if (entries.length !== METHODS.length || byMethod.size !== METHODS.length) {
-    throw new PackGenError('invalidAnalysis', 'Expected one result for each analysis method');
-  }
+  const textOf = (value: unknown, lang: 'ja' | 'en'): string => {
+    if (typeof value === 'string') return value.trim();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return '';
+    const own = (value as Record<string, unknown>)[lang];
+    return typeof own === 'string' ? own.trim() : '';
+  };
   const analyses = METHODS.map((method) => {
-    const source = byMethod.get(method)!;
+    const source = byMethod.get(method);
     const categories = categoriesOf(method);
-    const sourceItems = Array.isArray(source.items) ? source.items : [];
-    const items: AnalysisItem[] = sourceItems.map((item) => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        throw new PackGenError('invalidAnalysis', `${method}: invalid item`);
-      }
+    const sourceItems = source && Array.isArray(source.items) ? source.items : [];
+    const items: AnalysisItem[] = sourceItems.flatMap((item): AnalysisItem[] => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const value = item as Record<string, unknown>;
       const category = value.category;
-      const text = value.text;
-      const jaText = text && typeof text === 'object' && !Array.isArray(text) ? (text as Record<string, unknown>).ja : undefined;
-      const enText = text && typeof text === 'object' && !Array.isArray(text) ? (text as Record<string, unknown>).en : undefined;
-      const score = value.score;
-      if (typeof category !== 'string' || !categories.some((id) => id === category) ||
-        typeof jaText !== 'string' || !jaText.trim() || typeof enText !== 'string' || !enText.trim() ||
-        typeof score !== 'number' || !Number.isFinite(score) || score < 1 || score > 5) {
-        throw new PackGenError('invalidAnalysis', `${method}: invalid analysis item`);
-      }
-      return {
+      const ja = textOf(value.text, 'ja') || textOf(value.text, 'en');
+      const en = textOf(value.text, 'en') || ja;
+      const score = typeof value.score === 'number' ? value.score : typeof value.score === 'string' ? Number(value.score) : Number.NaN;
+      if (typeof category !== 'string' || !categories.some((id) => id === category) || !ja) return [];
+      return [{
         id: newId('ai'),
         category,
-        text: { ja: jaText.trim(), en: enText.trim() },
-        score,
+        text: { ja, en },
+        score: Number.isFinite(score) ? Math.min(5, Math.max(1, score)) : 3,
         weight: 1,
         author: 'ai',
         mock: false,
-      };
+      }];
     });
-    const missing = categories.filter((category) => !items.some((item) => item.category === category));
-    if (missing.length) throw new PackGenError('invalidAnalysis', `${method}: missing categories ${missing.join(', ')}`);
+    for (const category of categories.filter((c) => !items.some((item) => item.category === c))) {
+      items.push({
+        id: newId('ai'), category, score: 3, weight: 1, author: 'ai', mock: false,
+        text: {
+          ja: `【ドラフト・要確認】${translate('ja', methodKey(method))}の「${category}」: 検査済みのパックから根拠のある項目を作れませんでした。中立の評価 3 を仮置きしています。顧客に確認して書き換えてください。`,
+          en: `[Draft, to confirm] ${translate('en', methodKey(method))} "${category}": no item grounded in the verified pack could be written. A neutral score of 3 is provisional; confirm with the customer and rewrite.`,
+        },
+      });
+    }
     return {
       id: newId('an'),
       method,
@@ -1786,9 +1792,19 @@ export async function generatePack(input: PackGenInput, deps: GenDeps, onProgres
     const first = blockingErrors(pruned.verify)[0];
     throw new PackGenError('invalidPack', first ? `${first.path}: ${first.cause}` : 'invalid');
   }
-  const finalPack = pruned.pack;
+  let finalPack = pruned.pack;
+  // D-63: a fix round may rewrite the process; what it leaves open is drafted again instead of failing the run.
   const finalWorkflow = WorkflowExtension.safeParse(isObj(finalPack.extensions) ? finalPack.extensions.workflow : undefined);
-  if (!finalWorkflow.success || workflowGaps(finalWorkflow.data).length) throw new PackGenError('invalidPack', 'Workflow completion was lost during verification');
+  const settledWorkflow = fillWorkflowGaps(finalWorkflow.success ? finalWorkflow.data : workflow, input.lang);
+  if (!finalWorkflow.success || settledWorkflow !== finalWorkflow.data) {
+    const rechecked = check({ ...finalPack, extensions: { ...(isObj(finalPack.extensions) ? finalPack.extensions : {}), workflow: settledWorkflow } }, now());
+    if (!rechecked.verify.ok) {
+      const first = blockingErrors(rechecked.verify)[0];
+      throw new PackGenError('invalidPack', first ? `${first.path}: ${first.cause}` : 'invalid');
+    }
+    finalPack = rechecked.pack;
+  }
+  if (workflowGaps(WorkflowExtension.parse((finalPack.extensions as Record<string, unknown>).workflow)).length) throw new PackGenError('invalidPack', 'Workflow completion was lost during verification');
   emit('verify', 'done', 1, { round: rounds, errors: 0 });
 
   emit('analysis', 'running');

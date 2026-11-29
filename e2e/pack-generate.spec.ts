@@ -165,11 +165,11 @@ test('a Foundry Work IQ model limit is explained in the saved generation report'
   await expect(dialog.getByTestId('gen-sum-workiq-model-limit')).toContainText('Foundry モデルの入力または出力の上限');
 });
 
-for (const scenario of ['repaired', 'rejected', 'nullFilled'] as const) {
-  const repairWorks = scenario !== 'rejected';
+for (const scenario of ['repaired', 'settled', 'nullFilled'] as const) {
   const title = {
     repaired: 'invalid workflow party kind is repaired and saved',
-    rejected: 'invalid workflow party kind is reported as a validation error',
+    // D-63: measured 2026-11-29, a run failed on 141 numbers the repair calls left open.
+    settled: 'a workflow the repair calls leave invalid and incomplete is settled as a draft and saved',
     // D-57: measured 2026-11-27, a 25-minute run was lost on `"laborCostPerHourJpy": null`.
     nullFilled: 'a null labour cost is treated as missing, filled by the repair call and saved',
   }[scenario];
@@ -200,12 +200,12 @@ for (const scenario of ['repaired', 'rejected', 'nullFilled'] as const) {
         const workflow = workflowAnswer(request.prompt);
         answer = scenario === 'nullFilled'
           ? { workflow: { ...workflow.workflow, laborCostPerHourJpy: null, laborCostEvidence: null } }
-          : { workflow: { ...workflow.workflow, parties: [{ ...workflow.workflow.parties![0], kind: 'employee' }] } };
+          : { workflow: { ...workflow.workflow, parties: [{ ...workflow.workflow.parties![0], kind: 'employee' }], ...(scenario === 'settled' ? { laborCostPerHourJpy: null, laborCostEvidence: null } : {}) } };
       } else if (request.stage.startsWith('workflow-repair-')) {
         if (scenario === 'nullFilled') {
           const { problems } = JSON.parse(request.prompt.split('\n').at(-1)!) as { problems: { path: unknown[] }[] };
           answer = { fixes: problems.map((p) => ({ path: p.path, value: 4200 })) };
-        } else answer = { fixes: [{ path: ['parties', 0, 'kind'], value: repairWorks ? 'team' : 'employee' }] };
+        } else answer = { fixes: [{ path: ['parties', 0, 'kind'], value: scenario === 'repaired' ? 'team' : 'employee' }] };
       } else if (request.prompt.includes('# 検査済みProjectパック')) answer = analysis;
       else if (request.stage === 'foundation') answer = foundation;
       else if (request.stage === 'business') answer = { entities: [] };
@@ -220,27 +220,25 @@ for (const scenario of ['repaired', 'rejected', 'nullFilled'] as const) {
     await dialog.getByTestId('gen-workiq').uncheck();
     await dialog.getByTestId('gen-check-approved').check();
     await dialog.getByTestId('gen-start').click();
-    if (repairWorks) {
-      await expect(dialog.getByTestId('gen-saved')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
-      const snapshot = await deviceSnapshot(page);
-      const index = JSON.parse(snapshot.records['bas.packs.index']!.value!);
-      expect(index['pj-c'].packId).toBe('contoso');
-      const saved = () => JSON.parse(snapshot.records['bas.binary.pack.pj-c']!.value!).extensions.workflow;
-      if (scenario === 'nullFilled') {
-        expect(saved().laborCostPerHourJpy).toBe(4200);
-        expect(saved().laborCostEvidence.status).toBe('estimate');
-      } else expect(saved().parties[0].kind).toBe('team');
-      await page.reload();
-      if (scenario === 'repaired') expect(JSON.parse((await deviceSnapshot(page)).records['bas.binary.pack.pj-c']!.value!).extensions.workflow.parties[0].kind).toBe('team');
-      expect(stages.filter((stage) => stage.startsWith('workflow-repair-'))).toEqual(['workflow-repair-1']);
-    } else {
-      await expect(dialog.getByTestId('gen-error')).toContainText('業務プロセスの生成結果を検証・修正できませんでした');
-      await expect(dialog.getByTestId('gen-error')).not.toContainText('生成AIへの送信が失敗しました');
-      expect(stages.filter((stage) => stage.startsWith('workflow-repair-'))).toEqual(['workflow-repair-1', 'workflow-repair-2']);
-      expect((await deviceSnapshot(page)).records['bas.packs.index']).toBeUndefined();
-      expect((await deviceSnapshot(page)).records['bas.binary.pack.pj-c']).toBeUndefined();
+    await expect(dialog.getByTestId('gen-saved')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    const snapshot = await deviceSnapshot(page);
+    const index = JSON.parse(snapshot.records['bas.packs.index']!.value!);
+    expect(index['pj-c'].packId).toBe('contoso');
+    const saved = () => JSON.parse(snapshot.records['bas.binary.pack.pj-c']!.value!).extensions.workflow;
+    if (scenario === 'nullFilled') {
+      expect(saved().laborCostPerHourJpy).toBe(4200);
+      expect(saved().laborCostEvidence.status).toBe('estimate');
+    } else if (scenario === 'repaired') expect(saved().parties[0].kind).toBe('team');
+    else {
+      // The value no repair could fix is dropped; the number no repair gave is a labelled draft.
+      expect(saved().parties[0].kind).toBeUndefined();
+      expect(saved().laborCostPerHourJpy).toBe(4500);
+      expect(saved().laborCostEvidence).toMatchObject({ status: 'estimate', method: expect.stringContaining('自動補完') });
     }
+    await page.reload();
+    if (scenario === 'repaired') expect(JSON.parse((await deviceSnapshot(page)).records['bas.binary.pack.pj-c']!.value!).extensions.workflow.parties[0].kind).toBe('team');
+    expect(stages.filter((stage) => stage.startsWith('workflow-repair-'))).toEqual(scenario === 'settled' ? ['workflow-repair-1', 'workflow-repair-2'] : ['workflow-repair-1']);
   });
 }
 

@@ -8,7 +8,8 @@ import {
   backEdges, buildProcess, criticalPath, flowEdges, ioAnalysis, layoutProcess, RECONCILE_TOLERANCE, reconcile, stepDelta, totals,
 } from '../src/modules/process/model.ts';
 import { removeStage } from '../src/modules/process/store.ts';
-import { completeWorkflow, completeWorkflowWithRepair, workflowGaps, workflowPrompt } from '../src/modules/process/workflowDraft.ts';
+import { completeWorkflow, completeWorkflowWithRepair, DRAFT_LABOR_COST_PER_HOUR_JPY, DRAFT_METRIC_DEFAULTS, workflowGaps, workflowPrompt } from '../src/modules/process/workflowDraft.ts';
+import { loc } from '../src/state/text.ts';
 import { buildMeasurement, measurementPeriod } from '../src/modules/process/measurement.ts';
 import { workflowAnswer } from './fixtures/workflow.ts';
 import { metricStatus } from '../src/modules/process/model.ts';
@@ -61,15 +62,18 @@ describe('FR-380 business process model', () => {
       expect(answer.parties[0]!.kind).toBe('employee');
     });
 
-    it('reports unresolved schema errors after the last repair', async () => {
+    it('D-63: drops a value the schema still rejects after the last repair instead of failing the run', async () => {
       const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'en', [])).workflow;
       const answer = { ...draft, parties: [{ ...draft.parties![0]!, kind: 'employee' }] };
       let attempts = 0;
-      await expect(completeWorkflowWithRepair(null, answer, 'en', [], async () => {
+      const result = await completeWorkflowWithRepair(null, answer, 'en', [], async () => {
         attempts++;
         return { fixes: [{ path: ['title'], value: 'Changed' }] };
-      })).rejects.toMatchObject({ name: 'WorkflowDraftError', message: expect.stringContaining('parties') });
+      });
       expect(attempts).toBe(2);
+      expect(result.parties![0]!.id).toBe(draft.parties![0]!.id);
+      expect(result.parties![0]!.kind).toBeUndefined();
+      expect(workflowGaps(result)).toEqual([]);
     });
 
     it('treats null as an omitted value and asks for the missing numbers instead of failing the run', async () => {
@@ -134,14 +138,52 @@ describe('FR-380 business process model', () => {
       }
     });
 
-    it('accepts an empty correction list and reports the fields that are still missing', async () => {
+    it('D-63: drafts what the repair calls leave open (measured 2026-11-29: 141 numbers, the model filled only people)', async () => {
+      const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'ja', [])).workflow;
+      const nulls = { touchMinutes: null, waitHours: null, volumePerMonth: null, firstPassPct: null };
+      const answer = {
+        ...draft, laborCostPerHourJpy: null,
+        stages: [
+          { ...draft.stages[0]!, id: 'a', next: ['b'], asIs: { ...nulls, people: 2 }, toBe: { ...draft.stages[0]!.toBe!, metrics: { ...nulls } } },
+          { ...draft.stages[0]!, id: 'b', next: [], asIs: { ...nulls, touchMinutes: 40 }, toBe: { ...draft.stages[0]!.toBe!, metrics: undefined } },
+          { ...draft.stages[0]!, id: 'c', next: [], inputs: [], outputs: [], activities: [], data: [], description: undefined, partyId: undefined, asIs: undefined, toBe: undefined },
+        ],
+      };
+      let attempts = 0;
+      const result = await completeWorkflowWithRepair(null, answer, 'ja', [], async (prompt) => {
+        attempts++;
+        expect(prompt).not.toContain('leave that path out');
+        const { problems } = JSON.parse(prompt.split('\n').at(-1)!) as { problems: { path: (string | number)[] }[] };
+        return { fixes: problems.filter((p) => p.path.at(-1) === 'people').map((p) => ({ path: p.path, value: 3 })) };
+      });
+      expect(attempts).toBe(2);
+      expect(workflowGaps(result)).toEqual([]);
+      expect(result.laborCostPerHourJpy).toBe(DRAFT_LABOR_COST_PER_HOUR_JPY);
+      expect(result.laborCostEvidence).toMatchObject({ status: 'estimate', method: expect.stringContaining('自動補完') });
+      const [a, b, c] = result.stages;
+      // Another step states 40 minutes: its median is used; nothing states a wait, so the default is used.
+      expect(a!.asIs).toMatchObject({ touchMinutes: 40, waitHours: DRAFT_METRIC_DEFAULTS.waitHours, people: 2, basis: 'estimate' });
+      expect(a!.asIs!.evidence!.touchMinutes).toMatchObject({ status: 'estimate', method: expect.stringContaining('中央値') });
+      expect(a!.asIs!.evidence!.waitHours!.method).toContain('既定');
+      // The to-be number is assumed unchanged from the as-is one; the value the repair gave (people) is kept.
+      expect(a!.toBe!.metrics).toMatchObject({ touchMinutes: 40, people: 3 });
+      expect(a!.toBe!.metrics!.evidence!.touchMinutes!.method).toContain('現状から変わらない');
+      expect(b!.asIs!.touchMinutes).toBe(40);
+      expect(c).toMatchObject({ partyId: b!.partyId, phaseId: b!.phaseId, toBe: { change: 'keep', basis: 'hypothesis' } });
+      expect(JSON.stringify([c!.description, c!.activities, c!.outputs, c!.data, c!.inputs])).toContain('要確認');
+      expect(loc(result.draftNote!, 'ja')).toContain('自動補完');
+    });
+
+    it('accepts an empty correction list and drafts the fields that are still missing', async () => {
       const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'ja', [])).workflow;
       let attempts = 0;
-      await expect(completeWorkflowWithRepair(null, { ...draft, laborCostPerHourJpy: null }, 'ja', [], async () => {
+      const result = await completeWorkflowWithRepair(null, { ...draft, laborCostPerHourJpy: null }, 'ja', [], async () => {
         attempts++;
         return { fixes: [] };
-      })).rejects.toMatchObject({ name: 'WorkflowDraftError', message: expect.stringMatching(/不足.*laborCostPerHourJpy.*No corrections returned/) });
+      });
       expect(attempts).toBe(2);
+      expect(result.laborCostPerHourJpy).toBe(DRAFT_LABOR_COST_PER_HOUR_JPY);
+      expect(workflowGaps(result)).toEqual([]);
     });
 
     it('repairs duplicate ids and dangling references in the answer instead of failing the run (D-58)', async () => {
@@ -221,8 +263,10 @@ describe('FR-380 business process model', () => {
       expect(result.laborCostEvidence!.status).toBe('estimate');
     });
 
-    it('rejects incomplete answers and drops references to nothing instead of failing', () => {
-      expect(() => completeWorkflow(null, { stages: [{ id: 's', name: 'S' }] }, 'ja', [])).toThrow('不足');
+    it('drafts an incomplete answer and drops references to nothing instead of failing', () => {
+      const bare = completeWorkflow(null, { stages: [{ id: 's', name: 'S' }] }, 'ja', []);
+      expect(workflowGaps(bare)).toEqual([]);
+      expect(bare.stages[0]!.asIs!.evidence!.touchMinutes!.status).toBe('estimate');
       const draft = workflowAnswer(workflowPrompt(null, 'Purpose', 'en', [])).workflow;
       draft.stages[0]!.next = ['missing'];
       expect(completeWorkflow(null, draft, 'en', []).stages[0]!.next).toEqual([]);

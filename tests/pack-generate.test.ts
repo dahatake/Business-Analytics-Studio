@@ -18,6 +18,7 @@ import { AiLiveError } from '../src/ai/client.ts';
 import { RelayError } from '../src/modules/ai/relayClient.ts';
 import { RATING_ANCHORS } from '../src/modules/project/issueTriage.ts';
 import { workflowAnswer } from './fixtures/workflow.ts';
+import { workflowGaps } from '../src/modules/process/workflowDraft.ts';
 
 const NOW = new Date('2026-11-10T03:00:00Z');
 const lt = (s: string) => ({ ja: s, en: s });
@@ -200,7 +201,7 @@ describe('FR-311 pack generation (D-12)', () => {
     expect(r.report.removed).toEqual([]);
   });
 
-  it('requires a valid result for all five methods and includes that send in the estimate', async () => {
+  it('D-63: a missing method, a missing category or an unreadable item is drafted, not a failed run; that send is in the estimate', async () => {
     const clean = { ...stageA, entities: stageA.entities.filter((e) => !['source-fake', 'product-ghost'].includes(e.id)) };
     const d = deps([clean, { entities: [] }]);
     const complete = d.complete;
@@ -208,12 +209,19 @@ describe('FR-311 pack generation (D-12)', () => {
       if (stage === 'analysis') {
         d.prompts.push(prompt);
         const answer = analysisAnswer();
-        return { text: JSON.stringify({ ...answer, analyses: answer.analyses.slice(0, 4) }), inputTokens: 1000, outputTokens: 500 };
+        const [first, ...rest] = answer.analyses.slice(0, 4);
+        const broken = { ...first!, items: [...first!.items.slice(1), 'not an item', { category: first!.items[1]!.category, text: 'one language', score: 9 }] };
+        return { text: JSON.stringify({ analyses: [broken, broken, ...rest] }), inputTokens: 1000, outputTokens: 500 };
       }
       return complete(prompt, signal, stage);
     };
-    await expect(generatePack(input({ officialUrl: '', useNews: false }), d, () => {}, new AbortController().signal))
-      .rejects.toMatchObject({ code: 'invalidAnalysis' });
+    const r = await generatePack(input({ officialUrl: '', useNews: false }), d, () => {}, new AbortController().signal);
+    expect(r.analysis.analyses.map((a) => a.method)).toEqual(Object.keys(METHOD_CATEGORIES));
+    for (const a of r.analysis.analyses) expect(new Set(a.items.map((i) => i.category))).toEqual(new Set(METHOD_CATEGORIES[a.method as keyof typeof METHOD_CATEGORIES]));
+    const [swot] = r.analysis.analyses;
+    expect(swot!.items.find((i) => i.category === METHOD_CATEGORIES.swot[0])!.text).toMatchObject({ ja: expect.stringContaining('ドラフト・要確認'), en: expect.stringContaining('Draft') });
+    expect(swot!.items.find((i) => (i.text as { ja: string }).ja === 'one language')).toMatchObject({ score: 5, text: { en: 'one language' } });
+    expect(r.analysis.analyses.at(-1)!.items.every((i) => i.score === 3 && (i.text as { ja: string }).ja.includes('要確認'))).toBe(true);
     expect(runPlan(input({ useWorkIq: false }))).toMatchObject({ minCalls: 4, maxCalls: 11 });
     expect(runPlan(input({ useWorkIq: true, workIqRounds: 4 })).maxCalls).toBe(PACK_BUILD_MAX_CALLS);
   });
@@ -765,14 +773,16 @@ describe('FR-311 pack generation (D-12)', () => {
     expect(verifyPack(result.pack).ok).toBe(true);
   });
 
-  it('reports an unrepaired workflow as a validation error, not a transport failure', async () => {
-    const d = deps([stageA, stageB]);
+  it('D-63: a workflow the repairs leave invalid and incomplete is settled as a draft and the pack still verifies', async () => {
+    const d = deps([stageA, stageB, { remove: ['initiative-bad'] }, { replace: [] }, { replace: [] }]);
     const complete = d.complete;
     d.complete = async (prompt, signal, stage) => {
       if (stage === 'workflow') {
         const response = await complete(prompt, signal, stage);
         const answer = JSON.parse(response.text);
         answer.workflow.parties[0].kind = 'employee';
+        answer.workflow.laborCostPerHourJpy = null;
+        for (const s of answer.workflow.stages) { s.asIs = { people: 2 }; if (s.toBe) delete s.toBe.metrics; }
         return { ...response, text: JSON.stringify(answer) };
       }
       if (stage?.startsWith('workflow-repair-')) {
@@ -780,8 +790,13 @@ describe('FR-311 pack generation (D-12)', () => {
       }
       return complete(prompt, signal, stage);
     };
-    await expect(generatePack(input(), d, () => {}, new AbortController().signal))
-      .rejects.toMatchObject({ code: 'invalidWorkflow', detail: expect.stringContaining('parties') });
+    const result = await generatePack(input(), d, () => {}, new AbortController().signal);
+    expect(result.report.calls.map((call) => call.stage).filter((s) => s.startsWith('workflow'))).toEqual(['workflow', 'workflow-repair-1', 'workflow-repair-2']);
+    const workflow = WorkflowExtension.parse((result.pack.extensions as { workflow: unknown }).workflow);
+    expect(workflowGaps(workflow)).toEqual([]);
+    expect(workflow.parties![0]!.kind).toBeUndefined();
+    expect(workflow.stages.every((s) => s.asIs!.evidence!.waitHours!.status === 'estimate')).toBe(true);
+    expect(verifyPack(result.pack).ok).toBe(true);
   });
 
   it('D-15: a failed or unreadable model answer is asked again (twice per run at most); a refusal by the app\'s own gate is not', async () => {

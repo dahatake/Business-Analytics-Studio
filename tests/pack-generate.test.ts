@@ -10,7 +10,7 @@ import {
 import { summarizeTokens } from '../src/ai/tokenUsage.ts';
 import { readiness, REQUIREMENTS } from '../src/modules/project/analysisReadiness.ts';
 import { METHOD_CATEGORIES } from '../src/modules/project/analysis.ts';
-import { EngagementsExtension } from '../src/data/extensionSchemas.ts';
+import { EngagementsExtension, WorkflowExtension } from '../src/data/extensionSchemas.ts';
 import { estimateTokens } from '../src/ai/budget.ts';
 import { PACK_BUILD_MAX_CALLS, PACK_BUILD_MAX_PROMPT_CHARS, PER_USE_LIMITS } from '../src/ai/policy.ts';
 import { CompanyAnchorVersionSchema } from '../src/data/companyAnchor.ts';
@@ -743,6 +743,25 @@ describe('FR-311 pack generation (D-12)', () => {
     const result = await generatePack(input(), d, () => {}, new AbortController().signal);
     expect(result.report.calls.map((call) => call.stage).slice(0, 4)).toEqual(['foundation', 'business', 'workflow', 'workflow-repair-1']);
     expect(result.pack.extensions).toMatchObject({ workflow: { parties: [{ id: 'party-test', kind: 'team' }] } });
+    expect(verifyPack(result.pack).ok).toBe(true);
+  });
+
+  it('merges a process stage that stage A and stage B both write with the same id instead of failing the run', async () => {
+    // Measured 2026-11-29: "Duplicate workflow ids (stages): stage-account-brief, stage-closeout" after 23 minutes.
+    const stage = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, inputs: [], activities: [], outputs: [], next: [], ...extra });
+    const a = { ...stageA, extensions: { ...stageA.extensions, workflow: {
+      stages: [stage('stage-account-brief', '顧客概要の作成', { next: ['stage-closeout'] }), stage('stage-closeout', '完了報告'),
+        // One answer that repeats an id with other content (D-58) must not fail either.
+        stage('stage-closeout', '完了報告の別案')],
+    } } };
+    const b = { ...stageB, extensions: { workflow: {
+      stages: [stage('stage-account-brief', '顧客概要の作成', { activities: ['過去の案件を確認する'], next: ['stage-closeout'] }), stage('stage-closeout', '完了報告と振り返り')],
+    } } };
+    const result = await generatePack(input(), deps([a, b]), () => {}, new AbortController().signal);
+    const workflow = WorkflowExtension.parse((result.pack.extensions as { workflow: unknown }).workflow);
+    expect(workflow.stages.map((s) => s.id)).toEqual(['stage-account-brief', 'stage-closeout', 'stage-closeout-2']);
+    expect(workflow.stages[0]!.activities).toContain('過去の案件を確認する');
+    expect(workflow.stages[1]!.name).toBe('完了報告');
     expect(verifyPack(result.pack).ok).toBe(true);
   });
 

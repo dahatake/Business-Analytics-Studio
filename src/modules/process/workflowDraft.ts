@@ -20,8 +20,17 @@ export class WorkflowDraftError extends Error {
 
 export function workflowForPrompt(existing: WorkflowExtension | null) {
   if (!existing) return null;
-  const { measurement: _personalRecords, evidenceSources: _sourceBodies, ...structure } = existing;
+  const { measurement: _personalRecords, evidenceSources: _sourceBodies, ...structure } = consistentWorkflow(existing);
   return structure;
+}
+
+/**
+ * The D-58 rule applied to a process the app already holds (a merged generation stage, an imported or saved pack): the
+ * schema does not reject a repeated id, so without this the completion failed on its own input. Idempotent.
+ */
+export function consistentWorkflow(w: WorkflowExtension): WorkflowExtension {
+  const parsed = WorkflowExtension.safeParse(makeIdsConsistent(w, null));
+  return parsed.success ? parsed.data : w;
 }
 
 export function workflowPrompt(existing: WorkflowExtension | null, purpose: string, lang: Lang, evidence: readonly WorkflowEvidence[]): string {
@@ -352,6 +361,7 @@ export async function completeWorkflowWithRepair(
 ): Promise<WorkflowExtension> {
   let current = answer;
   let correctionError: string | undefined;
+  existing = existing && consistentWorkflow(existing);
   for (let round = 0; ; round++) {
     current = makeIdsConsistent(dropInvalidClaims(dropRejectedNulls(WorkflowExtension, current).value), existing);
     const parsed = WorkflowExtension.safeParse(current);
@@ -378,6 +388,7 @@ export async function completeWorkflowWithRepair(
 }
 
 export function completeWorkflow(existing: WorkflowExtension | null, answer: unknown, lang: Lang, evidence: readonly WorkflowEvidence[]): WorkflowExtension {
+  existing = existing && consistentWorkflow(existing);
   const w = mergeWorkflow(existing, WorkflowExtension.parse(makeIdsConsistent(dropInvalidClaims(dropRejectedNulls(WorkflowExtension, answer).value), existing)), lang, evidence);
   const gaps = workflowGaps(w);
   if (gaps.length) throw new WorkflowDraftError(`${lang === 'ja' ? '業務プロセスのドラフトに不足があります' : 'Incomplete business process draft'}: ${gaps.join(', ')}`);

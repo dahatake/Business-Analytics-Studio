@@ -206,7 +206,33 @@ export function mergeParts(parts: Part[]): { raw: Record<string, unknown>; notes
   const mergeExtension = (previous: unknown, next: unknown, path: string): unknown => {
     if (previous === undefined || stable(previous) === stable(next)) return next;
     if (Array.isArray(previous) && Array.isArray(next)) {
-      return [...new Map([...previous, ...next].map((item) => [stable(item), item])).values()];
+      /*
+       * An item a later part writes again under an id an earlier part used is the same item (the business stage sees the
+       * foundation stage's answer), merged field by field: the first value read is the draft, the others are kept beside
+       * it. Measured 2026-11-29: both stages wrote stage-account-brief with different text and the run failed on
+       * "Duplicate workflow ids". Repeats inside one part are left to the extension's own rule (D-58, engagements).
+       */
+      const out: unknown[] = [];
+      const seen = new Set<string>();
+      const firstById = new Map<string, number>();
+      const merged = new Set<number>();
+      const push = (item: unknown): boolean => {
+        const key = stable(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        out.push(item);
+        return true;
+      };
+      for (const item of previous) {
+        if (push(item) && isRecord(item) && typeof item.id === 'string' && !firstById.has(item.id)) firstById.set(item.id, out.length - 1);
+      }
+      for (const item of next) {
+        const at = isRecord(item) && typeof item.id === 'string' ? firstById.get(item.id) : undefined;
+        if (at === undefined || merged.has(at) || seen.has(stable(item))) { push(item); continue; }
+        merged.add(at);
+        out[at] = mergeExtension(out[at], item, `${path}[${(item as { id: string }).id}]`);
+      }
+      return out;
     }
     if (isRecord(previous) && isRecord(next)) {
       const merged = { ...previous };

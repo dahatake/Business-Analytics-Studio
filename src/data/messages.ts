@@ -58,6 +58,7 @@ export const MESSAGES = {
   'source "{id}" does not exist.': '出典「{id}」がありません。',
   'The decision report keeps the original analysis text ({claims} labelled claims, {hypotheses} hypotheses or items to confirm).': '業務分析レポートは原文をそのまま保持しています（ラベル付きの記述 {claims} 件、仮説・要確認 {hypotheses} 件）。',
   'The supplied excerpt does not contain: {items}.': '示された抜粋に次が含まれていません: {items}。',
+  'Workflow stage id "{id}" is not unique.': '業務プロセスの工程 id「{id}」が重複しています。',
   'partMissing: {detail}': 'PART が足りません: {detail}',
   'conflict: {detail}': 'PART の番号や形を読めません: {detail}',
   // actions
@@ -114,6 +115,7 @@ export const MESSAGES = {
   'Point the loop at existing stage ids.': 'ループには既存の工程 id を指定してください。',
   'Use an existing kpi id.': '既存の KPI の id を使ってください。',
   'Use existing stage ids.': '既存の工程 id を使ってください。',
+  'Give each workflow stage a unique id and update the references.': '業務プロセスの工程ごとに一意の id を付け、参照も更新してください。',
   'Provide every PART with readable numbering. Do not import an incomplete answer.': 'すべての PART を、読める番号付きで出してください。欠けた回答は取り込まないでください。',
   'Correct the malformed JSON block; valid blocks alone may omit required data.': '壊れた JSON ブロックを直してください。正しいブロックだけでは、必要なデータが欠けることがあります。',
 } as const satisfies Record<string, string>;

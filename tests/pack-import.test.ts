@@ -15,7 +15,7 @@ import { parseGlossary } from '../src/modules/project/discussion.ts';
 import { verifyPack } from '../src/data/verify.ts';
 import { verifyPack as cliVerifyPack } from '../scripts/lib/verify.ts';
 import {
-  analyzeImport, buildFixPrompt, composedImportProblems, extractJson, FIX_PROMPT_MAX_PROBLEMS, isReadableFile, normalizePack, preparePackLogo,
+  analyzeImport, buildFixPrompt, composedImportProblems, extractJson, FIX_PROMPT_MAX_PROBLEMS, isReadableFile, mergeParts, normalizePack, preparePackLogo,
 } from '../src/data/packImport.ts';
 import {
   deleteImportedPack, importedPackMeta, loadCompanyLayer, loadImportedPack, loadProjectLayer, PACK_INDEX_KEY, saveImportedPack, setMemoryPackStore,
@@ -280,6 +280,19 @@ describe('analyzeImport: split → merge → normalize → verify (FR-302, FR-30
       expect(conflict.canImport).toBe(true);
       expect((conflict.pack!.extensions as { brand: { primary: string } }).brand.primary).toBe('#1267B4');
       expect(conflict.notes.find((n) => n.code === 'conflictDrafted')?.detail).toBe('extensions.brand.primary');
+    });
+
+    it('merges an extension item that a later PART writes again with the same id, keeping the first value as the draft', () => {
+      const step = (name: string, extra: Record<string, unknown> = {}) => ({ id: 'stage-closeout', name, inputs: [], activities: [], outputs: [], next: [], ...extra });
+      const { raw, conflicts } = mergeParts([
+        { order: 1, total: null, label: null, value: { extensions: { workflow: { stages: [step('完了報告', { activities: ['報告する'] }), step('完了報告の別案')] } } } },
+        { order: 2, total: null, label: null, value: { extensions: { workflow: { stages: [step('完了報告と振り返り', { activities: ['振り返る'] }), { id: 'stage-new', name: '新しい段' }] } } } },
+      ]);
+      const stages = (raw.extensions as { workflow: { stages: Record<string, unknown>[] } }).workflow.stages;
+      // The repeat inside PART 1 stays for the workflow's own rule (D-58); PART 2's item with the same id is the same step.
+      expect(stages.map((s) => [s.id, s.name])).toEqual([['stage-closeout', '完了報告'], ['stage-closeout', '完了報告の別案'], ['stage-new', '新しい段']]);
+      expect(stages[0]!.activities).toEqual(['報告する', '振り返る']);
+      expect(conflicts).toContainEqual({ path: 'extensions.workflow.stages[stage-closeout].name', kept: '完了報告', alternatives: ['完了報告と振り返り'] });
     });
 
     it('rejects incorrect flow kinds and matrix dimensions; a region written twice with different names is a draft', () => {

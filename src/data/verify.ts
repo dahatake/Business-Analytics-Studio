@@ -287,9 +287,16 @@ export function verifyPack(raw: unknown): VerifyResult {
     const stageIds = new Set(w.stages.map((s) => s.id));
     const partyIds = new Set((w.parties ?? []).map((p) => p.id));
     const phaseIds = new Set((w.phases ?? []).map((p) => p.id));
+    const seenStageIds = new Set<string>();
     const dangling = (path: string, cause: Msg, action: Msg) => add({ severity: 'error', code: 'DANGLING_REF', path, cause, action });
     w.stages.forEach((s, i) => {
       const at = `extensions.workflow.stages[${i}]`;
+      if (seenStageIds.has(s.id)) add({
+        severity: 'error', code: 'DUPLICATE_ID', path: `${at}.id`,
+        cause: T('Workflow stage id "{id}" is not unique.', { id: s.id }),
+        action: T('Give each workflow stage a unique id and update the references.'),
+      });
+      seenStageIds.add(s.id);
       s.next.forEach((n, j) => {
         if (!stageIds.has(n)) dangling(`${at}.next[${j}]`, T('"{id}" is not a stage id.', { id: n }), T('Point next at an existing stage id, or name the team in handoffTo.'));
       });

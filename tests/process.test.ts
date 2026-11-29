@@ -174,6 +174,19 @@ describe('FR-380 business process model', () => {
       expect(() => completeWorkflow(null, answer, 'ja', [])).not.toThrow(/Duplicate|Invalid workflow/);
     });
 
+    it('makes a stored process with repeated ids consistent before completing it, in the prompt and in the result', async () => {
+      const original = WorkflowExtension.parse({
+        phases: [{ id: 'p', name: '受付' }, { id: 'p', name: '受付' }],
+        stages: [{ id: 's', name: '既存', next: ['s'] }, { id: 's', name: '既存の別案' }, { id: 's', name: '既存', next: ['s'] }],
+      });
+      expect(JSON.parse(workflowPrompt(original, 'Purpose', 'ja', []).split('\n')[2]!).existing.stages.map((s: { id: string }) => s.id)).toEqual(['s', 's-2']);
+      const draft = workflowAnswer(workflowPrompt(original, 'Purpose', 'ja', [])).workflow;
+      const result = await completeWorkflowWithRepair(original, draft, 'ja', [], async () => ({ fixes: [] }));
+      expect(result.stages.map((s) => s.id)).toEqual(['s', 's-2']);
+      expect(result.phases!.map((p) => p.id)).toEqual(['p']);
+      expect(completeWorkflow(original, draft, 'ja', []).stages.map((s) => s.id)).toEqual(['s', 's-2']);
+    });
+
     it('does not let a draft stage that repeats an existing stage id duplicate it', () => {
       const original = WorkflowExtension.parse({ stages: [{ id: 's', name: '既存' }] });
       const draft = workflowAnswer(workflowPrompt(original, 'Purpose', 'ja', [])).workflow;
@@ -332,6 +345,22 @@ describe('FR-380 business process model', () => {
     const broken = { ...demoWorkflow, stages: demoWorkflow.stages.map((s, i) => (i === 1 ? { ...s, partyId: 'party-missing' } : s)), loops: [{ id: 'l', from: 'st-x', to: 'st-make', kind: 'rework' }] };
     const bad = verifyPack({ ...samplePack, extensions: { workflow: broken } }).problems.filter((i) => i.code === 'DANGLING_REF').map((i) => i.path);
     expect(bad).toEqual(expect.arrayContaining(['extensions.workflow.stages[1].partyId', 'extensions.workflow.loops[0].from']));
+  });
+
+  it('rejects duplicate workflow stage ids during pack verification', () => {
+    const duplicate = {
+      ...demoWorkflow,
+      stages: [...demoWorkflow.stages, { ...demoWorkflow.stages[0]!, name: { ja: '同じ id の別工程', en: 'Another stage with the same id' } }],
+    };
+    const result = verifyPack({ ...samplePack, extensions: { workflow: duplicate } });
+    expect(result.ok).toBe(false);
+    expect(result.problems).toContainEqual(expect.objectContaining({
+      severity: 'error',
+      code: 'DUPLICATE_ID',
+      path: `extensions.workflow.stages[${demoWorkflow.stages.length}].id`,
+      cause: `Workflow stage id "${demoWorkflow.stages[0]!.id}" is not unique.`,
+      causeJa: `業務プロセスの工程 id「${demoWorkflow.stages[0]!.id}」が重複しています。`,
+    }));
   });
 
   it('removes a step together with every reference to it', () => {

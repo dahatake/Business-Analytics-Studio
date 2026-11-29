@@ -8,13 +8,13 @@ import { demoDiscussion } from '../src/modules/project/discussion.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import {
-  applyDraft, approveField, cyclicInitiatives, emptyDeliverables, evaluateStep, fieldHintKey, fieldKey, inputKey, nextTodo, normalizeDeliverables, openFirst, PAYBACK_MAX_YEARS, paybackLimit,
-  paybackYears, progressOf, rankedIssues, resultKey, setField, setPaybackLimit, setQualification, setSignOff, statedValues, STEP_DEFS, todoKey, todoWhyKey, valueMismatches,
+  applyDraft, approveField, criterionMet, cyclicInitiatives, emptyDeliverables, evaluateStep, fieldHintKey, fieldKey, inputKey, nextTodo, normalizeDeliverables, openFirst, PAYBACK_MAX_YEARS, paybackLimit,
+  paybackYears, progressOf, rankedIssues, resultKey, setField, setPaybackLimit, setQualification, setSignOff, setTaskApproval, statedValues, STEP_DEFS, todoKey, todoWhyKey, valueMismatches,
   type CheckContext, type DeliverableData,
 } from '../src/modules/project/deliverables.ts';
 import type { EntityOf } from '../src/data/schema.ts';
 import { setLiveTransport, setRuntimeSettingsProvider, writeLedger } from '../src/ai/client.ts';
-import { BAND_LIST_HEIGHT_GUESS, shouldAutoExpand, todoHref } from '../src/modules/project/deliverablesUi.tsx';
+import { BAND_LIST_HEIGHT_GUESS, shouldAutoExpand, todoHref, todoInputHref } from '../src/modules/project/deliverablesUi.tsx';
 import { parseHash } from '../src/state/router.ts';
 import { buildDraft, buildTaskDrafts, draftEntities, draftPrompt, draftRequest, draftToText, parseDraftText, parseTaskDrafts, requestDeliverableDraft } from '../src/modules/project/deliverableDraft.ts';
 import { emptyStrategy, setSection, setSolutionType, strategyThread, upsertContribution, type StrategyData } from '../src/modules/project/strategy.ts';
@@ -121,6 +121,20 @@ describe('Copilot task repairs', () => {
     }
     expect(preview.deliverables).toBe(input.ctx.deliverables);
     expect(byId('asis', input.ctx)['define-kpi-link']!.done).toBe(false);
+  });
+
+  it('still offers real repairs after an unmet automatic task was manually approved', () => {
+    const original = missingLinks();
+    const data = setTaskApproval(original.ctx.deliverables, original.todoId, { at: '2026-11-09T10:00:00Z', by: 'Reviewer' });
+    const input = { ...original, ctx: { ...original.ctx, deliverables: data } };
+    const before = byId(input.step, input.ctx)[input.todoId]!;
+    expect(before.done).toBe(true);
+    expect(criterionMet(before)).toBe(false);
+    const options = links(repairOptions(input));
+    expect(options.length).toBeGreaterThan(0);
+    const preview = previewResolution(input, proposal(options.map((option) => option.id)), options, '2026-11-16T00:00:00Z');
+    expect(criterionMet(preview.result!)).toBe(true);
+    expect(preview.deliverables.taskApprovals?.[input.todoId]).toEqual(data.taskApprovals?.[input.todoId]);
   });
 
   it('rejects invented, duplicate, data-less and tampered edits, and does not claim a partial repair is resolved', () => {
@@ -689,6 +703,30 @@ describe('step deliverables: definitions', () => {
     expect(target('deliverable', 'plan-payback')).toBe('dlv-criteria');
   });
 
+  it('offers an input destination for every task, including manual and already-passing checks', () => {
+    for (const ctx of [demoCtx(), emptyProjectCtx()]) {
+      for (const step of IMPROVEMENT_STEPS) {
+        for (const r of evaluateStep(step, ctx)) {
+          const route = parseHash(todoInputHref(r));
+          expect(route.query.get('target'), r.todo.id).toBeTruthy();
+          expect(route.query.get('target'), r.todo.id).not.toMatch(/^dlv-sign-/);
+          if (r.todo.kind === 'manual' && r.todo.id !== 'uc-review') {
+            expect(route.path).toBe('/deliverables');
+            expect(route.query.get('target')).toBe('dlv-fields');
+          }
+        }
+      }
+    }
+    const noSolutions = clone();
+    noSolutions.entities = noSolutions.entities.filter((e) => e.kind !== 'solution');
+    const noSolutionCtx = demoCtx({ pack: loadPack(noSolutions) });
+    const payback = parseHash(todoInputHref(byId('deliverable', noSolutionCtx)['plan-payback']!));
+    expect(payback.query.get('create')).toBe('solution');
+    const metPayback = parseHash(todoInputHref(byId('deliverable', demoCtx())['plan-payback']!));
+    expect(metPayback.path).toBe('/relations');
+    expect(metPayback.query.get('edit')).toBeTruthy();
+  });
+
   it('defines a deliverable for each of the five steps with fields, exit criteria and at least one human sign-off', () => {
     expect(IMPROVEMENT_STEPS).toEqual(['asis', 'tobe', 'kpi', 'solution', 'deliverable']);
     expect(Object.keys(STEP_DEFS).sort()).toEqual([...IMPROVEMENT_STEPS].sort());
@@ -952,6 +990,41 @@ describe('step deliverables: validity checks', () => {
     data = setSignOff(data, 'define-agree', null);
     r = byId('asis', { ...emptyProjectCtx(), deliverables: data })['define-agree']!;
     expect(r.done).toBe(false);
+  });
+
+  it.each(IMPROVEMENT_STEPS)('approves and withdraws every %s task without altering its automatic verdict', (step) => {
+    const ctx = demoCtx();
+    const originals = evaluateStep(step, ctx);
+    for (const original of originals) {
+      const approval = { at: '2026-11-09T10:00:00Z', by: 'Reviewer' };
+      const data = setTaskApproval(ctx.deliverables, original.todo.id, approval);
+      const stored = normalizeDeliverables(JSON.parse(JSON.stringify(data)));
+      const approved = byId(step, { ...ctx, deliverables: stored })[original.todo.id]!;
+      expect(approved, original.todo.id).toMatchObject({ done: true, approval });
+      expect(approved.outcome, original.todo.id).toEqual(original.outcome);
+      expect(criterionMet(approved), original.todo.id).toBe(criterionMet(original));
+      const withdrawn = byId(step, { ...ctx, deliverables: setTaskApproval(stored, original.todo.id, null) })[original.todo.id]!;
+      expect(withdrawn.done, original.todo.id).toBe(original.done);
+      expect(withdrawn.outcome, original.todo.id).toEqual(original.outcome);
+      expect(withdrawn.approval, original.todo.id).toBeUndefined();
+    }
+  });
+
+  it('does not turn approval of an unresolved human agreement into a confirmation', () => {
+    const ctx = emptyProjectCtx();
+    const approval = { at: '2026-11-09T10:00:00Z', by: 'Reviewer' };
+    let data = setTaskApproval(ctx.deliverables, 'define-agree', approval);
+    let result = byId('asis', { ...ctx, deliverables: data })['define-agree']!;
+    expect(result).toMatchObject({ done: true, approval });
+    expect(result.signOff).toBeUndefined();
+    expect(criterionMet(result)).toBe(false);
+    data = setSignOff(data, 'define-agree', { at: '2026-11-10T10:00:00Z', by: 'Sponsor' });
+    result = byId('asis', { ...ctx, deliverables: data })['define-agree']!;
+    expect(criterionMet(result)).toBe(true);
+    data = setTaskApproval(data, 'define-agree', null);
+    expect(byId('asis', { ...ctx, deliverables: data })['define-agree']).toMatchObject({ done: true, signOff: { by: 'Sponsor' } });
+    data = setSignOff(data, 'define-agree', null);
+    expect(byId('asis', { ...ctx, deliverables: data })['define-agree']!.done).toBe(false);
   });
 
   it('broken stored data falls back to empty instead of breaking the screen', () => {

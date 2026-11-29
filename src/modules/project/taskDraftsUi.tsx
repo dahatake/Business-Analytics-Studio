@@ -3,7 +3,7 @@ import { Badge, Button, Caption1 } from '@fluentui/react-components';
 import { CheckmarkCircle16Filled, DocumentCheckmark16Regular, Person16Regular, Ruler16Regular, Sparkle16Regular } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
 import { useSettings } from '../../state/settings.ts';
-import { PAYBACK_MAX_YEARS, resultKey, todoKey, type CheckContext, type TodoResult } from './deliverables.ts';
+import { criterionMet, PAYBACK_MAX_YEARS, resultKey, todoKey, type CheckContext, type TodoResult } from './deliverables.ts';
 import { useProjTransient } from './stores.ts';
 import { approveTaskDrafts, TaskApprovalError } from './taskDraftCommit.ts';
 import {
@@ -103,7 +103,7 @@ export function TaskDraftLine({ r, ctx }: { r: TodoResult; ctx: CheckContext }) 
   const label = (id: string) => t(todoKey(id), { max: PAYBACK_MAX_YEARS });
   if (!status || status.state === 'none') return null;
   if (status.state === 'done') {
-    return r.done ? <DataStateBadge state="confirmed" testId={`dlv-td-state-${r.todo.id}`} /> : null;
+    return criterionMet(r) ? <DataStateBadge state="confirmed" testId={`dlv-td-state-${r.todo.id}`} /> : null;
   }
   const approve = async () => {
     setBusy(true);

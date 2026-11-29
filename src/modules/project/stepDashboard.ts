@@ -8,7 +8,7 @@ import type { Persona } from '../../state/personas.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
 import type { Localizable } from '../../state/text.ts';
 import {
-  cyclicInitiatives, evaluateStep, fieldIsVague, isQualifiedOut, nextTodo, paybackLimit, paybackYears, progressOf, projectHasKpi, pursuedIssues, qualificationOf, rankedIssues, STEP_DEFS, threadOf, valueMismatches,
+  criterionMet, cyclicInitiatives, evaluateStep, fieldIsVague, isQualifiedOut, nextTodo, paybackLimit, paybackYears, progressOf, projectHasKpi, pursuedIssues, qualificationOf, rankedIssues, STEP_DEFS, threadOf, valueMismatches,
   type CheckContext, type QualifyVerdict, type TodoResult, type ValueMismatch,
 } from './deliverables.ts';
 import { kpiBasis, kpiDefinitionState, validateKpi, type DefinitionStatus, type KpiBasisInfo } from './kpiOkr.ts';
@@ -18,9 +18,8 @@ import { isSystemType, type SolutionType } from './strategy.ts';
 import { simulationPath } from './simulationHref.ts';
 
 /**
- * FR-317: the step dashboard. Everything is computed from the Project pack and the project's saved data, and every
- * tile that stands for an exit criterion shows the same verdict as that criterion (the stepper's check mark and the
- * to-do band read `evaluateStep` too), so the dashboard can never say "all done" while the step is still open.
+ * FR-317: the step dashboard. Criterion tiles show the actual data verdict; the stepper and ToDo band separately
+ * count a person's approval as task completion, even when the underlying criterion remains unmet.
  */
 
 /**
@@ -46,7 +45,7 @@ export type TileTone = 'ok' | 'open' | 'empty' | 'info';
 
 export function tileTone(tile: DashTile, results: TodoResult[]): TileTone {
   const r = tile.todoId ? results.find((x) => x.todo.id === tile.todoId) : undefined;
-  if (r?.done) return 'ok';
+  if (r && criterionMet(r)) return 'ok';
   if (tile.total === 0) return 'empty';
   return r ? 'open' : 'info';
 }

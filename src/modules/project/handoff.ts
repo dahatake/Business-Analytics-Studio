@@ -2,8 +2,8 @@ import type { Lang } from '../../i18n/core.ts';
 import { IMPROVEMENT_STEPS, type ImprovementStep } from '../../state/projects.ts';
 import { loc } from '../../state/text.ts';
 import {
-  evaluateStep, progressOf, pursuedIssues, qualificationOf,
-  type CheckContext, type DeliverableData, type Handoff, type HandoffItem,
+  criterionMet, evaluateStep, progressOf, pursuedIssues, qualificationOf, STEP_DEFS, unresolvedApprovals,
+  type CheckContext, type DeliverableData, type Handoff, type HandoffItem, type SignOff,
 } from './deliverables.ts';
 
 /**
@@ -26,6 +26,9 @@ export interface HandoffView {
   changes: (HandoffItem & { change: Exclude<ItemChange, 'same'> })[];
   /** The previous step was re-confirmed with other items, or is no longer confirmed. */
   upstreamChanged: boolean;
+  approvalsChanged: boolean;
+  checksChanged: boolean;
+  unresolvedApprovals: number;
   todos: { done: number; total: number; complete: boolean };
   blocker: HandoffBlocker;
 }
@@ -85,8 +88,26 @@ export function stepItems(step: ImprovementStep, ctx: CheckContext, lang: Lang):
   }
 }
 
-/** Signature of a confirmed step's items: what the next step's confirmation was built on. */
-const signature = (h: Handoff | undefined) => (h ? hashOf(h.items.map((i) => `${i.id}=${i.hash}`).join('|')) : '');
+const taskApprovals = (step: ImprovementStep, data: DeliverableData): Record<string, SignOff> =>
+  Object.fromEntries(STEP_DEFS[step].todos.flatMap((todo): [string, SignOff][] => {
+    const records: [string, SignOff][] = [];
+    const approval = data.taskApprovals?.[todo.id];
+    const signOff = todo.kind === 'manual' ? data.signOffs[todo.id] : undefined;
+    if (approval) records.push([`approval:${todo.id}`, approval]);
+    if (signOff) records.push([`review:${todo.id}`, signOff]);
+    return records;
+  }));
+const taskChecks = (step: ImprovementStep, ctx: CheckContext): Record<string, boolean> =>
+  Object.fromEntries(evaluateStep(step, ctx).map((result) => [result.todo.id, criterionMet(result)]));
+const recordSignature = (record: Record<string, SignOff | boolean>) =>
+  JSON.stringify(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+
+/** Legacy records retain their original signature; new records include the task approvals handed on. */
+const signature = (h: Handoff | undefined) => (h ? hashOf(
+  h.items.map((i) => `${i.id}=${i.hash}`).join('|')
+    + (h.taskApprovals ? `|${recordSignature(h.taskApprovals)}` : '')
+    + (h.taskChecks ? `|${recordSignature(h.taskChecks)}` : ''),
+) : '');
 
 export function compareItems(confirmed: HandoffItem[], current: HandoffItem[]): (HandoffItem & { change: ItemChange })[] {
   const now = new Map(current.map((i) => [i.id, i]));
@@ -107,14 +128,18 @@ export function handoffViews(ctx: CheckContext, lang: Lang): HandoffView[] {
   IMPROVEMENT_STEPS.forEach((step, i) => {
     const prev = i > 0 ? views[i - 1] : undefined;
     const record = records[step];
-    const todos = progressOf(evaluateStep(step, ctx));
+    const results = evaluateStep(step, ctx);
+    const todos = progressOf(results);
+    const approvalsChanged = !!record && (!!record.approvalsChanged
+      || (record.taskApprovals !== undefined && recordSignature(record.taskApprovals) !== recordSignature(taskApprovals(step, ctx.deliverables))));
+    const checksChanged = !!record?.taskChecks && recordSignature(record.taskChecks) !== recordSignature(taskChecks(step, ctx));
     const upstreamChanged = !!record && !!prev && (prev.status !== 'current' || record.upstream !== signature(prev.record));
     const changes = record
       ? compareItems(record.items, stepItems(step, ctx, lang)).filter((c): c is HandoffView['changes'][number] => c.change !== 'same')
       : [];
-    const status: HandoffStatus = !record ? 'none' : (changes.length || upstreamChanged || !todos.complete) ? 'stale' : 'current';
+    const status: HandoffStatus = !record ? 'none' : (changes.length || upstreamChanged || approvalsChanged || checksChanged || !todos.complete) ? 'stale' : 'current';
     const blocker: HandoffBlocker = !todos.complete ? 'todos' : prev && prev.status !== 'current' ? 'upstream' : null;
-    views.push({ step, record, status, changes, upstreamChanged, todos, blocker });
+    views.push({ step, record, status, changes, upstreamChanged, approvalsChanged, checksChanged, unresolvedApprovals: unresolvedApprovals(results).length, todos, blocker });
   });
   return views;
 }
@@ -157,7 +182,10 @@ export function confirmHandoff(data: DeliverableData, step: ImprovementStep, ctx
   const i = IMPROVEMENT_STEPS.indexOf(step);
   const view = views[i]!;
   if (view.blocker) throw new HandoffError(view.blocker);
-  const record: Handoff = { at, by, items: stepItems(step, c, lang), upstream: signature(views[i - 1]?.record) };
+  const record: Handoff = {
+    at, by, items: stepItems(step, c, lang), upstream: signature(views[i - 1]?.record),
+    taskApprovals: taskApprovals(step, data), taskChecks: taskChecks(step, c),
+  };
   return { ...data, handoffs: { ...(data.handoffs ?? {}), [step]: record } };
 }
 

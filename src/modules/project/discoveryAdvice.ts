@@ -1,7 +1,7 @@
 import type { EntityOf } from '../../data/schema.ts';
 import { IMPROVEMENT_STEPS, type ImprovementStep } from '../../state/projects.ts';
 import { hrefFor } from '../../state/router.ts';
-import { evaluateStep, hasNumber, isQualifiedOut, PAYBACK_MAX_YEARS, progressOf, rankedIssues, type CheckContext } from './deliverables.ts';
+import { criterionMet, evaluateStep, hasNumber, isQualifiedOut, PAYBACK_MAX_YEARS, progressOf, rankedIssues, unresolvedApprovals, type CheckContext } from './deliverables.ts';
 import { stepDashboard } from './stepDashboard.ts';
 import { simulationHref } from './simulationHref.ts';
 
@@ -129,8 +129,9 @@ export function discoveryAdvice(step: ImprovementStep, c: CheckContext): AdviceI
   flag('aiUnconfirmed', 'noGuess', doc, byAi);
   flag('docVague', 'quantify', doc, dash.doc.vague);
   const previous = IMPROVEMENT_STEPS[IMPROVEMENT_STEPS.indexOf(step) - 1];
-  if (previous && !progressOf(evaluateStep(previous, c)).complete) add('upstream', 'info', 'noGuess', hrefFor('/step', { step: previous }), { step: previous });
-  const unsigned = dash.results.find((r) => r.todo.kind === 'manual' && !r.done);
+  const previousResults = previous ? evaluateStep(previous, c) : [];
+  if (previous && (!progressOf(previousResults).complete || unresolvedApprovals(previousResults).length > 0)) add('upstream', 'info', 'noGuess', hrefFor('/step', { step: previous }), { step: previous });
+  const unsigned = dash.results.find((r) => r.todo.kind === 'manual' && !criterionMet(r));
   if (unsigned) add(`agree.${step}`, 'info', 'decision', hrefFor('/deliverables', { step, target: `dlv-sign-${unsigned.todo.id}` }));
 
   if (!items.some((i) => i.tone === 'yellow')) add('clear', 'green', 'inquiry', null);

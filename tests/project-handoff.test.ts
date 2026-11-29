@@ -6,7 +6,7 @@ import { demoAnalyses } from '../src/modules/project/analysis.ts';
 import { demoDiscussion } from '../src/modules/project/discussion.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
-import { applyDraft, DeliverableDataSchema, emptyDeliverables, setQualification, STEP_DEFS, type CheckContext, type DeliverableData } from '../src/modules/project/deliverables.ts';
+import { applyDraft, DeliverableDataSchema, emptyDeliverables, setQualification, setSignOff, setTaskApproval, STEP_DEFS, type CheckContext, type DeliverableData } from '../src/modules/project/deliverables.ts';
 import { buildDraft } from '../src/modules/project/deliverableDraft.ts';
 import { clearHandoff, confirmHandoff, handoffView, handoffViews, inheritedItems, inputLabels } from '../src/modules/project/handoff.ts';
 import { FORM_DRAFT_SCHEMAS, mockFormDraft, parseFormDraft, requestFormDraft, sanitizeEntityDraft, type EntityDraftContext } from '../src/modules/project/formDraft.ts';
@@ -36,6 +36,44 @@ function signOff(data: DeliverableData, step: (typeof IMPROVEMENT_STEPS)[number]
 }
 
 describe('step handoff: ToDo-gated confirmation and item lineage', () => {
+  it('hands off approved but unmet tasks honestly and requires reconfirmation when approval changes', () => {
+    const base = draftedCtx();
+    const c = { ...base, deliverables: emptyDeliverables() };
+    let data = c.deliverables;
+    for (const todo of STEP_DEFS.asis.todos) data = setTaskApproval(data, todo.id, { at: AT, by: 'Reviewer' });
+    const before = handoffView('asis', { ...c, deliverables: data }, 'ja');
+    expect(before.todos.complete).toBe(true);
+    expect(before.unresolvedApprovals).toBeGreaterThan(0);
+    data = confirmHandoff(data, 'asis', c, 'ja', 'Reviewer', AT);
+    expect(handoffView('asis', { ...c, deliverables: data }, 'ja')).toMatchObject({ status: 'current', unresolvedApprovals: before.unresolvedApprovals });
+    expect(data.handoffs!.asis!.taskApprovals).toHaveProperty('approval:asis-doc');
+    const confirmedLater = setSignOff(data, 'define-agree', { at: AT, by: 'Sponsor' });
+    expect(handoffView('asis', { ...c, deliverables: confirmedLater }, 'ja'))
+      .toMatchObject({ status: 'stale', approvalsChanged: true, checksChanged: true, blocker: null });
+
+    data = setTaskApproval(data, 'asis-doc', null);
+    const stale = handoffView('asis', { ...c, deliverables: data }, 'ja');
+    expect(stale).toMatchObject({ status: 'stale', approvalsChanged: true, blocker: 'todos' });
+    data = setTaskApproval(data, 'asis-doc', { at: AT, by: 'Reviewer' });
+    expect(handoffView('asis', { ...c, deliverables: data }, 'ja')).toMatchObject({ status: 'stale', approvalsChanged: true, blocker: null });
+    data = confirmHandoff(data, 'asis', c, 'ja', 'Reviewer', '2026-11-10T09:00:00Z');
+    expect(handoffView('asis', { ...c, deliverables: data }, 'ja').status).toBe('current');
+
+    const legacy = { ...data, handoffs: { ...data.handoffs, asis: { at: AT, by: 'Old reviewer', items: data.handoffs!.asis!.items, upstream: '' } } };
+    expect(handoffView('asis', { ...c, deliverables: legacy }, 'ja').status).toBe('current');
+    const legacyChanged = setTaskApproval(legacy, 'asis-doc', null);
+    expect(handoffView('asis', { ...c, deliverables: legacyChanged }, 'ja')).toMatchObject({ status: 'stale', approvalsChanged: true });
+  });
+
+  it('requires reconfirmation when an approved task loses its check even if handed-over items are unchanged', () => {
+    const c = draftedCtx();
+    let data = c.deliverables;
+    for (const todo of STEP_DEFS.asis.todos) data = setTaskApproval(data, todo.id, { at: AT, by: 'Reviewer' });
+    data = confirmHandoff(data, 'asis', c, 'ja', 'Reviewer', AT);
+    expect(data.handoffs!.asis!.taskChecks?.['define-decision']).toBe(true);
+    const changed = { ...c, deliverables: data, discussion: { ...c.discussion, records: c.discussion.records.filter((record) => record.kind !== 'decision') } };
+    expect(handoffView('asis', changed, 'ja')).toMatchObject({ status: 'stale', checksChanged: true, changes: [], blocker: null });
+  });
   it('refuses to confirm while a ToDo is open, then records the step items once every ToDo is checked', () => {
     const c = draftedCtx();
     expect(handoffView('asis', c, 'ja')).toMatchObject({ status: 'none', blocker: 'todos' });

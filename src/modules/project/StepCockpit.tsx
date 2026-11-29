@@ -7,7 +7,7 @@ import { hrefFor, replaceQuery } from '../../state/router.ts';
 import type { Audience } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { Panel } from '../../ui/Panel.tsx';
-import type { AppCheckContext } from './deliverables.ts';
+import { unresolvedApprovals, type AppCheckContext } from './deliverables.ts';
 import { stepBriefContext } from './overviewModel.ts';
 import { buildStepBrief } from './stepBrief.ts';
 import { ChartFigure, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
@@ -220,7 +220,8 @@ function useCards(d: StepDashboard, visible: Visible, nameOf: NameOf): Card[] {
   const { t, fmt } = useI18n();
   const rawPlan = useActionPlan((s) => s.value);
   const plan = useMemo(() => normalizeActionPlan(rawPlan), [rawPlan]);
-  const progress: Card = { id: 'progress', label: t('ck.card.progress'), value: t('ck.card.ofN', { n: d.progress.done, total: d.progress.total }), sub: t(d.progress.complete ? 'ck.card.complete' : 'ck.card.open') };
+  const unresolved = unresolvedApprovals(d.results).length;
+  const progress: Card = { id: 'progress', label: t('ck.card.progress'), value: t('ck.card.ofN', { n: d.progress.done, total: d.progress.total }), sub: unresolved ? t('dlv.taskCompletion.unresolvedCount', { n: unresolved }) : t(d.progress.complete ? 'ck.card.complete' : 'ck.card.open') };
   const det = d.detail;
   if (det.step === 'asis') {
     const issues = det.issues.filter((i) => visible(i.id));

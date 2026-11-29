@@ -5,18 +5,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { samplePack } from '../src/data/sample.ts';
 import { loadPack } from '../src/data/pack.ts';
 import type { EntityOf } from '../src/data/schema.ts';
+import { translate } from '../src/i18n/core.ts';
+import { IMPROVEMENT_STEPS } from '../src/state/projects.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
 import { demoDiscussion } from '../src/modules/project/discussion.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
-import { emptyDeliverables, type CheckContext } from '../src/modules/project/deliverables.ts';
-import { emptyStrategy } from '../src/modules/project/strategy.ts';
+import { emptyDeliverables, fieldKey, setField, setTaskApproval, STEP_DEFS, type CheckContext } from '../src/modules/project/deliverables.ts';
+import { emptyStrategy, setSection } from '../src/modules/project/strategy.ts';
 import {
   baselineScenario, BUDGET_UNITS, issueCandidates, partsOf, quintile, rank, selectFunded, sensitivity, solutionCandidates, stability, urgencyOf,
   type Candidate, type Scored, type ScoreKey,
 } from '../src/modules/project/whatIf.ts';
 import { inferActions, requirementsFileName, safeFileStem, scheduleActions } from '../src/modules/project/actionPlan.ts';
-import { buildProductionDoc } from '../src/modules/project/productionRequirements.ts';
+import { buildProductionDoc, canBuildProductionDoc } from '../src/modules/project/productionRequirements.ts';
 import { addMonths, BASE_KPI_LEVER, kpiWhatIf } from '../src/modules/project/kpiWhatIf.ts';
 import { normalizeActionPlan, normalizeWhatIf } from '../src/modules/project/cockpitStore.ts';
 import { ProjectFileExists, writeProjectFile } from '../scripts/lib/deviceLocation.ts';
@@ -180,7 +182,7 @@ describe('FR-378 action plan and production requirements', () => {
     const s = sol('sol-demand-planning');
     const actions = inferActions(s, 'digital');
     const doc = buildProductionDoc({
-      solution: s, actions, schedule: scheduleActions([s.id], { [s.id]: actions }, null), ctx: c, lang: 'ja',
+      solution: s, actions, schedule: scheduleActions([s.id], { [s.id]: actions }, null), ctx: c, lang: 'ja', audience: 'internal',
       company: 'サンプル', project: 'デモ', planStart: TODAY, visible: () => true,
     });
     for (const h of ['## 4. 業務要求', '### 5.1', 'データ連携', '機械学習モデル', 'データの可視化', '## 11. 追跡表', '## 12. 未決事項']) expect(doc.markdown).toContain(h);
@@ -191,8 +193,119 @@ describe('FR-378 action plan and production requirements', () => {
     // Every number in the KPI lines comes from the project data.
     const kpi = c.kpi.kpis.find((k) => s.kpiIds.includes(k.id))!;
     expect(doc.markdown).toContain(`BR-${kpi.id}`);
-    const en = buildProductionDoc({ solution: s, actions, schedule: [], ctx: c, lang: 'en', company: 'Sample', project: 'Demo', planStart: TODAY, visible: () => true });
+    const en = buildProductionDoc({ solution: s, actions, schedule: [], ctx: c, lang: 'en', audience: 'internal', company: 'Sample', project: 'Demo', planStart: TODAY, visible: () => true });
     expect(en.markdown).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff\uff01-\uff60]/);
+  });
+
+  it('audits every project task and source field without presenting approval as filled information', () => {
+      const c = ctx();
+      c.deliverables = setField(c.deliverables, 'asis', 'problem', { text: 'Source text | details', author: 'ai', mock: true, updatedAt: TODAY });
+      c.deliverables = setTaskApproval(c.deliverables, 'asis-doc', { at: TODAY, by: 'Reviewer' });
+      c.deliverables = setTaskApproval(c.deliverables, 'define-agree', { at: TODAY, by: 'Reviewer' });
+      c.deliverables.recommendations = { 'internal:asis-doc': { draft: { text: 'TASK-SOURCE-NOTE', mock: true, at: TODAY } } };
+      const s = sol('sol-demand-planning');
+      c.strategy = setSection(c.strategy, s.id, 'functionalReq', 'SOLUTION-SOURCE-REQUIREMENT');
+      const taskDrafts = { 'asis-doc': { text: 'STRUCTURED-TASK-DRAFT', at: TODAY } };
+      const doc = buildProductionDoc({ solution: s, actions: inferActions(s, 'digital'), schedule: [], ctx: c, lang: 'en', audience: 'internal', company: 'Sample', project: 'Demo', planStart: TODAY, taskDrafts, visible: () => true });
+      const appendix = doc.markdown.slice(doc.markdown.indexOf('## 11A.'), doc.markdown.indexOf('## 12.'));
+      for (const step of IMPROVEMENT_STEPS) {
+        for (const todo of STEP_DEFS[step].todos) expect(appendix, todo.id).toContain(`\`${todo.id}\``);
+        for (const field of STEP_DEFS[step].fields) {
+          expect(appendix, `${step}.${field.id}`).toContain(`| ${translate('en', `proj.step.${step}`)} | ${translate('en', fieldKey(step, field.id))} |`);
+        }
+      }
+      const approvedLine = appendix.split('\n').find((line) => line.includes('`asis-doc`'))!;
+      expect(approvedLine).toContain('[TO FILL]');
+      expect(approvedLine).toContain('Task approved');
+      expect(approvedLine).toContain('Reviewer');
+      const manualLine = appendix.split('\n').find((line) => line.includes('`define-agree`'))!;
+      expect(manualLine).toContain('[TO FILL] Waiting for sign-off');
+      expect(manualLine).toContain('Task approved');
+      expect(appendix).toContain('Source text \\| details | AI mock');
+      expect(appendix).toContain('Unapproved recommendation, mock');
+      expect(appendix).toContain('TASK-SOURCE-NOTE');
+      expect(appendix).toContain('Unapproved change draft');
+      expect(appendix).toContain('STRUCTURED-TASK-DRAFT');
+      expect(appendix).toContain('SOLUTION-SOURCE-REQUIREMENT');
+      expect(doc.toFill.some((item) => item.includes('solution deliverable'))).toBe(true);
+      expect(doc.toFill.some((item) => item.includes('(asis-doc)'))).toBe(true);
+      expect(appendix).toContain('not requirements established for this solution alone');
+  });
+
+  it('omits unclassified project inputs, planning data, private sources and internal costs from external output', () => {
+      const raw = structuredClone(samplePack);
+      const original = sol('sol-demand-planning');
+      const issueId = original.issueIds[0]!;
+      const sourceId = raw.entities.find((e) => e.kind === 'source')!.id;
+      raw.entities = raw.entities.map((entity) => entity.id === issueId && entity.kind === 'issue'
+        ? { ...entity, name: { ja: 'PRIVATE-ISSUE', en: 'PRIVATE-ISSUE' }, classification: 'shareable', sourceIds: [sourceId] }
+        : entity.id === sourceId ? { ...entity, classification: 'internal' } : entity);
+      raw.extensions = { ...raw.extensions, architecture: { asIs: [{ layer: 'data', name: 'PRIVATE-SYSTEM' }] }, dataCatalog: { items: [{ name: 'PRIVATE-CATALOG' }] } };
+      const privatePack = loadPack(raw);
+      const s = { ...(privatePack.byId.get(original.id) as EntityOf<'solution'>), costJpy: 987_654_321 };
+      const c = ctx();
+      c.pack = privatePack;
+      c.kpi = { ...c.kpi, kpis: c.kpi.kpis.map((kpi) => s.kpiIds.includes(kpi.id) ? { ...kpi, name: { ja: 'PRIVATE-KPI', en: 'PRIVATE-KPI' } } : kpi) };
+      c.useCases = c.useCases.map((useCase) => useCase.origin === 'registered'
+        ? { ...useCase, name: { ja: 'PRIVATE-USECASE', en: 'PRIVATE-USECASE' }, relatedIds: [s.id] } : useCase);
+      c.deliverables = setTaskApproval(setField(c.deliverables, 'asis', 'problem', { text: 'PRIVATE-SOURCE-TEXT', author: 'human', updatedAt: TODAY }), 'asis-doc', { at: TODAY, by: 'PRIVATE-REVIEWER' });
+      c.deliverables.recommendations = { 'internal:asis-doc': { draft: { text: 'PRIVATE-TASK-NOTE', mock: false, at: TODAY } } };
+      c.strategy = setSection(c.strategy, s.id, 'functionalReq', 'PRIVATE-SOLUTION-REQUIREMENT');
+      const actions = [...inferActions(s, 'digital'), { type: 'app' as const, origin: 'user' as const, reason: 'explicit' }];
+      const priority = { row: rank([cand(s.id, {})], baselineScenario()).rows[0]!, scenario: 'PRIVATE-PRIORITY', of: 1 };
+      const taskDrafts = { 'asis-doc': { text: 'PRIVATE-STRUCTURED-TASK-DRAFT', at: TODAY } };
+      const input = { solution: s, actions, schedule: scheduleActions([s.id], { [s.id]: actions }, null), ctx: c, lang: 'en' as const, company: 'Sample', project: 'Demo', planStart: TODAY, visible: () => true, priority, taskDrafts };
+      const internal = buildProductionDoc({ ...input, audience: 'internal' });
+      const external = buildProductionDoc({ ...input, audience: 'external' });
+      for (const secret of ['PRIVATE-ISSUE', 'PRIVATE-SYSTEM', 'PRIVATE-CATALOG', 'PRIVATE-KPI', 'PRIVATE-USECASE', 'PRIVATE-SOURCE-TEXT', 'PRIVATE-REVIEWER', 'PRIVATE-TASK-NOTE', 'PRIVATE-STRUCTURED-TASK-DRAFT', 'PRIVATE-SOLUTION-REQUIREMENT', 'PRIVATE-PRIORITY', '987,654,321']) {
+        expect(internal.markdown, secret).toContain(secret);
+        expect(external.markdown, secret).not.toContain(secret);
+      }
+      expect(external.markdown).toContain('Project task states and source inputs are omitted');
+      expect(external.markdown).toContain('Internal priority information is omitted');
+      expect(external.markdown).toContain('Internal planning information is omitted');
+  });
+
+  it('refuses an external document when the solution or any of its sources is not shareable', () => {
+    const c = ctx();
+    const s = sol('sol-demand-planning');
+    const visible = () => true;
+    const input = {
+      solution: s, actions: inferActions(s, 'digital'), schedule: [], ctx: c, lang: 'en' as const,
+      audience: 'external' as const, company: 'Sample', project: 'Demo', planStart: TODAY, visible,
+    };
+    expect(canBuildProductionDoc(s, c, 'external', visible)).toBe(true);
+    for (const solution of [
+      { ...s, classification: 'internal' as const },
+      { ...s, sourceIds: ['src-interview'] },
+      { ...s, sourceIds: ['src-missing'] },
+    ]) {
+      expect(canBuildProductionDoc(solution, c, 'external', visible)).toBe(false);
+      expect(() => buildProductionDoc({ ...input, solution })).toThrow('cannot include this solution');
+      expect(canBuildProductionDoc(solution, c, 'internal', visible)).toBe(true);
+    }
+    const sourced = { ...s, sourceIds: ['src-annual-report'] };
+    expect(canBuildProductionDoc(sourced, c, 'external', (id) => id !== 'src-annual-report')).toBe(false);
+    const raw = structuredClone(samplePack);
+    raw.entities = raw.entities.map((entity) => entity.id === 'src-annual-report'
+      ? { ...entity, sourceIds: ['src-interview'] } : entity);
+    const derived = { ...c, pack: loadPack(raw) };
+    expect(canBuildProductionDoc(sourced, derived, 'external', visible)).toBe(false);
+    expect(() => buildProductionDoc({ ...input, solution: sourced, ctx: derived })).toThrow('cannot include this solution');
+  });
+
+  it('checks every source in a cycle without looping or overlooking an internal dependency', () => {
+    const c = ctx();
+    const s = { ...sol('sol-demand-planning'), sourceIds: ['src-annual-report'] };
+    const raw = structuredClone(samplePack);
+    raw.entities = raw.entities.map((entity) => entity.id === 'src-annual-report'
+      ? { ...entity, sourceIds: ['src-dx-survey'] }
+      : entity.id === 'src-dx-survey' ? { ...entity, sourceIds: ['src-annual-report'] } : entity);
+    expect(canBuildProductionDoc(s, { ...c, pack: loadPack(raw) }, 'external', () => true)).toBe(true);
+
+    raw.entities = raw.entities.map((entity) => entity.id === 'src-dx-survey'
+      ? { ...entity, sourceIds: ['src-annual-report', 'src-interview'] } : entity);
+    expect(canBuildProductionDoc(s, { ...c, pack: loadPack(raw) }, 'external', () => true)).toBe(false);
   });
 
   it('normalizes a stored plan', () => {

@@ -355,6 +355,8 @@ export const ckEn: Record<keyof typeof ckJa, string> = {
   'ck.doc.title': 'Production requirements definitions',
   'ck.doc.lead': 'For every solution with software actions, a requirements definition with the points of each kind of action is saved in projects/{folder} inside the data folder. What the data does not state stays marked [TO FILL].',
   'ck.doc.none': 'No solution in the plan has a software action.',
+  'ck.doc.withheld': '{n} requirements definitions are not shown or saved because the solution or its sources cannot be confirmed shareable. Review their classification and sources internally.',
+  'ck.doc.unavailable': 'The requirements definition is unavailable or cannot be shared. Check the solution and source classifications.',
   'ck.doc.saveAll': 'Save {n} requirements definitions',
   'ck.doc.save': 'Save to the data folder',
   'ck.doc.download': 'Download',

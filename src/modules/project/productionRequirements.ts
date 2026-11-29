@@ -16,10 +16,14 @@
 import type { Entity, EntityOf } from '../../data/schema.ts';
 import { makeFormatters, translate, type Lang } from '../../i18n/core.ts';
 import { personaLabel } from '../../state/personas.ts';
+import { IMPROVEMENT_STEPS } from '../../state/projects.ts';
+import type { Audience } from '../../state/settings.ts';
 import { loc, type Localizable } from '../../state/text.ts';
 import { isDevType, type ActionDef, type ActionType, type ScheduledAction, addWeeks } from './actionPlan.ts';
-import type { CheckContext } from './deliverables.ts';
+import { criterionMet, evaluateStep, fieldIsVague, fieldKey, paybackLimit, resultKey, STEP_DEFS, threadOf, todoKey, type CheckContext } from './deliverables.ts';
 import { catalogOf, systemsOf } from './docInputs.ts';
+import { buildSolutionDoc, sectionKey } from './solutionDocs.ts';
+import { emptyStrategy } from './strategy.ts';
 import type { RankedRow, ScoreKey } from './whatIf.ts';
 import { SCORE_KEYS } from './whatIf.ts';
 
@@ -47,13 +51,15 @@ export interface ProductionDocInput {
   solution: EntityOf<'solution'>;
   actions: ActionDef[];
   schedule: ScheduledAction[];
-  ctx: Pick<CheckContext, 'pack' | 'kpi' | 'useCases' | 'today' | 'strategy'>;
+  ctx: CheckContext;
   lang: Lang;
+  audience: Audience;
   company: string;
   project: string;
   planStart: string;
   /** The what-if row of the solution in the scenario that chose it, when the solution was ranked. */
   priority?: { row: RankedRow; scenario: string; of: number };
+  taskDrafts?: Readonly<Record<string, { text: string; at: string }>>;
   visible: (id: string) => boolean;
 }
 
@@ -67,15 +73,37 @@ export interface ProductionDoc {
 
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
+function shareableEntity(entity: Entity, ctx: CheckContext, visible: (id: string) => boolean): boolean {
+  const checked = new Set<string>();
+  const shareable = (item: Entity): boolean => {
+    if (checked.has(item.id)) return true;
+    if (item.classification !== 'shareable' || !visible(item.id)) return false;
+    checked.add(item.id);
+    return item.sourceIds.every((sourceId) => {
+      const source = ctx.pack.byId.get(sourceId);
+      return source?.kind === 'source' && shareable(source);
+    });
+  };
+  return shareable(entity);
+}
+
+export function canBuildProductionDoc(solution: EntityOf<'solution'>, ctx: CheckContext, audience: Audience, visible: (id: string) => boolean): boolean {
+  return visible(solution.id) && (audience === 'internal' || shareableEntity(solution, ctx, visible));
+}
+
 export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
   const { solution: s, ctx, lang } = input;
+  if (!canBuildProductionDoc(s, ctx, input.audience, input.visible)) {
+    throw new Error('Production requirements cannot include this solution for the selected audience.');
+  }
   const L = (x: Bi) => x[lang];
   const fmt = makeFormatters(lang);
   const TO_FILL = L(b('【要記入】', '[TO FILL]'));
   const name = (e: { name: Localizable }) => loc(e.name, lang);
   const ent = <K extends Entity['kind']>(id: string, kind: K) => {
     const e = ctx.pack.byId.get(id);
-    return e?.kind === kind && input.visible(id) ? (e as EntityOf<K>) : undefined;
+    return e?.kind === kind && input.visible(id) && (input.audience === 'internal' || shareableEntity(e, ctx, input.visible))
+      ? (e as EntityOf<K>) : undefined;
   };
   const toFill: string[] = [];
   const reqIds: string[] = [];
@@ -91,24 +119,24 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
   const issues = s.issueIds.map((id) => ent(id, 'issue')).filter((x): x is EntityOf<'issue'> => !!x);
   const causes = [...new Set(issues.flatMap((i) => i.causeIds))].map((id) => ent(id, 'cause')).filter((x): x is EntityOf<'cause'> => !!x);
   const sources = [...new Set(issues.flatMap((i) => i.sourceIds))].map((id) => ent(id, 'source')).filter((x): x is EntityOf<'source'> => !!x);
-  const projectKpis = ctx.kpi.kpis.filter((k) => s.kpiIds.includes(k.id));
+  const projectKpis = input.audience === 'internal' ? ctx.kpi.kpis.filter((k) => s.kpiIds.includes(k.id)) : [];
   const packKpis = s.kpiIds.map((id) => ent(id, 'kpi')).filter((x): x is EntityOf<'kpi'> => !!x && !projectKpis.some((k) => k.id === x.id));
   const kpis = [
     ...projectKpis.map((k) => ({ id: k.id, name: loc(k.name, lang), unit: loc(k.unit, lang), baseline: k.baseline, current: k.current, target: k.target, deadline: k.deadline as string | undefined })),
     ...packKpis.map((k) => ({ id: k.id, name: name(k), unit: loc(k.unit, lang), baseline: k.baseline, current: k.current, target: k.target, deadline: undefined as string | undefined })),
   ];
-  const okrs = ctx.kpi.okrs.filter((o) => o.keyResults.some((kr) => s.kpiIds.includes(kr.kpiId)));
-  const useCases = ctx.useCases.filter((u) => u.origin === 'registered' && (u.relatedIds.includes(s.id) || s.issueIds.some((id) => u.relatedIds.includes(id))));
-  const inits = ctx.pack.pack.entities.filter((e): e is EntityOf<'initiative'> => e.kind === 'initiative' && e.solutionId === s.id && input.visible(e.id));
+  const okrs = input.audience === 'internal' ? ctx.kpi.okrs.filter((o) => o.keyResults.some((kr) => s.kpiIds.includes(kr.kpiId))) : [];
+  const useCases = input.audience === 'internal' ? ctx.useCases.filter((u) => u.origin === 'registered' && (u.relatedIds.includes(s.id) || s.issueIds.some((id) => u.relatedIds.includes(id)))) : [];
+  const inits = ctx.pack.pack.entities.filter((e): e is EntityOf<'initiative'> => e.kind === 'initiative' && e.solutionId === s.id && !!ent(e.id, 'initiative'));
   const personName = (id?: string) => {
     const p = id ? ent(id, 'person') : undefined;
     return p ? name(p) : undefined;
   };
   const owners = [...new Set(inits.map((i) => personName(i.ownerId) ?? (i.ownerRole ? loc(i.ownerRole, lang) : undefined)).filter((x): x is string => !!x))];
   const personas = [...new Set(useCases.map((u) => translate(lang, personaLabel(u.persona))))];
-  const systems = systemsOf(ctx.pack);
-  const catalog = catalogOf(ctx.pack).slice(0, 12);
-  const contributions = (ctx.strategy?.contributions ?? []).filter((c) => c.solutionId === s.id);
+  const systems = input.audience === 'internal' ? systemsOf(ctx.pack) : [];
+  const catalog = input.audience === 'internal' ? (ctx.catalog ?? catalogOf(ctx.pack)).slice(0, 12) : [];
+  const contributions = input.audience === 'internal' ? (ctx.strategy?.contributions ?? []).filter((c) => c.solutionId === s.id) : [];
   const internal = s.classification === 'internal';
   const dev = input.actions.filter((a) => isDevType(a.type));
   const paren = (a: string, b: string) => (lang === 'ja' ? `${a}（${b}）` : `${a} (${b})`);
@@ -126,8 +154,8 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
 
   out.push(`# ${solName} — ${L(b('本番開発の要求定義書', 'Production requirements definition'))}`, '');
   p(L(b(
-    `> Business Analytics Studio が ${ctx.today} に Project のデータから作成したドラフトです。${TO_FILL} はデータに根拠がない項目で、本番の開発を始める前に記入して合意してください。数値・日付・責任者は推定していません。`,
-    `> Draft generated by Business Analytics Studio on ${ctx.today} from the project data. ${TO_FILL} marks what the data does not state; fill and agree it before production work starts. No number, date or owner has been estimated.`,
+    `> Business Analytics Studio が ${ctx.today} に Project のデータから作成したドラフトです。${TO_FILL} はデータに根拠がない項目で、本番の開発を始める前に記入して合意してください。本書では数値・日付・責任者を新たに推定していませんが、入力資料には要確認の推定や仮置きを含む場合があります。`,
+    `> Draft generated by Business Analytics Studio on ${ctx.today} from the project data. ${TO_FILL} marks what the data does not state; fill and agree it before production work starts. This document does not invent numbers, dates or owners, but its source inputs may contain estimates or provisional values that need review.`,
   )));
 
   h(2, L(b('0. 文書情報', '0. Document information')));
@@ -137,7 +165,9 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
   p(`| ${L(b('Project', 'Project'))} | ${cell(input.project)} |`);
   p(`| ${L(b('解決策', 'Solution'))} | ${cell(solName)} (\`${s.id}\`) |`);
   p(`| ${L(b('状態', 'Status'))} | ${L(b('ドラフト（未承認）', 'Draft (not approved)'))} |`);
-  p(`| ${L(b('機密区分', 'Classification'))} | ${internal ? L(b('社外秘（internal）', 'Internal')) : L(b('共有可（shareable）', 'Shareable'))} |`);
+  p(`| ${L(b('機密区分', 'Classification'))} | ${input.audience === 'internal'
+    ? L(b('社内向け（プロジェクト全体の作業情報を含む）', 'Internal (includes project-wide working information)'))
+    : internal ? L(b('社外秘（internal）', 'Internal')) : L(b('共有可（shareable）', 'Shareable'))} |`);
   p(`| ${L(b('構成の基準', 'Structure'))} | ISO/IEC/IEEE 29148:2018 |`);
 
   h(2, L(b('1. 目的と背景', '1. Purpose and background')));
@@ -280,7 +310,7 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
   for (const k of kpis) toFill.push(L(b(`7. ${k.name} の測り方`, `7. How ${k.name} is measured`)));
 
   h(2, L(b('8. 優先度の根拠', '8. Why this priority')));
-  if (input.priority) {
+  if (input.priority && input.audience === 'internal') {
     const { row, scenario, of } = input.priority;
     p(L(b(
       `シナリオ「${scenario}」で ${of} 件中 ${row.rank} 位（優先度 ${fmt.number(Math.round(row.priority))}）。${row.funded ? '予算と着手できる件数の範囲で選ばれている。' : '予算か着手できる件数の範囲外。'}`,
@@ -294,10 +324,12 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
       execution: b('実行のしやすさ', 'Ease of execution'), option: b('可逆性・選択肢の価値', 'Reversibility / option value'), urgency: b('時間的な切迫度', 'Time criticality'), size: b('規模', 'Size'),
     };
     for (const k of SCORE_KEYS) p(`| ${L(crit[k])} | ${row.scores[k].value} | ${L(origin[row.scores[k].origin])} |`);
+  } else if (input.audience === 'external') {
+    p(`${fill(L(b('8. 優先度の社内確認', '8. Internal priority review')), '')} ${L(b('社内の優先度情報は省略しています。', 'Internal priority information is omitted.'))}`);
   } else p(L(b('優先度のシミュレーションの対象外です。', 'Not ranked in the what-if.')));
 
   h(2, L(b('9. 実行計画', '9. Plan')));
-  const mine = input.schedule.filter((x) => x.solutionId === s.id);
+  const mine = input.audience === 'internal' ? input.schedule.filter((x) => x.solutionId === s.id) : [];
   if (mine.length) {
     p(`| ${L(b('対応策', 'Action'))} | ${L(b('開始', 'Start'))} | ${L(b('終了', 'End'))} | ${L(b('週', 'Weeks'))} | ${L(b('先に終える対応策', 'After'))} |`);
     p('|---|---|---|---|---|');
@@ -306,10 +338,10 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
       p(`| ${cell(L(ACTION_LABEL[x.type]))} | ${addWeeks(input.planStart, x.startWeek)} | ${addWeeks(input.planStart, x.endWeek)} | ${x.weeks} | ${cell(list(after) || '—')} |`);
     }
     p('', L(b('期間は目安の既定値（PARAM-215）か利用者の見積もりです。', 'Durations are planning defaults (PARAM-215) or a person\'s estimate.')));
-  } else p(fill(L(b('9. 実行計画', '9. Plan')), ''));
+  } else p(`${fill(L(b('9. 実行計画', '9. Plan')), '')}${input.audience === 'external' ? ` ${L(b('社内の計画情報は省略しています。', 'Internal planning information is omitted.'))}` : ''}`);
 
   h(2, L(b('10. 前提・制約・リスク', '10. Assumptions, constraints and risks')));
-  p(`- ${L(b('費用', 'Cost'))}: ${s.costJpy !== undefined ? fmt.number(s.costJpy) + L(b(' 円', ' JPY')) : fill(L(b('10. 費用', '10. Cost')), '')}`);
+  p(`- ${L(b('費用', 'Cost'))}: ${input.audience === 'internal' && s.costJpy !== undefined ? fmt.number(s.costJpy) + L(b(' 円', ' JPY')) : fill(L(b('10. 費用', '10. Cost')), '')}`);
   p(`- ${L(b('年間の効果', 'Annual benefit'))}: ${s.annualBenefitJpy !== undefined ? fmt.number(s.annualBenefitJpy) + L(b(' 円', ' JPY')) : fill(L(b('10. 年間の効果', '10. Annual benefit')), '')}`);
   for (const c of contributions) p(`- ${L(b('効果の見積もり', 'Effect estimate'))}: ${c.lever} (${c.leverUnit}) — ${c.evidence || TO_FILL}`);
   p(`- ${L(b('主なリスク', 'Main risks'))}: ${fill(L(b('10. リスク', '10. Risks')), '')}`);
@@ -321,6 +353,96 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
   for (const i of issues.length ? issues : [undefined]) {
     const ks = kpis.filter((k) => !i || i.kpiIds.includes(k.id) || kpis.length === 1);
     p(`| ${cell(i ? name(i) : '—')} | ${cell(list(ks.map((k) => k.name)) || '—')} | ${list(ks.map((k) => `BR-${k.id}`)) || '—'} | ${list(actionReqs) || '—'} |`);
+  }
+
+  h(2, L(b('11A. プロジェクト全体のタスクと入力資料', '11A. Project-wide tasks and source inputs')));
+  p(L(b(
+    'この一覧はプロジェクト全体の情報源であり、この解決策だけに確定した要求ではありません。タスクの承認は不足情報を補完せず、自動判定の合格や内容の正しさを保証しません。',
+    'These are project-wide sources, not requirements established for this solution alone. Task approval does not fill missing information, pass a data check or establish correctness.',
+  )));
+  if (input.audience === 'external') {
+    p('', `${TO_FILL} ${L(b('プロジェクトのタスク状態と入力資料は社外向け文書に含めていません。社内で確認してください。', 'Project task states and source inputs are omitted from this external document; review them internally.'))}`);
+    toFill.push(L(b('11A. 社内のタスク状態と入力資料を確認', '11A. Review internal task states and source inputs')));
+  } else {
+    h(3, L(b('全タスクの判定と承認', 'Checks and approvals for all tasks')));
+    p(`| ${L(b('ステップ', 'Step'))} | ${L(b('タスク', 'Task'))} | ${L(b('判定・確認', 'Check / review'))} | ${L(b('完了方法', 'Completion'))} |`);
+    p('|---|---|---|---|');
+    for (const step of IMPROVEMENT_STEPS) {
+      for (const r of evaluateStep(step, ctx)) {
+        const label = translate(lang, todoKey(r.todo.id), { max: paybackLimit(ctx.deliverables) });
+        const check = r.outcome ? translate(lang, resultKey(r.outcome.code), r.outcome.vars)
+          : r.signOff ? translate(lang, r.signOff.by ? 'dlv.signedOff' : 'dlv.signedOffAnon', { date: r.signOff.at, by: r.signOff.by })
+            : translate(lang, 'dlv.waiting');
+        const met = criterionMet(r);
+        if (!met) toFill.push(L(b(`11A. ${label}（${r.todo.id}）の未決事項`, `11A. Open item for ${label} (${r.todo.id})`)));
+        const completion = r.approval
+          ? `${translate(lang, 'dlv.taskCompletion.approved')} (${r.approval.at}${r.approval.by ? `, ${r.approval.by}` : ''})`
+          : r.signOff ? L(b('確認により完了', 'Completed by review'))
+            : r.done ? L(b('自動完了', 'Automatic')) : translate(lang, 'dlv.status.todo');
+        p(`| ${cell(translate(lang, `proj.step.${step}`))} | ${cell(label)} (\`${r.todo.id}\`) | ${met ? '' : `${TO_FILL} `}${cell(check)} | ${cell(completion)} |`);
+      }
+    }
+
+    h(3, L(b('各ステップで入力した資料', 'Inputs recorded for each step')));
+    p(L(b('文章は元の入力であり、AI ドラフトやモックは検証済みの事実ではありません。空欄・形式が不十分な項目は要確認として残します。', 'Text is source material; AI drafts and mocks are not verified facts. Empty or insufficiently specific fields remain open.')));
+    p('', `| ${L(b('ステップ', 'Step'))} | ${L(b('項目', 'Field'))} | ${L(b('入力内容', 'Input'))} | ${L(b('出どころ', 'Origin'))} |`);
+    p('|---|---|---|---|');
+    for (const step of IMPROVEMENT_STEPS) {
+      for (const field of STEP_DEFS[step].fields) {
+        const value = ctx.deliverables.docs[step]?.[field.id];
+        const text = value?.text.trim() ?? '';
+        const label = translate(lang, fieldKey(step, field.id));
+        const open = !text || fieldIsVague(field, text);
+        if (open) toFill.push(L(b(`11A. ${translate(lang, `proj.step.${step}`)}・${label}`, `11A. ${translate(lang, `proj.step.${step}`)} / ${label}`)));
+        const origin = !value || !text ? '—' : value.approved
+          ? value.approved.mock ? L(b('AI モックを人が承認', 'AI mock approved by a person')) : L(b('AI ドラフトを人が承認', 'AI draft approved by a person'))
+          : value.author === 'ai' ? value.mock ? L(b('AI モック', 'AI mock')) : L(b('AI ドラフト', 'AI draft')) : L(b('人が入力', 'Entered by a person'));
+        p(`| ${cell(translate(lang, `proj.step.${step}`))} | ${cell(label)} | ${open ? `${TO_FILL} ` : ''}${cell(text)} | ${origin} |`);
+      }
+    }
+
+    h(3, L(b('タスクの検討メモ', 'Task recommendations')));
+    p(L(b('提案やモックは、承認されていても、それ自体が検証済みの事実やデータ変更を意味しません。', 'Recommendations and mocks, even when approved, are not verified facts or changes to the underlying data.')));
+    let notes = 0;
+    for (const step of IMPROVEMENT_STEPS) {
+      for (const todo of STEP_DEFS[step].todos) {
+        const recommendation = ctx.deliverables.recommendations?.[`internal:${todo.id}`] ?? ctx.deliverables.recommendations?.[todo.id];
+        for (const [status, value] of [['approved', recommendation?.approved], ['draft', recommendation?.draft]] as const) {
+          if (!value?.text.trim()) continue;
+          notes += 1;
+          const label = translate(lang, todoKey(todo.id), { max: paybackLimit(ctx.deliverables) });
+          const state = status === 'approved' ? L(b('提案を承認済み', 'Recommendation approved')) : L(b('未承認の提案', 'Unapproved recommendation'));
+          p(`- **${cell(label)}** (\`${todo.id}\`, ${state}${value.mock ? L(b('・モック', ', mock')) : ''}): ${cell(value.text)}`);
+        }
+        const draft = input.taskDrafts?.[todo.id];
+        if (draft?.text.trim()) {
+          notes += 1;
+          const label = translate(lang, todoKey(todo.id), { max: paybackLimit(ctx.deliverables) });
+          p(`- **${cell(label)}** (\`${todo.id}\`, ${L(b('未承認の変更案', 'Unapproved change draft'))}, ${cell(draft.at)}): ${cell(draft.text)}`);
+        }
+      }
+    }
+    if (!notes) p(L(b('保存された提案はありません。', 'No recommendations have been saved.')));
+
+    h(3, L(b('この解決策の成果物', 'This solution’s deliverable')));
+    p(L(b('次は作業中の成果物です。自動生成・保存された入力のどちらも、内容の妥当性と本番要求への適用を確認してください。', 'This is the working deliverable. Check both generated and saved text for validity and applicability to production requirements.')));
+    const thread = threadOf(ctx);
+    const solution = thread.solutions.find((item) => item.id === s.id);
+    if (!solution) {
+      p(fill(L(b('11A. 解決策の成果物', '11A. Solution deliverable')), ''));
+    } else {
+      const docCtx = { ...ctx, strategy: ctx.strategy ?? emptyStrategy(), objectives: ctx.objectives ?? [], projectObjectiveIds: ctx.projectObjectiveIds ?? [] };
+      const deliverable = buildSolutionDoc(s, solution, thread, docCtx, lang);
+      for (const section of deliverable.sections) {
+        const label = translate(lang, sectionKey(section.id));
+        h(4, `${label} (\`${section.id}\`)`);
+        p(L(section.edited ? b('保存された入力', 'Saved input') : b('自動生成', 'Generated')), '', section.text);
+        if (section.open || section.quality.length) {
+          toFill.push(L(b(`11A. 解決策の成果物・${label}を確認`, `11A. Review solution deliverable / ${label}`)));
+          if (section.quality.length) p('', `${TO_FILL} ${L(b(`品質の確認が必要な文: ${section.quality.length} 件`, `Statements needing a quality review: ${section.quality.length}`))}`);
+        }
+      }
+    }
   }
 
   h(2, L(b('12. 未決事項', '12. Open items')));

@@ -8,7 +8,7 @@ import { makeFormatters, translate, type Lang, type MessageKey } from '../../i18
 import { createScopedStore, IMPROVEMENT_STEPS, type ImprovementStep } from '../../state/projects.ts';
 import { loc, type Localizable } from '../../state/text.ts';
 import { isHidden } from '../../ui/cardSpecs.ts';
-import { evaluateStep, progressOf, type CheckContext } from './deliverables.ts';
+import { criterionMet, evaluateStep, progressOf, unresolvedApprovals, type CheckContext } from './deliverables.ts';
 import { vitalCount, type DetailOf, type StepDashboard } from './stepDashboard.ts';
 
 /**
@@ -48,13 +48,16 @@ export interface BriefContent {
 export type BriefMaturity = 'hypothesis' | 'evidenced' | 'agreed';
 
 export function briefMaturity(dash: Pick<StepDashboard, 'results' | 'progress'>): BriefMaturity {
-  if (dash.progress.complete) return 'agreed';
-  return dash.results.every((r) => r.todo.kind !== 'auto' || r.done) ? 'evidenced' : 'hypothesis';
+  if (dash.results.some((r) => r.todo.kind === 'auto' && !criterionMet(r))) return 'hypothesis';
+  return dash.progress.complete && dash.results.every(criterionMet) ? 'agreed' : 'evidenced';
 }
 
-/** The steps before `step` whose exit criteria are not all met. */
+/** Previous steps with unfinished tasks or approved but unmet criteria. */
 export function openStepsBefore(step: ImprovementStep, ctx: CheckContext): ImprovementStep[] {
-  return IMPROVEMENT_STEPS.slice(0, IMPROVEMENT_STEPS.indexOf(step)).filter((s) => !progressOf(evaluateStep(s, ctx)).complete);
+  return IMPROVEMENT_STEPS.slice(0, IMPROVEMENT_STEPS.indexOf(step)).filter((s) => {
+    const results = evaluateStep(s, ctx);
+    return !progressOf(results).complete || unresolvedApprovals(results).length > 0;
+  });
 }
 
 export interface StepBrief extends BriefContent {
@@ -64,7 +67,7 @@ export interface StepBrief extends BriefContent {
    * or agreed (the step's sign-offs are recorded too). A step can be worked on at any maturity.
    */
   maturity: BriefMaturity;
-  /** Earlier steps that are not complete: this brief builds on their hypotheses. */
+  /** Earlier steps with unfinished tasks or approved but unmet criteria. */
   openSteps: ImprovementStep[];
   facts: Fact[];
   /** Fact ids each finding rests on (same order as `findings`). */
@@ -554,7 +557,7 @@ const BUILDERS: { [S in ImprovementStep]: Builder<S> } = { asis, tobe, kpi, solu
 /** The deterministic brief: the always-available baseline the AI version is compared with. */
 export function buildStepBrief(dash: StepDashboard, ctx: CheckContext, lang: Lang, audience: Audience): StepBrief {
   const x = new Ledger(lang, ctx, audience);
-  x.f('done', { ja: '完了した完了条件', en: 'Exit criteria met' }, dash.progress.done, 'count');
+  x.f('done', { ja: '完了したタスク', en: 'Completed tasks' }, dash.progress.done, 'count');
   x.f('total', { ja: '完了条件', en: 'Exit criteria' }, dash.progress.total, 'count');
   const build = BUILDERS[dash.step] as Builder<ImprovementStep>;
   const draft = build(dash.detail as DetailOf<ImprovementStep>, x, lang, dash);
@@ -563,8 +566,8 @@ export function buildStepBrief(dash: StepDashboard, ctx: CheckContext, lang: Lan
   if (openSteps.length) {
     const names = openSteps.map((s) => q(lang, translate(lang, `proj.step.${s}` as MessageKey))).join(lang === 'ja' ? '' : ', ');
     draft.caveats.push(L(lang, {
-      ja: `前のステップ${names}が未完了のため、その結論は仮説として扱っています。データがそろったら戻って更新してください。`,
-      en: `Earlier steps ${names} are not complete, so their conclusions are treated as hypotheses; go back and update them as data arrives.`,
+      ja: `前のステップ${names}には未完了のタスク、または承認済みでも未充足の項目があるため、その結論は仮説として扱っています。データがそろったら戻って更新してください。`,
+      en: `Earlier steps ${names} have unfinished tasks or approved but unmet criteria, so their conclusions are treated as hypotheses; go back and update them as data arrives.`,
     }));
   }
   return {

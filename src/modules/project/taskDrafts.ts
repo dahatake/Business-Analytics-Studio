@@ -29,7 +29,7 @@ import type { ObjectiveInput } from './strategyPortal.ts';
 import { objectiveTarget, PROVISIONAL_HORIZON } from './objectiveDraft.ts';
 import { useObjectiveDrafts } from './stores.ts';
 import {
-  evaluateStep, fieldIsVague, fieldKey, fillKey, FillRecordSchema, pursuedIssues, QUALIFY_VERDICTS, qualificationOf, rankedIssues, setField, setQualification, setSignOff, STEP_DEFS, threadOf, todoKey,
+  criterionMet, evaluateStep, fieldIsVague, fieldKey, fillKey, FillRecordSchema, pursuedIssues, QUALIFY_VERDICTS, qualificationOf, rankedIssues, setField, setQualification, setSignOff, STEP_DEFS, threadOf, todoKey,
   type CheckContext, type CheckOutcome, type DeliverableData, type FillRecord, type QualifyVerdict, type TodoResult,
 } from './deliverables.ts';
 import type { Classification, DiscussionData } from './model.ts';
@@ -246,7 +246,7 @@ export const TASK_ORDER: { step: ImprovementStep; todoId: string }[] = IMPROVEME
 export function allResults(ctx: CheckContext): Map<string, TodoResult> {
   return new Map(IMPROVEMENT_STEPS.flatMap((step) => evaluateStep(step, ctx).map((r) => [r.todo.id, r] as const)));
 }
-export const doneIds = (results: Map<string, TodoResult>) => new Set([...results].filter(([, r]) => r.done).map(([id]) => id));
+export const doneIds = (results: Map<string, TodoResult>) => new Set([...results].filter(([, r]) => criterionMet(r)).map(([id]) => id));
 
 const createdIds = (ctx: CheckContext, draft: TaskDraft) => new Set(draft.ops.flatMap((op) =>
   op.op === 'create' ? [op.entity.id] : op.op === 'kpi' && !ctx.kpi.kpis.some((item) => item.id === op.value.id) ? [op.value.id] : []));
@@ -298,7 +298,8 @@ export function taskStatuses(ctx: CheckContext, drafts: Record<string, TaskDraft
   const final = allResults(sim);
   return new Map(TASK_ORDER.map(({ step, todoId }) => {
     const base = { todoId, step, requires: requires.get(todoId) ?? [] };
-    if (initial.get(todoId)?.done) return [todoId, { ...base, state: 'done' }];
+    const initialResult = initial.get(todoId);
+    if (initialResult && criterionMet(initialResult)) return [todoId, { ...base, state: 'done' }];
     const by = completedBy.get(todoId);
     if (by === todoId) return [todoId, { ...base, state: 'ready' }];
     if (by) return [todoId, { ...base, state: 'viaOther', by }];
@@ -1135,7 +1136,7 @@ export const DRAFTABLE_TASKS = new Set([
 /** Drafts one open task on the context it is given (the batch passes the data with the earlier drafts applied). */
 export async function draftTask(input: TaskDraftInput, ai: TaskAi | null): Promise<TaskDraft | null> {
   const result = evaluateStep(input.step, input.ctx).find((r) => r.todo.id === input.todoId);
-  if (!result || result.done) return null;
+  if (!result || criterionMet(result)) return null;
   let draft: Draft | null = null;
   if (result.todo.kind === 'manual') draft = signOffDraft(input);
   else {
@@ -1165,14 +1166,18 @@ export async function draftAllTasks(
   ai: TaskAi | null,
   onProgress?: (progress: TaskBatchProgress) => void,
 ): Promise<{ drafts: TaskDraft[]; failed: { todoId: string; message: string }[] }> {
-  const open = TASK_ORDER.filter(({ step, todoId }) => DRAFTABLE_TASKS.has(todoId) && !evaluateStep(step, base.ctx).find((r) => r.todo.id === todoId)?.done);
+  const open = TASK_ORDER.filter(({ step, todoId }) => {
+    const result = evaluateStep(step, base.ctx).find((r) => r.todo.id === todoId);
+    return DRAFTABLE_TASKS.has(todoId) && !!result && !criterionMet(result);
+  });
   let sim = base.ctx;
   const drafts: TaskDraft[] = [];
   const failed: { todoId: string; message: string }[] = [];
   for (const [index, { step, todoId }] of open.entries()) {
     if (ai?.aborted()) throw new DOMException('Aborted', 'AbortError');
     onProgress?.({ current: index + 1, total: open.length, todoId });
-    if (evaluateStep(step, sim).find((r) => r.todo.id === todoId)?.done) continue;
+    const result = evaluateStep(step, sim).find((r) => r.todo.id === todoId);
+    if (result && criterionMet(result)) continue;
     try {
       const draft = await draftTask({ ...base, ctx: sim, step, todoId, recommendation: extras.recommendation(todoId), fieldDraft: extras.fieldDraft(step) }, ai);
       if (!draft) continue;

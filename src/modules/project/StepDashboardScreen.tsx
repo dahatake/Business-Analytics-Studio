@@ -11,7 +11,7 @@ import { EntityRef } from '../../ui/EntityRef.tsx';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
 import { kpiProgress } from '../../domain/kpi.ts';
 import { ScrollRegion } from './common.tsx';
-import { inputKey, type CheckContext, type TodoResult } from './deliverables.ts';
+import { criterionMet, inputKey, unresolvedApprovals, type CheckContext, type TodoResult } from './deliverables.ts';
 import { deliverableNameKey, todoHref, todoLabel, useCheckContext, usePaybackLimit } from './deliverablesUi.tsx';
 import { QualifyCell } from './IssueQualification.tsx';
 import { DiscoveryAdvicePanel } from './DiscoveryAdvice.tsx';
@@ -111,6 +111,7 @@ function Summary({ d }: { d: StepDashboard }) {
   const { t } = useI18n();
   const limit = usePaybackLimit();
   const manual = d.results.filter((r) => r.todo.kind === 'manual');
+  const unresolved = unresolvedApprovals(d.results).length;
   return (
     <Panel title={t('proj.dash.summary')} testId="step-dash-summary" className="span-full">
       <div className="step-dash-summary">
@@ -126,16 +127,17 @@ function Summary({ d }: { d: StepDashboard }) {
             <a href={todoHref(d.next)} onClick={revisitRouteTarget} data-testid="step-dash-next">{todoLabel(t, d.next.todo.id, limit)}</a>
           </p>
         ) : (
-          <p className="step-dash-next" data-testid="step-dash-complete">{t('dlv.band.complete')}</p>
+          <p className="step-dash-next" data-testid="step-dash-complete">{t(unresolved ? 'dlv.band.completePending' : 'dlv.band.complete')}</p>
         )}
+        {unresolved > 0 && <p role="status">{t('dlv.taskCompletion.unresolvedCount', { n: unresolved })}</p>}
         {manual.length > 0 && (
           <div>
             <h3 className="step-dash-subhead">{t('proj.dash.signoffs')}</h3>
             <ul className="step-dash-signoffs">
               {manual.map((r) => (
-                <li key={r.todo.id} data-testid={`step-dash-sign-${r.todo.id}`} data-done={r.done}>
+                <li key={r.todo.id} data-testid={`step-dash-sign-${r.todo.id}`} data-done={criterionMet(r)}>
                   <a href={todoHref(r)} onClick={revisitRouteTarget}>{todoLabel(t, r.todo.id, limit)}</a>{' '}
-                  <Badge size="small" appearance="tint" color={r.done ? 'success' : 'warning'}>{t(r.done ? 'proj.dash.signed' : 'dlv.waiting')}</Badge>
+                  <Badge size="small" appearance="tint" color={criterionMet(r) ? 'success' : 'warning'}>{t(criterionMet(r) ? 'proj.dash.signed' : 'dlv.waiting')}</Badge>
                 </li>
               ))}
             </ul>

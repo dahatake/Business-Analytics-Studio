@@ -117,7 +117,7 @@ export function ProjectsScreen() {
       {message && (
         <MessageBar intent={message.intent} className="span-full" role="status"><MessageBarBody>{message.text}</MessageBarBody></MessageBar>
       )}
-      <Panel title={t('proj.projects.addCompany')} className="span-full">
+      <Panel title={t('proj.projects.addCompany')} className="span-full" id={target.kind === 'demo' ? 'proj-active' : undefined}>
         <form className="proj-form-row" onSubmit={(e) => { e.preventDefault(); onAddCompany(); }}>
           <Field label={t('proj.projects.companyName')} validationMessage={companyError ?? undefined} validationState={companyError ? 'error' : 'none'}>
             <Input value={companyName} onChange={(_, d) => setCompanyName(d.value)} data-testid="proj-company-name" />

@@ -65,6 +65,7 @@ export function HandoffPanel({ ctx, step }: { ctx: AppCheckContext; step: Improv
   const [error, setError] = useState<string | null>(null);
   const view = handoffView(step, ctx, lang);
   const inherited = inheritedItems(step, ctx, lang);
+  const inheritedUnresolved = inherited.from && inherited.record ? handoffView(inherited.from, ctx, lang).unresolvedApprovals : 0;
   const index = IMPROVEMENT_STEPS.indexOf(step);
   const next = IMPROVEMENT_STEPS[index + 1];
   const date = (at: string) => fmt.date(todayIn(PARAMS.timeZone, new Date(at)));
@@ -107,6 +108,11 @@ export function HandoffPanel({ ctx, step }: { ctx: AppCheckContext; step: Improv
                   {' '}{t('dlv.handoff.inheritedCount', { n: inherited.items.filter((i) => i.change !== 'added').length })}
                 </p>
                 {changedInherited > 0 && <p role="alert" data-testid="step-handoff-upstream-changed">{t('dlv.handoff.upstreamEdited', { n: changedInherited })}</p>}
+                {inheritedUnresolved > 0 && (
+                  <MessageBar intent="warning" data-testid="step-handoff-inherited-unresolved">
+                    <MessageBarBody>{t('dlv.handoff.unresolved', { n: inheritedUnresolved })}</MessageBarBody>
+                  </MessageBar>
+                )}
                 {inherited.items.length === 0 ? <p className="muted">{t('dlv.handoff.noItems')}</p> : <ItemRows items={inherited.items} testId="step-handoff-inherited-items" />}
               </>
             )}
@@ -132,11 +138,18 @@ export function HandoffPanel({ ctx, step }: { ctx: AppCheckContext; step: Improv
               : t('dlv.handoff.confirmedAnon', { date: date(view.record.at) })}
           </p>
         )}
+        {view.unresolvedApprovals > 0 && (
+          <MessageBar intent="warning" data-testid="step-handoff-unresolved">
+            <MessageBarBody>{t('dlv.handoff.unresolved', { n: view.unresolvedApprovals })}</MessageBarBody>
+          </MessageBar>
+        )}
         {view.status === 'stale' && (
           <MessageBar intent="warning" data-testid="step-handoff-stale">
             <MessageBarBody>
               {view.upstreamChanged && <span>{t('dlv.handoff.staleUpstream')} </span>}
               {view.changes.length > 0 && <span>{t('dlv.handoff.staleItems', { n: view.changes.length })} </span>}
+              {view.approvalsChanged && <span>{t('dlv.handoff.staleApprovals')} </span>}
+              {view.checksChanged && <span>{t('dlv.handoff.staleChecks')} </span>}
               {!view.todos.complete && <span>{t('dlv.handoff.staleTodos')}</span>}
             </MessageBarBody>
           </MessageBar>

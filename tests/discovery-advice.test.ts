@@ -8,7 +8,7 @@ import { demoDiscussion } from '../src/modules/project/discussion.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import { ADVICE_PRINCIPLES, discoveryAdvice, type AdviceItem } from '../src/modules/project/discoveryAdvice.ts';
-import { applyDraft, emptyDeliverables, evaluateStep, rankedIssues, setPaybackLimit, setQualification, type CheckContext, type DeliverableData } from '../src/modules/project/deliverables.ts';
+import { applyDraft, emptyDeliverables, evaluateStep, rankedIssues, setPaybackLimit, setQualification, setTaskApproval, STEP_DEFS, type CheckContext, type DeliverableData } from '../src/modules/project/deliverables.ts';
 import { buildDraft } from '../src/modules/project/deliverableDraft.ts';
 
 const AT = '2026-11-09T09:00:00Z';
@@ -151,6 +151,15 @@ describe('step advice from Khalsa (FR-351)', () => {
     expect(find('asis', c, 'aiUnconfirmed')).toBeUndefined();
     expect(find('tobe', c, 'upstream')).toMatchObject({ tone: 'info', vars: { step: 'asis' } });
     expect(find('asis', c, 'upstream')).toBeUndefined();
+  });
+
+  it('still asks for human agreement and warns the next step when tasks were approved without checks', () => {
+    const c = demoCtx();
+    let data = c.deliverables;
+    for (const todo of STEP_DEFS.asis.todos) data = setTaskApproval(data, todo.id, { at: AT, by: 'T' });
+    const approved = { ...c, deliverables: data };
+    expect(find('asis', approved, 'agree.asis')).toBeDefined();
+    expect(find('tobe', approved, 'upstream')).toBeDefined();
   });
 
   it('with nothing open the step is green and still asks for the conversation the data cannot replace', () => {

@@ -7,11 +7,11 @@ import { demoAnalyses } from '../src/modules/project/analysis.ts';
 import { demoDiscussion } from '../src/modules/project/discussion.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
-import { applyDraft, emptyDeliverables, STEP_DEFS, type CheckContext } from '../src/modules/project/deliverables.ts';
+import { applyDraft, criterionMet, emptyDeliverables, setQualification, setTaskApproval, STEP_DEFS, type CheckContext } from '../src/modules/project/deliverables.ts';
 import { buildDraft } from '../src/modules/project/deliverableDraft.ts';
 import { stepDashboard, tileTone, TOP_ISSUES } from '../src/modules/project/stepDashboard.ts';
 import { emptyStrategy, upsertContribution } from '../src/modules/project/strategy.ts';
-import { approveGeneratedBrief, briefText, buildStepBrief, parseBrief, requestLiveStepBrief, requestStepBrief, stepBriefRequest, verifyNumbers } from '../src/modules/project/stepBrief.ts';
+import { approveGeneratedBrief, briefText, buildStepBrief, openStepsBefore, parseBrief, requestLiveStepBrief, requestStepBrief, stepBriefRequest, verifyNumbers } from '../src/modules/project/stepBrief.ts';
 import { setLiveTransport, setRuntimeSettingsProvider, writeLedger } from '../src/ai/client.ts';
 
 const TODAY = '2026-11-09';
@@ -90,6 +90,36 @@ it('requires explicit summary approval and refuses stale, different-language or 
 });
 
 describe('step dashboard (FR-317)', () => {
+  it('keeps unmet approved checks as hypotheses in the dashboard and later briefs', () => {
+    const base = emptyProjectCtx();
+    let data = base.deliverables;
+    for (const todo of STEP_DEFS.asis.todos) data = setTaskApproval(data, todo.id, { at: '2026-11-09T09:00:00Z', by: 'Reviewer' });
+    const c = { ...base, deliverables: data };
+    const dash = stepDashboard('asis', c);
+    expect(dash.progress.complete).toBe(true);
+    const result = dash.results.find((r) => r.todo.id === 'asis-doc')!;
+    expect(result.done).toBe(true);
+    expect(tileTone(dash.tiles.find((tile) => tile.todoId === 'asis-doc')!, dash.results)).not.toBe('ok');
+    expect(buildStepBrief(dash, c, 'en', 'internal').maturity).toBe('hypothesis');
+    expect(openStepsBefore('tobe', c)).toContain('asis');
+    expect(buildStepBrief(stepDashboard('tobe', c), c, 'en', 'internal').caveats.join(' ')).toContain('approved but unmet');
+  });
+  it('does not call an unconfirmed agreement agreed merely because its task was approved', () => {
+    const base = draftedCtx();
+    let data = base.deliverables;
+    for (const issue of base.pack.pack.entities.filter((entity) => entity.kind === 'issue')) {
+      data = setQualification(data, issue.id, { verdict: 'pursue', reason: 'Measured gap', different: 'Budget approved', at: TODAY, by: 'Reviewer' });
+    }
+    for (const todo of STEP_DEFS.asis.todos.filter((item) => item.kind === 'manual')) {
+      data = setTaskApproval(data, todo.id, { at: TODAY, by: 'Reviewer' });
+    }
+    const c = { ...base, deliverables: data };
+    const dash = stepDashboard('asis', c);
+    expect(dash.results.filter((r) => r.todo.kind === 'auto').every(criterionMet)).toBe(true);
+    expect(dash.progress.complete).toBe(true);
+    expect(buildStepBrief(dash, c, 'en', 'internal').maturity).toBe('evidenced');
+    expect(openStepsBefore('tobe', c)).toContain('asis');
+  });
   it.each(contexts)('every criterion tile agrees with its exit criterion (%s)', (_, make) => {
     const c = make();
     for (const step of IMPROVEMENT_STEPS) {

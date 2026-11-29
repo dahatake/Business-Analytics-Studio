@@ -53,7 +53,12 @@ export type SignOff = z.infer<typeof SignOffSchema>;
 export const HandoffItemSchema = z.object({ id: z.string(), kind: z.string(), label: z.string(), hash: z.string() });
 export type HandoffItem = z.infer<typeof HandoffItemSchema>;
 /** A confirmed step: who confirmed it, the items it hands to the next step and the upstream items it was built on. */
-export const HandoffSchema = z.object({ at: z.string(), by: z.string(), items: z.array(HandoffItemSchema), upstream: z.string() });
+export const HandoffSchema = z.object({
+  at: z.string(), by: z.string(), items: z.array(HandoffItemSchema), upstream: z.string(),
+  taskApprovals: z.record(z.string(), SignOffSchema).optional(),
+  taskChecks: z.record(z.string(), z.boolean()).optional(),
+  approvalsChanged: z.boolean().optional(),
+});
 export type Handoff = z.infer<typeof HandoffSchema>;
 
 /** A judging criterion the project decided itself, with who set it and when. */
@@ -205,8 +210,10 @@ export const fillKey = (entityId: string, field: FillField) => `${entityId}:${fi
 export const DeliverableDataSchema = z.object({
   /** step → field id → value. */
   docs: z.record(z.string(), z.record(z.string(), FieldValueSchema)),
-  /** manual todo id → sign-off. Absent = not signed off. */
+  /** Manual criterion id → human confirmation. */
   signOffs: z.record(z.string(), SignOffSchema),
+  /** Todo id → explicit task completion approval, separate from a manual confirmation. */
+  taskApprovals: z.record(z.string(), SignOffSchema).optional(),
   recommendations: z.record(z.string(), z.object({
     draft: z.object({
       text: z.string(), mock: z.boolean(), at: z.string(),
@@ -1115,7 +1122,9 @@ export interface TodoResult {
   done: boolean;
   /** Auto checks: the verdict and its evidence. Manual: undefined. */
   outcome?: CheckOutcome;
+  /** A manual criterion was confirmed; task approval alone does not assert this. */
   signOff?: SignOff;
+  approval?: SignOff;
 }
 
 const stepResults = new WeakMap<CheckContext, Partial<Record<ImprovementStep, TodoResult[]>>>();
@@ -1125,14 +1134,22 @@ export function evaluateStep(step: ImprovementStep, c: CheckContext): TodoResult
   let byStep = stepResults.get(c);
   if (!byStep) stepResults.set(c, (byStep = {}));
   return (byStep[step] ??= STEP_DEFS[step].todos.map((todo) => {
+    const approval = c.deliverables.taskApprovals?.[todo.id];
     if (todo.kind === 'manual') {
       const signOff = c.deliverables.signOffs[todo.id];
-      return signOff ? { todo, done: true, signOff } : { todo, done: false };
+      return { todo, done: !!signOff || !!approval, ...(signOff ? { signOff } : {}), ...(approval ? { approval } : {}) };
     }
     const outcome = todo.check!(c);
-    return { todo, done: outcome.ok, outcome };
+    return { todo, done: outcome.ok || !!approval, outcome, ...(approval ? { approval } : {}) };
   }));
 }
+
+/** Task completion can be approved without passing the check or recording the human confirmation. */
+export const criterionMet = (result: TodoResult): boolean =>
+  result.todo.kind === 'auto' ? result.outcome?.ok === true : !!result.signOff;
+
+export const unresolvedApprovals = (results: TodoResult[]): TodoResult[] =>
+  results.filter((result) => !!result.approval && !criterionMet(result));
 
 /** The first open exit criterion in the step's working order: what the user should do next. */
 export const nextTodo = (results: TodoResult[]): TodoResult | undefined => results.find((r) => !r.done);
@@ -1163,11 +1180,28 @@ export function approveField(data: DeliverableData, step: ImprovementStep, id: s
   return setField(data, step, id, { text: current.text, author: 'human', updatedAt: at, approved: { at, by, mock: current.mock ?? false } });
 }
 
+function markHandoffApprovalChanged(data: DeliverableData, todoId: string): DeliverableData {
+  const step = Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === todoId))?.step;
+  const handoff = step ? data.handoffs?.[step] : undefined;
+  return step && handoff ? { ...data, handoffs: { ...data.handoffs, [step]: { ...handoff, approvalsChanged: true } } } : data;
+}
+
 export function setSignOff(data: DeliverableData, todoId: string, signOff: SignOff | null): DeliverableData {
+  const previous = data.signOffs[todoId];
+  if ((!previous && !signOff) || (previous && signOff && previous.at === signOff.at && previous.by === signOff.by)) return data;
   const signOffs = { ...data.signOffs };
   if (signOff === null) delete signOffs[todoId];
   else signOffs[todoId] = signOff;
-  return { ...data, signOffs };
+  return markHandoffApprovalChanged({ ...data, signOffs }, todoId);
+}
+
+export function setTaskApproval(data: DeliverableData, todoId: string, approval: SignOff | null): DeliverableData {
+  const previous = data.taskApprovals?.[todoId];
+  if ((!previous && !approval) || (previous && approval && previous.at === approval.at && previous.by === approval.by)) return data;
+  const taskApprovals = { ...data.taskApprovals };
+  if (approval === null) delete taskApprovals[todoId];
+  else taskApprovals[todoId] = approval;
+  return markHandoffApprovalChanged({ ...data, taskApprovals }, todoId);
 }
 
 /** Apply a draft: by default only empty fields are filled, so nothing the user wrote is lost. */

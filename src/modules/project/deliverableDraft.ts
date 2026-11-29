@@ -8,7 +8,7 @@ import { IMPROVEMENT_STEPS, type ImprovementStep } from '../../state/projects.ts
 import { loc, type Localizable } from '../../state/text.ts';
 import { computeAnalysis } from './analysis.ts';
 import { describeInsight } from './analysisText.ts';
-import { activeFill, evaluateStep, FILL_FIELDS, fieldHintKey, fieldKey, isQualifiedOut, paybackLimit, paybackYears, qualificationOf, rankedIssues, resultKey, SCHEDULE_LAG_MAX, STEP_DEFS, todoKey, todoWhyKey, type CheckContext, type FillBasis, type FillField } from './deliverables.ts';
+import { activeFill, criterionMet, evaluateStep, FILL_FIELDS, fieldHintKey, fieldKey, isQualifiedOut, paybackLimit, paybackYears, qualificationOf, rankedIssues, resultKey, SCHEDULE_LAG_MAX, STEP_DEFS, todoKey, todoWhyKey, type CheckContext, type FillBasis, type FillField } from './deliverables.ts';
 import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
 import { workflowForPrompt } from '../process/workflowDraft.ts';
 
@@ -373,8 +373,8 @@ export function parseDraftText(step: ImprovementStep, text: string): Record<stri
 export function buildTaskDrafts({ step, ctx, lang }: DraftInput): Record<string, string> {
   const tr = (k: MessageKey, vars?: Record<string, string | number>) => translate(lang, k, vars);
   return Object.fromEntries(evaluateStep(step, ctx).map((r) => {
-    const status = r.outcome ? tr(resultKey(r.outcome.code), r.outcome.vars) : tr(r.done ? 'dlv.status.done' : 'dlv.waiting');
-    const cause = r.todo.id === 'define-causes' && !r.done;
+    const status = r.outcome ? tr(resultKey(r.outcome.code), r.outcome.vars) : tr(criterionMet(r) ? 'dlv.status.done' : 'dlv.waiting');
+    const cause = r.todo.id === 'define-causes' && !criterionMet(r);
     const guidance = cause
       ? L(lang, {
         ja: '選択肢: 業務手順、担当・体制、システム・データのいずれかに原因がある可能性、または複数の要因。推奨: まず担当者への聞き取りと記録の照合で候補を絞る。理由: 現時点では原因を裏付ける情報が不足し、特定の原因を最良とは判断できない。仮説を登録する際は出典と検証方法を記録する。',
@@ -440,7 +440,7 @@ export function draftPrompt(input: DraftInput, part: DraftPart | null = null, on
   const wantField = (id: string) => !only || only.has(id);
   const wantTask = (id: string) => !only || only.has(`task-${id}`);
   const fields = STEP_DEFS[step].fields.filter((f) => wantField(f.id)).map((f) => `- ${f.id}: ${tr(fieldKey(step, f.id))} — ${tr(fieldHintKey(step, f.id))}`).join('\n');
-  const tasks = evaluateStep(step, ctx).filter((r) => wantTask(r.todo.id)).map((r) => `- task-${r.todo.id}: ${tr(todoKey(r.todo.id))}; ${audience === 'external' ? '' : (r.outcome ? translate(lang, resultKey(r.outcome.code), r.outcome.vars) : tr(r.done ? 'dlv.status.done' : 'dlv.waiting'))}`).join('\n');
+  const tasks = evaluateStep(step, ctx).filter((r) => wantTask(r.todo.id)).map((r) => `- task-${r.todo.id}: ${tr(todoKey(r.todo.id))}; ${audience === 'external' ? '' : (r.outcome ? translate(lang, resultKey(r.outcome.code), r.outcome.vars) : tr(criterionMet(r) ? 'dlv.status.done' : 'dlv.waiting'))}`).join('\n');
   const project = audience === 'internal' ? {
     workflow: workflowForPrompt(effectiveWorkflow(useProcessEdits.getState().value).workflow),
     upstreamDeliverables: Object.fromEntries(IMPROVEMENT_STEPS.slice(0, IMPROVEMENT_STEPS.indexOf(step)).map((previous) => [

@@ -26,7 +26,7 @@ import { draftEntities, draftParts, draftRequest, requestDeliverableDraft } from
 import { fillChanges, fillRequest, findGaps, mergeFills, previewFillContext, requestFill, savedProposals, type FillProposal } from './dataFill.ts';
 import { FillProposalList } from './DataFillPanel.tsx';
 import {
-  applyDraft, evaluateStep, threadOf, fieldKey, nextTodo, normalizeDeliverables, openFirst, PAYBACK_MAX_YEARS, paybackLimit, progressOf, resultKey, setSignOff, STEP_DEFS, todoKey, todoWhyKey,
+  applyDraft, criterionMet, evaluateStep, threadOf, fieldKey, nextTodo, normalizeDeliverables, openFirst, PAYBACK_MAX_YEARS, paybackLimit, progressOf, resultKey, setSignOff, setTaskApproval, STEP_DEFS, todoKey, todoWhyKey, unresolvedApprovals,
   type AppCheckContext, type CheckContext, type CheckRef, type TodoResult,
 } from './deliverables.ts';
 import { kpisForScope, useAnalyses, useDeliverables, useDiscussion, useFieldDrafts, useKpis, useProjTransient, useProjUi, useStrategy, type SavedFieldDraft } from './stores.ts';
@@ -136,6 +136,11 @@ function signOffNow(todoId: string, checked: boolean) {
   useDeliverables.getState().set((v) => setSignOff(normalizeDeliverables(v), todoId, checked ? { at: new Date().toISOString(), by } : null));
 }
 
+function approveTodoNow(todoId: string, checked: boolean) {
+  const by = useProjUi.getState().editor.trim();
+  useDeliverables.getState().set((v) => setTaskApproval(normalizeDeliverables(v), todoId, checked ? { at: new Date().toISOString(), by } : null));
+}
+
 const MAX_REFS = 5;
 
 /** Prefer the first failing field; otherwise open the exact tab/component where the work is done. */
@@ -212,6 +217,45 @@ export function todoHref(r: TodoResult): string {
   return hrefFor(path, q);
 }
 
+/** An editable destination, kept separate from links to a check, simulation or sign-off. */
+export function todoInputHref(r: TodoResult): string {
+  const step = Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === r.todo.id))?.step;
+  if (r.todo.kind === 'manual') {
+    if (r.todo.id === 'uc-review') return hrefFor('/usecases', { target: 'uc-list' });
+    if (!step) throw new Error(`Unknown task: ${r.todo.id}`);
+    return hrefFor('/deliverables', { step, target: 'dlv-fields' });
+  }
+  if (r.outcome?.code === 'noSolutions' && ['sol-type', 'sol-contribution', 'sol-target', 'dlv-docs', 'plan-payback'].includes(r.todo.id)) {
+    return hrefFor('/relations', { view: 'table', target: 'relation-table', create: 'solution', field: 'name' });
+  }
+  if (r.todo.id === 'sol-target') return r.outcome?.code === 'noProjectKpis'
+    ? hrefFor('/analysis', { tab: 'kpi', target: 'proj-kpi-panel' })
+    : hrefFor('/deliverables', { step: 'solution', target: 'sol-types' });
+  if (r.todo.id === 'dlv-trace') return hrefFor('/relations', { view: 'table', target: 'relation-table' });
+  if (r.outcome?.code === 'noCompanyObjectives' && (r.todo.id === 'tobe-link' || r.todo.id === 'kpi-company')) {
+    const state = useProjects.getState();
+    const projectId = state.target.kind === 'project' ? state.target.projectId : null;
+    const project = state.projects.find((item) => item.id === projectId);
+    return hrefFor('/projects', { target: project ? `company-anchor-${project.companyId}` : 'proj-active' });
+  }
+  if ((r.todo.id === 'asis-baseline' || r.todo.id === 'kpi-direction') && !r.outcome?.refs?.some((ref) => ref.type === 'entity')) {
+    return hrefFor('/relations', { view: 'table', target: 'relation-table' });
+  }
+  if (['plan-coverage', 'plan-schedule', 'plan-owner'].includes(r.todo.id) && r.outcome?.ok) {
+    return hrefFor('/relations', { view: 'table', target: 'relation-table' });
+  }
+  if (r.todo.id === 'plan-payback') {
+    const ref = r.outcome?.refs?.find((item) => item.type === 'entity');
+    const solution = ref?.type === 'entity'
+      ? loaded.byId.get(ref.id)
+      : loaded.pack.entities.find((entity) => entity.kind === 'solution');
+    if (solution?.kind === 'solution') {
+      return hrefFor('/relations', { view: 'table', target: 'relation-table', edit: solution.id, field: solution.costJpy === undefined ? 'costJpy' : 'annualBenefitJpy' });
+    }
+  }
+  return todoHref(r);
+}
+
 export function Refs({ refs, limit = MAX_REFS }: { refs: CheckRef[]; limit?: number }) {
   const { t, lang } = useI18n();
   if (refs.length === 0) return null;
@@ -260,6 +304,10 @@ export function TodoItem({ r, detailed = false }: { r: TodoResult; detailed?: bo
   const openResolution = useProjTransient((s) => s.openResolution);
   const recommendation = useDeliverables((s) => s.value.recommendations?.[`${audience}:${r.todo.id}`] ?? (audience === 'internal' ? s.value.recommendations?.[r.todo.id] : undefined));
   const label = todoLabel(t, r.todo.id, usePaybackLimit());
+  const unresolved = r.todo.kind === 'auto' && !criterionMet(r);
+  const approvedUnresolved = !!r.approval && !criterionMet(r);
+  const actionHref = todoHref(r);
+  const inputHref = todoInputHref(r);
   const status = <span className="visually-hidden">{t(r.done ? 'dlv.status.done' : 'dlv.status.todo')}</span>;
   const kind = <Badge size="small" appearance="outline" color={r.todo.kind === 'auto' ? 'informative' : 'brand'} className="dlv-kind">{t(r.todo.kind === 'auto' ? 'dlv.kind.auto' : 'dlv.kind.manual')}</Badge>;
   const caption = r.todo.kind === 'manual'
@@ -268,13 +316,13 @@ export function TodoItem({ r, detailed = false }: { r: TodoResult; detailed?: bo
       : t('dlv.waiting'))
     : t(resultKey(r.outcome!.code), r.outcome!.vars);
   return (
-    <li className={`dlv-todo ${r.done ? 'done' : ''}`} data-testid={`dlv-todo-${r.todo.id}`} data-done={r.done} data-kind={r.todo.kind}>
+    <li className={`dlv-todo ${r.done ? 'done' : ''} ${approvedUnresolved ? 'unresolved' : ''}`} data-testid={`dlv-todo-${r.todo.id}`} data-done={r.done} data-kind={r.todo.kind}>
       <div className="dlv-todo-main">
         {r.todo.kind === 'manual' ? (
-          <Checkbox checked={r.done} onChange={(_, d) => signOffNow(r.todo.id, d.checked === true)} label={label} id={detailed ? `dlv-sign-${r.todo.id}` : checkboxId} data-testid={`dlv-sign-${r.todo.id}`} />
+          <Checkbox checked={!!r.signOff} onChange={(_, d) => signOffNow(r.todo.id, d.checked === true)} label={label} id={detailed ? `dlv-sign-${r.todo.id}` : checkboxId} data-testid={`dlv-sign-${r.todo.id}`} />
         ) : (
           <span className="dlv-todo-auto">
-            {r.done ? <CheckmarkCircle20Filled className="dlv-ok" aria-hidden /> : <ErrorCircle20Regular className="dlv-ng" aria-hidden />}
+            {!unresolved ? <CheckmarkCircle20Filled className="dlv-ok" aria-hidden /> : <ErrorCircle20Regular className="dlv-ng" aria-hidden />}
             {status}
             <span className="dlv-todo-label">{label}</span>
           </span>
@@ -283,7 +331,14 @@ export function TodoItem({ r, detailed = false }: { r: TodoResult; detailed?: bo
       <div className="dlv-todo-meta">
         {kind}
         <Caption1 className="dlv-todo-caption" data-testid={`dlv-result-${r.todo.id}`}>{caption}</Caption1>
+        {r.approval && <Badge size="small" appearance="tint" color={approvedUnresolved ? 'warning' : 'success'} data-testid={`dlv-task-completion-${r.todo.id}`}>{t('dlv.taskCompletion.approved')}</Badge>}
       </div>
+      {r.approval && (
+        <Caption1 className="dlv-todo-caption">{r.approval.by
+          ? t('dlv.taskCompletion.approvedBy', { date: fmt.date(todayIn(PARAMS.timeZone, new Date(r.approval.at))), by: r.approval.by })
+          : t('dlv.taskCompletion.approvedOn', { date: fmt.date(todayIn(PARAMS.timeZone, new Date(r.approval.at))) })}</Caption1>
+      )}
+      {approvedUnresolved && <p className="dlv-todo-warning" data-testid={`dlv-task-unresolved-${r.todo.id}`}>{t(r.todo.kind === 'manual' ? 'dlv.taskCompletion.unconfirmed' : 'dlv.taskCompletion.unresolved')}</p>}
       {detailed && <p className="dlv-todo-why">{t(todoWhyKey(r.todo.id))}</p>}
       {detailed && r.outcome && !r.outcome.ok && <Refs refs={r.outcome.refs ?? []} limit={Infinity} />}
       {detailed && recommendation?.approved && (
@@ -300,16 +355,28 @@ export function TodoItem({ r, detailed = false }: { r: TodoResult; detailed?: bo
           <Button size="small" onClick={() => approveTask(r.todo.id)}>{t('dlv.task.approve')}</Button>
         </div>
       )}
-      {!r.done && r.todo.kind === 'auto' && (
-        <div className="dlv-todo-actions">
-          <a className="dlv-fix" href={todoHref(r)} onClick={revisitRouteTarget} aria-label={t('dlv.fixLabel', { todo: label })}>
+      <div className="dlv-todo-actions">
+        {unresolved && actionHref !== inputHref && (
+          <a className="dlv-fix" href={actionHref} onClick={revisitRouteTarget} aria-label={t('dlv.fixLabel', { todo: label })}>
             {t('dlv.fix')}
           </a>
+        )}
+        <a className="dlv-fix" href={inputHref} onClick={revisitRouteTarget}
+          aria-label={t(unresolved && actionHref === inputHref ? 'dlv.taskCompletion.workOnInputLabel' : 'dlv.taskCompletion.inputLabel', { todo: label })}
+          data-testid={`dlv-task-input-${r.todo.id}`}>
+          {t(unresolved && actionHref === inputHref ? 'dlv.taskCompletion.workOnInput' : 'dlv.taskCompletion.input')}
+        </a>
+        {unresolved && (
           <Button size="small" icon={<Sparkle20Regular />} onClick={() => openResolution(r.todo.id)} aria-label={t('dlv.resolve.label', { todo: label })} data-testid={`dlv-resolve-${r.todo.id}`}>
             {t('dlv.resolve.button')}
           </Button>
-        </div>
-      )}
+        )}
+        <Button size="small" onClick={() => approveTodoNow(r.todo.id, !r.approval)}
+          aria-label={t(r.approval ? 'dlv.taskCompletion.revokeLabel' : 'dlv.taskCompletion.approveLabel', { todo: label })}
+          data-testid={`dlv-task-approval-${r.todo.id}`}>
+          {t(r.approval ? 'dlv.taskCompletion.revoke' : 'dlv.taskCompletion.approve')}
+        </Button>
+      </div>
       {!detailed && (
         <a
           href={simulationHref({ tab: 'task', step: Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === r.todo.id))?.step, task: r.todo.id, target: 'dlv-task-workbench' })}
@@ -367,6 +434,7 @@ export function StepTodoBand() {
   const ctx = useCheckContext();
   const results = useMemo(() => evaluateStep(step, ctx), [step, ctx]);
   const p = progressOf(results);
+  const unresolved = unresolvedApprovals(results).length;
   const next = nextTodo(results);
   const maxYears = usePaybackLimit();
   const preference = useProjUi((s) => s.todoCollapsed);
@@ -392,7 +460,8 @@ export function StepTodoBand() {
         </div>
         <div className="dlv-band-progress">
           <ProgressBar value={p.total ? p.done / p.total : 0} thickness="large" color={p.complete ? 'success' : 'brand'} aria-hidden className="dlv-progressbar" />
-          <span data-testid="dlv-progress">{p.complete ? t('dlv.band.complete') : t('dlv.band.progress', { done: p.done, total: p.total })}</span>
+          <span data-testid="dlv-progress">{p.complete ? t(unresolved ? 'dlv.band.completePending' : 'dlv.band.complete') : t('dlv.band.progress', { done: p.done, total: p.total })}</span>
+          {unresolved > 0 && <span className="dlv-band-awaiting" data-testid="dlv-band-unresolved">{t('dlv.taskCompletion.unresolvedCount', { n: unresolved })}</span>}
           {awaitingHere > 0 && <span className="dlv-band-awaiting" data-testid="dlv-band-awaiting">{t('dlv.td.awaiting', { n: awaitingHere })}</span>}
         </div>
         {next && (
@@ -614,7 +683,7 @@ export function DraftDialog() {
     deliverables: applyDraft(ctx.deliverables, step, ready.fields, { overwrite, mock: ready.response.mode === 'mock', at: new Date().toISOString() }).data,
   }) : [];
   const before = evaluateStep(step, ctx);
-  const changes = simulation.filter((after, i) => after.todo.kind === 'auto' && after.done !== before[i]?.done);
+  const changes = simulation.filter((after, i) => after.todo.kind === 'auto' && !!before[i] && criterionMet(after) !== criterionMet(before[i]!));
 
   const apply = async () => {
     if (!ready || applying) return;
@@ -737,7 +806,7 @@ export function DraftDialog() {
                 {changes.length === 0 && <p>{t('dlv.task.simUnchanged')}</p>}
                 <ul data-testid="dlv-task-simulation">
                   {changes.map((after) => (
-                    <li key={after.todo.id}>{todoLabel(t, after.todo.id)}: {t(before.find((r) => r.todo.id === after.todo.id)?.done ? 'dlv.status.done' : 'dlv.status.todo')} → {t(after.done ? 'dlv.status.done' : 'dlv.status.todo')}</li>
+                    <li key={after.todo.id}>{todoLabel(t, after.todo.id)}: {t(before.some((r) => r.todo.id === after.todo.id && criterionMet(r)) ? 'dlv.status.done' : 'dlv.status.todo')} → {t(criterionMet(after) ? 'dlv.status.done' : 'dlv.status.todo')}</li>
                   ))}
                 </ul>
                 <a href={simulationHref({ tab: 'kpi', target: 'sol-sim' })} onClick={() => closeDraft()}>{t('dlv.task.simLink')}</a>

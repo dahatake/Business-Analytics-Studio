@@ -12,8 +12,8 @@ import { isHidden } from '../../ui/cardSpecs.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
 import { AuthorBadge, BackToHome, downloadText, useTargetNames } from './common.tsx';
 import {
-  approveField, evaluateStep, fieldHintKey, fieldIsVague, fieldKey, hasDate, hasNumber, inputKey, normalizeDeliverables, paybackLimit, PAYBACK_LIMIT_RANGE, PAYBACK_MAX_YEARS, progressOf, resultKey,
-  setField, setPaybackLimit, setSignOff, STEP_DEFS, type CheckContext, type TodoResult,
+  approveField, criterionMet, evaluateStep, fieldHintKey, fieldIsVague, fieldKey, hasDate, hasNumber, inputKey, normalizeDeliverables, paybackLimit, PAYBACK_LIMIT_RANGE, PAYBACK_MAX_YEARS, progressOf, resultKey,
+  setField, setPaybackLimit, setSignOff, STEP_DEFS, unresolvedApprovals, type CheckContext, type TodoResult,
 } from './deliverables.ts';
 import { deliverableNameKey, Refs, StrategySummary, TodoItem, todayIn, todoHref, todoLabel, useCheckContext, usePaybackLimit } from './deliverablesUi.tsx';
 import { inputCount } from './stepDashboard.ts';
@@ -105,8 +105,8 @@ export function TaskWorkbench({ result, ctx, step }: { result: TodoResult; ctx: 
   const initial = field ? ctx.deliverables.docs[field.step]?.[field.id]?.text ?? '' : '';
   const [text, setText] = useState(initial);
   const [limit, setLimit] = useState(String(paybackLimit(ctx.deliverables)));
-  const [signed, setSigned] = useState(result.done);
-  useEffect(() => { setText(initial); setLimit(String(paybackLimit(ctx.deliverables))); setSigned(result.done); }, [result.todo.id, result.done, initial, ctx.deliverables]);
+  const [signed, setSigned] = useState(!!result.signOff);
+  useEffect(() => { setText(initial); setLimit(String(paybackLimit(ctx.deliverables))); setSigned(!!result.signOff); }, [result.todo.id, result.signOff, initial, ctx.deliverables]);
   useEffect(() => { setSelectedIds(originalKey ? originalKey.split('\0') : []); }, [entity?.id, relation, originalKey]);
   const n = Number(limit);
   const validLimit = limit.trim() !== '' && Number.isFinite(n) && n >= PAYBACK_LIMIT_RANGE.min && n <= PAYBACK_LIMIT_RANGE.max;
@@ -126,7 +126,7 @@ export function TaskWorkbench({ result, ctx, step }: { result: TodoResult; ctx: 
     <Panel title={t('dlv.task.workbench')} testId="dlv-task-workbench" id="dlv-task-workbench" className="span-full">
       <p>{t('dlv.task.workbenchNote')}</p>
       <ul className="dlv-todo-list"><TodoItem r={result} detailed /></ul>
-      {result.done && <Refs refs={result.outcome?.refs ?? []} limit={Infinity} />}
+      {result.outcome?.ok && <Refs refs={result.outcome.refs ?? []} limit={Infinity} />}
       <p><a href={todoHref(result)} onClick={revisitRouteTarget}>{t('dlv.task.openAction')}</a></p>
       {field && <Field label={t('dlv.task.whatIf')}><Textarea value={text} onChange={(_, d) => setText(d.value)} data-testid="dlv-task-what-if" /></Field>}
       {result.todo.id === 'plan-payback' && <Field label={t('dlv.task.whatIfPayback')} validationState={validLimit ? 'none' : 'error'} validationMessage={validLimit ? undefined : t('dlv.criteria.paybackHint', PAYBACK_LIMIT_RANGE)}><Input type="number" value={limit} onChange={(_, d) => setLimit(d.value)} data-testid="dlv-task-what-if-limit" /></Field>}
@@ -146,7 +146,7 @@ export function TaskWorkbench({ result, ctx, step }: { result: TodoResult; ctx: 
           {candidates.length === 0 && <p>{t('dlv.task.noCandidates')}</p>}
         </fieldset>
       )}
-      {canSimulate && simulated && <p data-testid="dlv-task-what-if-result">{t('dlv.task.whatIfResult', { result: simulated.outcome ? t(resultKey(simulated.outcome.code), simulated.outcome.vars) : t(simulated.done ? 'dlv.status.done' : 'dlv.status.todo') })}</p>}
+      {canSimulate && simulated && <p data-testid="dlv-task-what-if-result">{t('dlv.task.whatIfResult', { result: simulated.outcome ? t(resultKey(simulated.outcome.code), simulated.outcome.vars) : t(criterionMet(simulated) ? 'dlv.status.done' : 'dlv.status.todo') })}</p>}
       {!canSimulate && <p>{t('dlv.task.whatIfUnavailable')}</p>}
       <a href={simulationHref({ step, tab: 'kpi' })}>{t('dlv.task.simLink')}</a>
       <TaskImpactSimulation />
@@ -217,6 +217,7 @@ export function DeliverablesScreen() {
   const all = useMemo(() => Object.fromEntries(IMPROVEMENT_STEPS.map((s) => [s, evaluateStep(s, ctx)])) as Record<ImprovementStep, ReturnType<typeof evaluateStep>>, [ctx]);
   const results = all[step];
   const p = progressOf(results);
+  const unresolved = unresolvedApprovals(results).length;
   const def = STEP_DEFS[step];
   const doc = ctx.deliverables.docs[step] ?? {};
   const limit = usePaybackLimit();
@@ -236,7 +237,7 @@ export function DeliverablesScreen() {
       '',
       `## ${t('dlv.screen.exit')}`,
       '',
-      ...results.map((r) => `- [${r.done ? 'x' : ' '}] ${todoLabel(t, r.todo.id, limit)} — ${r.outcome ? t(resultKey(r.outcome.code), r.outcome.vars) : t(r.done ? 'dlv.status.done' : 'dlv.waiting')}`),
+      ...results.map((r) => `- [${r.done ? 'x' : ' '}] ${todoLabel(t, r.todo.id, limit)} — ${r.outcome ? t(resultKey(r.outcome.code), r.outcome.vars) : t(r.signOff ? 'dlv.status.done' : 'dlv.waiting')}${r.approval ? ` (${t('dlv.taskCompletion.approved')})` : ''}`),
       '',
       ...def.fields.flatMap((f) => [`## ${t(fieldKey(step, f.id))}`, '', doc[f.id]?.text.trim() || `_${t('dlv.screen.empty')}_`, '']),
     ];
@@ -282,7 +283,8 @@ export function DeliverablesScreen() {
       {selectedTask && <a id="dlv-task-workbench" href={simulationHref({ step, tab: 'task', task: selectedTask.todo.id })}>{t('ck.sim.open')}</a>}
 
       <Panel title={t('dlv.screen.exit')} testId="dlv-exit" className="dlv-exit">
-        <p data-testid="dlv-screen-progress">{p.complete ? t('dlv.band.complete') : t('dlv.band.progress', { done: p.done, total: p.total })}</p>
+        <p data-testid="dlv-screen-progress">{p.complete ? t(unresolved ? 'dlv.band.completePending' : 'dlv.band.complete') : t('dlv.band.progress', { done: p.done, total: p.total })}</p>
+        {unresolved > 0 && <p role="status">{t('dlv.taskCompletion.unresolvedCount', { n: unresolved })}</p>}
         <ul className="dlv-todo-list">
           {results.filter((r) => r.todo.id !== selectedTask?.todo.id).map((r) => <TodoItem key={r.todo.id} r={r} detailed />)}
         </ul>

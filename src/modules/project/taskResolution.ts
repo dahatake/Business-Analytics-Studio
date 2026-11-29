@@ -12,7 +12,7 @@ import { loc } from '../../state/text.ts';
 import { translate, type MessageKey } from '../../i18n/core.ts';
 import { buildDraft, draftEntities, type DraftInput } from './deliverableDraft.ts';
 import { packKpis } from './kpiOkr.ts';
-import { evaluateStep, fieldKey, projectHasKpi, resultKey, setField, statedValues, STEP_DEFS, todoKey, todoWhyKey, type CheckContext, type CheckRef, type TodoResult } from './deliverables.ts';
+import { criterionMet, evaluateStep, fieldKey, projectHasKpi, resultKey, setField, statedValues, STEP_DEFS, todoKey, todoWhyKey, type CheckContext, type CheckRef, type TodoResult } from './deliverables.ts';
 
 type RelationField = 'sourceIds' | 'causeIds' | 'kpiIds';
 const RELATION_FIELDS: Readonly<Record<string, RelationField>> = {
@@ -162,7 +162,7 @@ function draftId(kind: CreateKind, issueId: string, taken: (id: string) => boole
  */
 export function repairOptions(input: ResolutionInput): RepairOption[] {
   const result = resolutionTodo(input);
-  if (result.done) return [];
+  if (criterionMet(result)) return [];
   const entities = draftEntities(input.ctx, input.audience);
   const visible = new Map(entities.map((e) => [e.id, e]));
   const options: RepairOption[] = [];
@@ -515,8 +515,8 @@ export function previewResolution(input: ResolutionInput, edits: ResolutionEdits
   }
   const ctx: CheckContext = { ...input.ctx, pack, deliverables, kpi };
   for (const step of Object.values(STEP_DEFS)) {
-    const before = new Set(evaluateStep(step.step, input.ctx).filter((r) => r.done).map((r) => r.todo.id));
-    const regressed = evaluateStep(step.step, ctx).filter((r) => before.has(r.todo.id) && !r.done).map((r) => r.todo.id);
+    const before = new Set(evaluateStep(step.step, input.ctx).filter(criterionMet).map((r) => r.todo.id));
+    const regressed = evaluateStep(step.step, ctx).filter((r) => before.has(r.todo.id) && !criterionMet(r)).map((r) => r.todo.id);
     if (regressed.length) throw new Error(`Resolution would regress a completed task (${regressed.join(', ')})`);
   }
   const result = resolutionTodo({ ...input, ctx });
@@ -685,7 +685,7 @@ export function optionTarget(option: RepairOption): string {
 /** The items the failing check names: every one of them must get an edit for the task to be resolved. */
 export function failingTargets(input: ResolutionInput): { target: string; ref: CheckRef }[] {
   const result = resolutionTodo(input);
-  if (result.done) return [];
+  if (criterionMet(result)) return [];
   return (result.outcome?.refs ?? []).flatMap((ref): { target: string; ref: CheckRef }[] => ref.type === 'entity' ? [{ target: `entity:${ref.id}`, ref }]
     : ref.type === 'field' ? [{ target: `field:${ref.step}:${ref.id}`, ref }] : []);
 }

@@ -4,6 +4,7 @@ import { ArrowDownload20Regular, DocumentText20Regular, Edit20Regular, FolderArr
 import type { EntityOf } from '../../data/schema.ts';
 import { DeviceStorageError, saveProjectFile } from '../../data/deviceStorage.ts';
 import { useI18n } from '../../i18n/index.ts';
+import { useSettings } from '../../state/settings.ts';
 import { Panel } from '../../ui/Panel.tsx';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import {
@@ -13,9 +14,10 @@ import {
 import { normalizeActionPlan, normalizeWhatIf, useActionPlan, useWhatIf, type ActionPlanData } from './cockpitStore.ts';
 import { ConfirmDialog, downloadText, ScrollRegion, useTargetNames } from './common.tsx';
 import type { AppCheckContext } from './deliverables.ts';
-import { buildProductionDoc } from './productionRequirements.ts';
+import { buildProductionDoc, canBuildProductionDoc } from './productionRequirements.ts';
 import { ChartFigure, type NameOf } from './stepCharts.tsx';
 import { solutionType } from './strategy.ts';
+import { approvalText, normalizeTaskDrafts, taskDraftKey, useTaskDrafts } from './taskDrafts.ts';
 import { rank, type Candidate } from './whatIf.ts';
 import './cockpit.css';
 
@@ -141,8 +143,10 @@ const projectFolder = (company: string, project: string) => safeFileStem(`${comp
 /** Step 5: the plan built from the chosen solutions, and a production requirements definition per software solution. */
 export function ActionPlanPanel({ ctx, visible, nameOf, cands }: { ctx: AppCheckContext; visible: Visible; nameOf: NameOf; cands: Candidate[] }) {
   const { t, fmt, lang } = useI18n();
+  const audience = useSettings((s) => s.audience);
   const names = useTargetNames();
   const raw = useActionPlan((s) => s.value);
+  const rawTaskDrafts = useTaskDrafts((s) => s.value);
   const setPlan = useActionPlan((s) => s.set);
   const plan = useMemo(() => normalizeActionPlan(raw), [raw]);
   const solutions = useSolutions(ctx, visible);
@@ -150,6 +154,14 @@ export function ActionPlanPanel({ ctx, visible, nameOf, cands }: { ctx: AppCheck
   const { order, lanes, ranking, scenarioName } = usePlanOrder(cands, plan);
   const start = plan.start ?? ctx.today;
   const schedule = useMemo(() => scheduleActions(order, actions, lanes), [order, actions, lanes]);
+  const taskDrafts = useMemo(() => {
+    if (audience !== 'internal') return {};
+    const drafts = normalizeTaskDrafts(rawTaskDrafts);
+    return Object.fromEntries(Object.entries(drafts).flatMap(([key, draft]) => {
+      if (key !== taskDraftKey('internal', draft.todoId)) return [];
+      return [[draft.todoId, { text: [approvalText(draft, ctx, lang), draft.notice].filter(Boolean).join('\n'), at: draft.at }]];
+    }));
+  }, [rawTaskDrafts, ctx, audience, lang]);
   const totalWeeks = Math.max(1, ...schedule.map((x) => x.endWeek));
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ intent: 'success' | 'error'; text: string } | null>(null);
@@ -161,14 +173,19 @@ export function ActionPlanPanel({ ctx, visible, nameOf, cands }: { ctx: AppCheck
   });
   const docFor = (solutionId: string) => {
     const s = solutions.find((x) => x.id === solutionId);
-    if (!s) return null;
+    if (!s || !canBuildProductionDoc(s, ctx, audience, visible)) return null;
     const row = ranking.rows.find((r) => r.id === solutionId);
     return buildProductionDoc({
-      solution: s, actions: actions[solutionId] ?? [], schedule, ctx, lang, company: names.company, project: names.project, planStart: start, visible,
+      solution: s, actions: actions[solutionId] ?? [], schedule, ctx, lang, audience, company: names.company, project: names.project, planStart: start, taskDrafts, visible,
       ...(row ? { priority: { row, scenario: scenarioName || t('ck.cmp.now'), of: ranking.rows.filter((r) => !r.excluded).length } } : {}),
     });
   };
-  const withDocs = order.filter((id) => (actions[id] ?? []).some((a) => isDevType(a.type)));
+  const docCandidates = order.filter((id) => (actions[id] ?? []).some((a) => isDevType(a.type)));
+  const withDocs = docCandidates.filter((id) => {
+    const solution = solutions.find((s) => s.id === id);
+    return !!solution && canBuildProductionDoc(solution, ctx, audience, visible);
+  });
+  const withheldDocs = docCandidates.length - withDocs.length;
   /** Saves the documents; files that already exist are collected and confirmed once before they are replaced. */
   const save = async (ids: string[], overwrite: boolean) => {
     setBusy(ids.join(','));
@@ -178,7 +195,7 @@ export function ActionPlanPanel({ ctx, visible, nameOf, cands }: { ctx: AppCheck
     try {
       for (const solutionId of ids) {
         const doc = docFor(solutionId);
-        if (!doc) continue;
+        if (!doc) throw new Error(t('ck.doc.unavailable'));
         try {
           const path = await saveProjectFile(projectFolder(names.company, names.project), requirementsFileName(doc.fileTitle), doc.markdown, overwrite);
           paths.push(path);
@@ -282,12 +299,17 @@ export function ActionPlanPanel({ ctx, visible, nameOf, cands }: { ctx: AppCheck
 
       <h3 className="ck-subhead">{t('ck.doc.title')}</h3>
       <p className="muted ck-small">{t('ck.doc.lead', { folder: projectFolder(names.company, names.project) })}</p>
+      {withheldDocs > 0 && (
+        <MessageBar intent="warning" data-testid="ck-doc-withheld">
+          <MessageBarBody>{t('ck.doc.withheld', { n: withheldDocs })}</MessageBarBody>
+        </MessageBar>
+      )}
       {message && (
         <MessageBar intent={message.intent} data-testid="ck-doc-message" role={message.intent === 'error' ? 'alert' : 'status'}>
           <MessageBarBody>{message.text}</MessageBarBody>
         </MessageBar>
       )}
-      {withDocs.length === 0 ? <p className="muted" data-testid="ck-doc-none">{t('ck.doc.none')}</p> : (
+      {docCandidates.length === 0 ? <p className="muted" data-testid="ck-doc-none">{t('ck.doc.none')}</p> : withDocs.length === 0 ? null : (
         <>
           <Button appearance="primary" icon={<FolderArrowRight20Regular />} disabled={busy !== null} onClick={() => void save(withDocs, false)} data-testid="ck-doc-save-all">{t('ck.doc.saveAll', { n: withDocs.length })}</Button>
           <ul className="ck-docs">

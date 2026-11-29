@@ -1,22 +1,57 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, open, scan, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { samplePack } from '../src/data/sample.ts';
 
 const STEPS = ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const;
 const SHOTS = process.env.BAS_SHOTS;
 
-async function go(page: Page, route: string, lang: Lang = 'ja') {
+async function go(page: Page, route: string, lang: Lang = 'ja', audience: 'internal' | 'external' = 'internal') {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.addInitScript(() => {
     if (sessionStorage.getItem('bas.e2e.ck')) return;
     sessionStorage.setItem('bas.e2e.ck', '1');
     localStorage.setItem('bas.proj.ui', JSON.stringify({ state: { editor: 'E2E', editMode: true, lens: 'business', analysisLayout: 'split', firstRunDone: true, todoCollapsed: true }, version: 1 }));
   });
-  await open(page, route, { lang });
+  await open(page, route, { lang, audience });
 }
 
 test.describe('FR-378 step decision view', () => {
+  test('FR-387 includes an unapproved structured task draft as a project-wide source', async ({ page }) => {
+    await go(page, '/step?step=deliverable');
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.taskDrafts': JSON.stringify({
+        'internal:asis-doc': {
+          todoId: 'asis-doc', step: 'asis', lang: 'ja', at: '2026-11-29T00:00:00Z',
+          ops: [{ op: 'field', step: 'asis', field: 'problem', text: '検討中の業務要求メモ' }],
+          states: { 0: 'provisional' }, rationale: '未検証の検討案', notice: '出典の確認が必要',
+        },
+      }),
+    });
+    await page.reload();
+    const doc = page.getByTestId('ck-doc-sol-demand-planning');
+    await doc.getByText('内容を確認する').click();
+    const preview = doc.getByTestId('ck-doc-preview-sol-demand-planning');
+    await expect(preview).toContainText('未承認の変更案');
+    await expect(preview).toContainText('未検証の検討案');
+    await expect(preview).toContainText('検討中の業務要求メモ');
+    await expect(preview).toContainText('出典の確認が必要');
+  });
+
+  test('FR-387 withholds an external document whose solution uses an internal source', async ({ page }) => {
+    await go(page, '/step?step=deliverable', 'ja', 'external');
+    const solution = samplePack.entities.find((entity) => entity.kind === 'solution' && entity.id === 'sol-demand-planning');
+    expect(solution).toBeDefined();
+    await seedDeviceData(page, {
+      'bas.scope.demo.pack.edits': JSON.stringify({ upserts: [{ ...solution, sourceIds: ['src-interview'] }], deleted: [], regions: [] }),
+    });
+    await page.reload();
+    await expect(page.getByTestId('ck-doc-withheld')).toContainText('共有可能と確認できない');
+    await expect(page.getByTestId('ck-doc-sol-demand-planning')).toHaveCount(0);
+    await expect(page.getByTestId('ck-doc-save-all')).toBeVisible();
+  });
+
   test('each stepper button opens the decision view: question, summary, minimum data and what-if only', async ({ page }) => {
     await go(page, '/home');
     const stepper = page.getByTestId('proj-stepper');

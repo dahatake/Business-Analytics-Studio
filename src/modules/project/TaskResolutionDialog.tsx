@@ -15,7 +15,7 @@ import { reasonKey } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { batchSourceStamp } from './batchDraft.ts';
 import { draftEntities } from './deliverableDraft.ts';
-import { evaluateStep, normalizeDeliverables, resultKey, STEP_DEFS, todoKey, type CheckRef } from './deliverables.ts';
+import { criterionMet, evaluateStep, normalizeDeliverables, resultKey, STEP_DEFS, todoKey, type CheckRef } from './deliverables.ts';
 import { Refs, todoHref, useCheckContext } from './deliverablesUi.tsx';
 import { useDeliverables, useKpis, useProjTransient, useProjUi } from './stores.ts';
 import {
@@ -107,6 +107,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
   const controller = useRef<AbortController | null>(null);
   const successRef = useRef<HTMLDivElement>(null);
   const result = resolutionTodo(input);
+  const resolved = criterionMet(result);
   const visibleIds = new Set(draftEntities(ctx, audience).map((entity) => entity.id));
   const visibleRefs = (refs: CheckRef[]) => audience === 'internal' ? refs
     : refs.filter((ref) => ref.type === 'field' || (ref.type === 'entity' && visibleIds.has(ref.id)));
@@ -123,7 +124,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
   })), [ready, editor]);
   const human = humanValues(humanRaw, owners);
   const busy = progress !== null || applying;
-  const success = result.done ? applied : null;
+  const success = resolved ? applied : null;
   const stale = !!ready && !applied && batchSourceStamp() !== ready.stamp;
   const other = choiceId === OTHER;
   const choice = ready?.proposal.choices.find((c) => c.id === choiceId);
@@ -161,7 +162,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
   };
 
   const generate = async (guidance = '') => {
-    if (running.current || result.done || !draftable) return;
+    if (running.current || resolved || !draftable) return;
     running.current = true;
     const abort = new AbortController();
     controller.current = abort;
@@ -326,7 +327,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
             {error && <p role="alert" data-testid="dlv-resolve-error">{error}</p>}
             {cancelled && <p role="status">{t('dlv.batch.interrupted')}</p>}
             {stale && <p role="alert">{t('dlv.resolve.changed')}</p>}
-            {!draftable && !result.done && <p role="status" data-testid="dlv-resolve-no-draftable">{t('dlv.resolve.noDraftable')}</p>}
+            {!draftable && !resolved && <p role="status" data-testid="dlv-resolve-no-draftable">{t('dlv.resolve.noDraftable')}</p>}
             {ready && recommended && !applied && (
               <>
                 <div className="dlv-resolve-recommendation" data-testid="dlv-resolve-recommendation">
@@ -461,7 +462,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
             )}
             {applied && (
               <p role="status" data-testid="dlv-resolve-result">
-                {t(result.done ? 'dlv.resolve.resolved' : 'dlv.resolve.remaining')}
+                {t(resolved ? 'dlv.resolve.resolved' : 'dlv.resolve.remaining')}
               </p>
             )}
             <p><a href={todoHref(visibleResult)} onClick={() => { if (!busy) close(); }}>{t('dlv.task.openAction')}</a></p>
@@ -469,10 +470,10 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
             )}
           </DialogContent>
           <DialogActions>
-            {!applied && <Button disabled={busy || result.done || !draftable} onClick={() => void generate()} data-testid="dlv-resolve-generate">{t('dlv.resolve.generate')}</Button>}
-            {applied && !result.done && <Button appearance="primary" disabled={busy} onClick={continueResolution} data-testid="dlv-resolve-continue">{t('dlv.resolve.continue')}</Button>}
+            {!applied && <Button disabled={busy || resolved || !draftable} onClick={() => void generate()} data-testid="dlv-resolve-generate">{t('dlv.resolve.generate')}</Button>}
+            {applied && !resolved && <Button appearance="primary" disabled={busy} onClick={continueResolution} data-testid="dlv-resolve-continue">{t('dlv.resolve.continue')}</Button>}
             {!applied && ready && other && (
-              <Button disabled={busy || result.done || !otherText.trim()} onClick={() => void generate(otherText)} data-testid="dlv-resolve-regenerate">{t('dlv.resolve.regenerate')}</Button>
+              <Button disabled={busy || resolved || !otherText.trim()} onClick={() => void generate(otherText)} data-testid="dlv-resolve-regenerate">{t('dlv.resolve.regenerate')}</Button>
             )}
             {!applied && <Button appearance="primary" disabled={!canApply} onClick={() => void apply()} data-testid="dlv-resolve-apply">{t('dlv.resolve.apply')}</Button>}
             {progress?.stage === 'generate' && <Button onClick={() => controller.current?.abort()}>{t('dlv.batch.stop')}</Button>}

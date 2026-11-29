@@ -11,7 +11,7 @@ import { EntityRef } from '../../ui/EntityRef.tsx';
 import { reasonKey } from '../ai/AiCommon.tsx';
 import { AiProgress } from '../ai/AiProgress.tsx';
 import { batchSourceStamp } from './batchDraft.ts';
-import { normalizeDeliverables, resultKey, STEP_DEFS, todoKey } from './deliverables.ts';
+import { criterionMet, normalizeDeliverables, resultKey, STEP_DEFS, todoKey } from './deliverables.ts';
 import { Refs, todoHref, useCheckContext } from './deliverablesUi.tsx';
 import {
   applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, GeneralResolutionError, parseGeneralResolution, provisionalTaskPlan,
@@ -223,7 +223,7 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
             {error && <p role="alert" data-testid="dlv-resolve-error">{error}</p>}
             {stale && <p role="alert">{t('dlv.resolve.changed')}</p>}
             {applied ? (
-              <p role="status" data-testid="dlv-resolve-result">{t(result.done ? 'dlv.resolve.resolved' : 'dlv.resolve.general.appliedOpen')}</p>
+              <p role="status" data-testid="dlv-resolve-result">{t(criterionMet(result) ? 'dlv.resolve.resolved' : 'dlv.resolve.general.appliedOpen')}</p>
             ) : (
               <>
                 <div data-testid="dlv-resolve-recommendation">

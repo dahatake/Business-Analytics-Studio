@@ -8,7 +8,7 @@ import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import { buildDraft, buildTaskDrafts, draftToText } from '../src/modules/project/deliverableDraft.ts';
 import { emptyDeliverables, setField, setQualification, STEP_DEFS } from '../src/modules/project/deliverables.ts';
-import type { ImprovementStep } from '../src/state/projects.ts';
+import { IMPROVEMENT_STEPS, type ImprovementStep } from '../src/state/projects.ts';
 import type { RepairOption } from '../src/modules/project/taskResolution.ts';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
 
@@ -76,6 +76,146 @@ async function openStepDraft(page: Page) {
   await page.evaluate((hash) => { window.location.hash = hash; }, previous);
   await expect(page.getByTestId('dlv-draft-dialog')).toBeVisible();
 }
+
+test.describe('FR-387 task approvals', () => {
+  test('approves and revokes an unresolved task in the step task band', async ({ page }) => {
+    await go(page, '/step?step=solution&view=details');
+    const band = page.getByTestId('dlv-band');
+    await expect(band).toHaveAttribute('data-step', 'solution');
+    const row = band.getByTestId('dlv-todo-uc-doc');
+    await expect(row).toHaveAttribute('data-done', 'false');
+    await row.getByTestId('dlv-task-approval-uc-doc').click();
+    await expect(row).toHaveAttribute('data-done', 'true');
+    await expect(row.getByTestId('dlv-task-unresolved-uc-doc')).toBeVisible();
+    await expect(band.getByTestId('dlv-band-unresolved')).toContainText('1 件');
+    await expect(row.getByTestId('dlv-task-input-uc-doc')).toHaveAttribute('href', /target=/);
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    await page.reload();
+    await expect(row.getByTestId('dlv-task-approval-uc-doc')).toHaveText('承認の取り消し');
+    await row.getByTestId('dlv-task-approval-uc-doc').click();
+    await expect(row).toHaveAttribute('data-done', 'false');
+  });
+
+  test('every task offers approval, withdrawal and an input link', async ({ page }) => {
+    test.setTimeout(240_000);
+    await go(page, '/deliverables?step=asis');
+    let count = 0;
+    for (const step of IMPROVEMENT_STEPS) {
+      if (step !== 'asis') await page.goto(`/#/deliverables?step=${step}`);
+      const exit = page.getByTestId('dlv-exit');
+      await expect(exit).toBeVisible();
+      for (const task of STEP_DEFS[step].todos) {
+        const row = exit.getByTestId(`dlv-todo-${task.id}`);
+        const button = row.getByTestId(`dlv-task-approval-${task.id}`);
+        const before = await row.getAttribute('data-done');
+        await expect(row.getByTestId(`dlv-task-input-${task.id}`)).toHaveAttribute('href', /target=/);
+        await expect(button).toHaveText('承認');
+        await button.click();
+        await expect(row).toHaveAttribute('data-done', 'true');
+        await expect(button).toHaveText('承認の取り消し');
+        await button.click();
+        await expect(button).toHaveText('承認');
+        await expect(row).toHaveAttribute('data-done', before!);
+        count += 1;
+      }
+    }
+    expect(count).toBe(45);
+  });
+
+  test('every task input link opens its destination', async ({ page }) => {
+    test.setTimeout(240_000);
+    await go(page, '/deliverables?step=asis');
+    let count = 0;
+    for (const step of IMPROVEMENT_STEPS) {
+      for (const task of STEP_DEFS[step].todos) {
+        await page.goto(`/#/deliverables?step=${step}`);
+        const link = page.getByTestId('dlv-exit').getByTestId(`dlv-task-input-${task.id}`);
+        const href = await link.getAttribute('href');
+        const target = new URLSearchParams(href?.split('?')[1]).get('target');
+        expect(target, task.id).toBeTruthy();
+        await link.click();
+        await expect(page.locator(`[id="${target}"]`), task.id).toBeVisible();
+        count += 1;
+      }
+    }
+    expect(count).toBe(45);
+  });
+
+  for (const lang of ['ja', 'en'] as const) {
+    test(`approval preserves missing-data warnings, input editing and persistence (${lang})`, async ({ page }) => {
+      await go(page, '/deliverables?step=asis', lang);
+      const exit = page.getByTestId('dlv-exit');
+      const doc = exit.getByTestId('dlv-todo-asis-doc');
+      await expect(doc).toHaveAttribute('data-done', 'false');
+      await doc.getByTestId('dlv-task-approval-asis-doc').click();
+      await expect(doc).toHaveAttribute('data-done', 'true');
+      await expect(doc.getByTestId('dlv-task-unresolved-asis-doc')).toContainText(lang === 'ja' ? '情報不足' : 'missing information');
+      await expect(doc.getByTestId('dlv-resolve-asis-doc')).toBeVisible();
+      const manual = exit.getByTestId('dlv-todo-define-agree');
+      await manual.getByTestId('dlv-task-approval-define-agree').click();
+      await expect(manual).toHaveAttribute('data-done', 'true');
+      await expect(manual.getByTestId('dlv-sign-define-agree')).not.toBeChecked();
+      await expect(manual.getByTestId('dlv-task-unresolved-define-agree')).toContainText(lang === 'ja' ? 'まだ記録されていません' : 'has not been recorded');
+      await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+      await page.reload();
+      await expect(doc.getByTestId('dlv-task-unresolved-asis-doc')).toBeVisible();
+      await expect(manual.getByTestId('dlv-sign-define-agree')).not.toBeChecked();
+      await expect(manual.getByTestId('dlv-task-unresolved-define-agree')).toBeVisible();
+      await manual.getByTestId('dlv-sign-define-agree').check();
+      await expect(manual.getByTestId('dlv-sign-define-agree')).toBeChecked();
+      await manual.getByTestId('dlv-task-approval-define-agree').click();
+      await expect(manual).toHaveAttribute('data-done', 'true');
+      await manual.getByTestId('dlv-sign-define-agree').uncheck();
+      await expect(manual).toHaveAttribute('data-done', 'false');
+      await expect(manual.getByTestId('dlv-task-approval-define-agree')).toHaveText(lang === 'ja' ? '承認' : 'Approve');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await scan(page, '[data-testid="dlv-exit"]')).toEqual([]);
+      await doc.getByTestId('dlv-task-input-asis-doc').click();
+      await expect(page.locator('#dlv-field-problem')).toBeVisible();
+      await page.goto('/#/deliverables?step=asis');
+      await doc.getByTestId('dlv-task-approval-asis-doc').click();
+      await expect(doc).toHaveAttribute('data-done', 'false');
+      await expect(doc.getByTestId('dlv-task-unresolved-asis-doc')).toHaveCount(0);
+    });
+  }
+
+  test('an approved task does not count as a simulated human sign-off', async ({ page }) => {
+    await go(page, '/deliverables?step=asis');
+    await page.getByTestId('dlv-exit').getByTestId('dlv-task-approval-define-agree').click();
+    await page.evaluate(() => { location.hash = '/optimize?tab=task&step=asis&task=define-agree&target=dlv-task-workbench'; });
+    const panel = page.getByTestId('dlv-task-workbench');
+    const sign = panel.getByTestId('dlv-task-what-if-sign');
+    const verdict = panel.getByTestId('dlv-task-what-if-result');
+    await expect(sign).not.toBeChecked();
+    await expect(verdict).toHaveText('仮入力時の判定: 未完了');
+    await sign.check();
+    await expect(verdict).toHaveText('仮入力時の判定: 完了');
+    await sign.uncheck();
+    await expect(verdict).toHaveText('仮入力時の判定: 未完了');
+    await expect(panel.getByTestId('dlv-sign-define-agree')).not.toBeChecked();
+    await expect(panel.getByTestId('dlv-task-approval-define-agree')).toHaveText('承認の取り消し');
+  });
+
+  test('hands unresolved approvals to the next step and marks changes for reconfirmation', async ({ page }) => {
+    test.setTimeout(120_000);
+    await go(page, '/deliverables?step=asis');
+    const exit = page.getByTestId('dlv-exit');
+    for (const task of STEP_DEFS.asis.todos) await exit.getByTestId(`dlv-task-approval-${task.id}`).click();
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    await page.goto('/#/step?step=asis&view=details');
+    await expect(page.getByTestId('step-handoff-unresolved')).toContainText('未充足');
+    await expect(page.getByTestId('step-handoff-confirm')).toBeEnabled();
+    await page.getByTestId('step-handoff-confirm').click();
+    await expect(page).toHaveURL(/#\/step\?step=tobe/);
+    await page.getByTestId('step-dash-view-details').click();
+    await expect(page.getByTestId('step-handoff-inherited-unresolved')).toContainText('不足情報');
+    await page.goto('/#/deliverables?step=asis');
+    await page.getByTestId('dlv-exit').getByTestId('dlv-task-approval-asis-doc').click();
+    await page.goto('/#/step?step=asis&view=details');
+    await expect(page.getByTestId('step-handoff-status')).toHaveAttribute('data-status', 'stale');
+    await expect(page.getByTestId('step-handoff-stale')).toContainText('タスクの承認または確認が確定後に変更');
+  });
+});
 
 test.describe('Copilot task resolution', () => {
   async function prepare(page: Page, lang: Lang, mode: 'repair' | 'newKpi' | 'linearScale' | 'partial' | 'invalid' | 'invalidJson' | 'missingRationale' | 'failure' = 'repair') {

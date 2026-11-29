@@ -26,9 +26,12 @@ export class TaskApprovalError extends Error {
  * data, refused if any completed task would be undone, then saved (pack first, then deliverables and discussion). Each
  * approved task keeps an approval record listing every value with its data state. Returns the approved task ids.
  */
-export async function approveTaskDrafts(todoIds: string[], ctx: CheckContext, audience: Audience, lang: Lang): Promise<string[]> {
+export async function approveTaskDrafts(todoIds: string[], ctx: CheckContext, audience: Audience, lang: Lang, standalone?: TaskDraft): Promise<string[]> {
   const scope = currentScope();
-  const drafts = normalizeTaskDrafts(useTaskDrafts.getState().value);
+  const savedDrafts = normalizeTaskDrafts(useTaskDrafts.getState().value);
+  const drafts = standalone
+    ? { [taskDraftKey(audience, standalone.todoId)]: standalone }
+    : savedDrafts;
   const order = approvalOrder(todoIds, taskStatuses(ctx, drafts, audience));
   if (!order.length) throw new TaskApprovalError('nothing');
   const chosen = order.map((id) => drafts[taskDraftKey(audience, id)]!) as TaskDraft[];
@@ -82,7 +85,7 @@ export async function approveTaskDrafts(todoIds: string[], ctx: CheckContext, au
   );
   const recommendations = { ...records.deliverables.recommendations };
   for (const draft of chosen) {
-    recommendations[taskDraftKey(audience, draft.todoId)] = { approved: { text: approvalText(draft, next, lang), mock: false, at, by } };
+    recommendations[taskDraftKey(audience, draft.todoId)] = { approved: { text: approvalText(draft, next, lang, audience), mock: false, at, by } };
   }
   useDeliverables.getState().set({ ...records.deliverables, recommendations });
   if (records.discussion !== useDiscussion.getState().value) {
@@ -90,7 +93,10 @@ export async function approveTaskDrafts(todoIds: string[], ctx: CheckContext, au
   }
   useTaskDrafts.getState().set((value) => {
     const rest = { ...normalizeTaskDrafts(value) };
-    for (const id of order) delete rest[taskDraftKey(audience, id)];
+    for (const id of order) {
+      const key = taskDraftKey(audience, id);
+      if (!standalone || (savedDrafts[key] && JSON.stringify(rest[key]) === JSON.stringify(savedDrafts[key]))) delete rest[key];
+    }
     return rest;
   });
   await flushDeviceStorage();

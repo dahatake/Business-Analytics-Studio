@@ -20,9 +20,12 @@ interface Job { (): Promise<void> }
 const label = (t: T, id: string) => t(todoKey(id), { max: PAYBACK_MAX_YEARS });
 
 /** The reviewer's editor for one operation: every value Copilot or BAS drafted can be changed before approval. */
-function OpEditor({ op, index, onChange }: { op: TaskOp; index: number; onChange: (op: TaskOp, keys: string[]) => void }) {
+export function OpEditor({ op, index, onChange, onValidityChange }: {
+  op: TaskOp; index: number; onChange: (op: TaskOp, keys: string[]) => void; onValidityChange?: (valid: boolean) => void;
+}) {
   const { t, lang } = useI18n();
   const [raw, setRaw] = useState(() => JSON.stringify(op, null, 2));
+  const [rawValid, setRawValid] = useState(true);
   useEffect(() => setRaw(JSON.stringify(op, null, 2)), [op]);
   const k = String(index);
   const id = `dlv-td-edit-${index}`;
@@ -90,7 +93,8 @@ function OpEditor({ op, index, onChange }: { op: TaskOp; index: number; onChange
   }
   if (['kpi', 'okr', 'useCase', 'solutionType', 'contribution', 'section', 'fill', 'companyObjective', 'analysis'].includes(op.op)) {
     return (
-      <Field label={t('dlv.td.edit.structured')}>
+      <Field label={t('dlv.td.edit.structured')} validationState={rawValid ? 'none' : 'error'}
+        validationMessage={rawValid ? undefined : t('dlv.td.edit.invalid', { detail: t('dlv.td.badAnswer') })}>
         <Textarea
           resize="vertical"
           value={raw}
@@ -99,8 +103,13 @@ function OpEditor({ op, index, onChange }: { op: TaskOp; index: number; onChange
             try {
               const parsed: unknown = JSON.parse(d.value);
               const valid = TaskOpSchema.safeParse(parsed);
+              setRawValid(valid.success);
+              onValidityChange?.(valid.success);
               if (valid.success) onChange(valid.data, [k]);
-            } catch { /* Keep incomplete JSON in the editor until it parses. */ }
+            } catch {
+              setRawValid(false);
+              onValidityChange?.(false);
+            }
           }}
           data-testid={`${id}-structured`}
         />
@@ -119,6 +128,7 @@ export function TaskDraftDialog({ todoId }: { todoId: string }) {
   const { drafts, statuses } = useTaskStatuses(ctx);
   const saved = drafts[taskDraftKey(audience, todoId)];
   const [edit, setEdit] = useState<TaskDraft | null>(null);
+  const [invalidOps, setInvalidOps] = useState<Set<number>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string[] | null>(null);
@@ -193,7 +203,12 @@ export function TaskDraftDialog({ todoId }: { todoId: string }) {
                     {edit.ops.map((op, i) => (
                       <fieldset key={i}>
                         <legend>{lines.find((l) => l.key === String(i))?.text.split('\n')[0]}</legend>
-                        <OpEditor op={op} index={i} onChange={(next, keys) => setEdit(editDraft(edit, i, next, keys))} />
+                        <OpEditor op={op} index={i} onChange={(next, keys) => setEdit(editDraft(edit, i, next, keys))}
+                          onValidityChange={(valid) => setInvalidOps((prev) => {
+                            const next = new Set(prev);
+                            if (valid) next.delete(i); else next.add(i);
+                            return next;
+                          })} />
                       </fieldset>
                     ))}
                     {check && !check.ok && <p role="alert" data-testid="dlv-td-edit-error">{t('dlv.td.edit.invalid', { detail: check.message })}</p>}
@@ -206,13 +221,13 @@ export function TaskDraftDialog({ todoId }: { todoId: string }) {
           <DialogActions>
             {!done && (
               <>
-                <Button appearance="primary" disabled={busy || (status.state !== 'ready' && status.state !== 'open') || (check !== null && !check.ok)} onClick={() => void approve()} data-testid="dlv-td-approve">
+                <Button appearance="primary" disabled={busy || invalidOps.size > 0 || (status.state !== 'ready' && status.state !== 'open') || (check !== null && !check.ok)} onClick={() => void approve()} data-testid="dlv-td-approve">
                   {t(edit ? 'dlv.td.saveApprove' : isSignOffDraft(draft) ? 'dlv.td.approveSignOff' : 'dlv.td.approve')}
                 </Button>
                 {edit
-                  ? <Button disabled={busy || (check !== null && !check.ok)} onClick={() => { saveTaskDraft(edit, audience); setEdit(null); }} data-testid="dlv-td-save">{t('dlv.td.saveEdit')}</Button>
-                  : <Button disabled={busy} onClick={() => setEdit(saved ?? null)} data-testid="dlv-td-edit-start">{t('dlv.td.edit')}</Button>}
-                {edit && <Button disabled={busy} onClick={() => setEdit(null)} data-testid="dlv-td-edit-cancel">{t('dlv.td.editCancel')}</Button>}
+                  ? <Button disabled={busy || invalidOps.size > 0 || (check !== null && !check.ok)} onClick={() => { saveTaskDraft(edit, audience); setEdit(null); }} data-testid="dlv-td-save">{t('dlv.td.saveEdit')}</Button>
+                  : <Button disabled={busy} onClick={() => { setInvalidOps(new Set()); setEdit(saved ?? null); }} data-testid="dlv-td-edit-start">{t('dlv.td.edit')}</Button>}
+                {edit && <Button disabled={busy} onClick={() => { setInvalidOps(new Set()); setEdit(null); }} data-testid="dlv-td-edit-cancel">{t('dlv.td.editCancel')}</Button>}
                 <Button disabled={busy} onClick={() => { discardTaskDraft(todoId, audience); close(); }} data-testid="dlv-td-discard">{t('dlv.td.discard')}</Button>
               </>
             )}

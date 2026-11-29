@@ -4,13 +4,16 @@ import { samplePack } from '../src/data/sample.ts';
 import { IMPROVEMENT_STEPS, useProjects } from '../src/state/projects.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
-import { emptyDeliverables, STEP_DEFS, type AppCheckContext, type CheckContext } from '../src/modules/project/deliverables.ts';
+import { emptyDeliverables, evaluateStep, setField, STEP_DEFS, type AppCheckContext, type CheckContext } from '../src/modules/project/deliverables.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import {
-  allResults, applyTaskOps, approvalOrder, doneIds, draftAllTasks, taskDraftKey, taskStatuses, type TaskAi, type TaskDraft,
+  applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, parseGeneralResolution, provisionalTaskPlan,
+} from '../src/modules/project/generalTaskResolution.ts';
+import {
+  allResults, applyTaskOps, approvalOrder, approvalText, doneIds, draftAllTasks, draftLines, draftTask, editDraft, normalizeTaskDrafts, taskDraftKey, taskStatuses, type TaskAi, type TaskDraft,
 } from '../src/modules/project/taskDrafts.ts';
-import type { ResolutionTransport } from '../src/modules/project/taskResolution.ts';
+import { repairOptions, type ResolutionInput, type ResolutionTransport } from '../src/modules/project/taskResolution.ts';
 import { useTaskDrafts } from '../src/modules/project/taskDrafts.ts';
 import { useObjectiveDrafts } from '../src/modules/project/stores.ts';
 
@@ -33,6 +36,250 @@ const byId = (drafts: TaskDraft[]) => Object.fromEntries(drafts.map((d) => [task
 const replay = (ctx: CheckContext, drafts: TaskDraft[]) => drafts.reduce<CheckContext>((c, d) => applyTaskOps(c, d.ops).ctx, ctx);
 
 afterEach(() => useTaskDrafts.getState().reset());
+
+describe('individual task resolution drafts', () => {
+  it('immediately supplies a concrete plan for every open automatic task, including empty projects and external display', () => {
+    const empty = bare();
+    const raw = structuredClone(samplePack);
+    raw.entities = raw.entities.filter((entity) => !['issue', 'cause', 'kpi', 'solution', 'initiative', 'source'].includes(entity.kind));
+    empty.pack = loadPack(raw);
+    for (const ctx of [demo(), bare(), empty]) {
+      for (const audience of ['internal', 'external'] as const) {
+        for (const step of IMPROVEMENT_STEPS) {
+          for (const result of evaluateStep(step, ctx).filter((item) => item.todo.kind === 'auto' && !item.done)) {
+            const input: ResolutionInput = { ctx, step, todoId: result.todo.id, lang: 'ja', audience };
+            const plan = provisionalTaskPlan(input);
+            expect(plan).toContain('仮');
+            expect(plan).toContain('確認');
+            expect(plan.length).toBeGreaterThan(60);
+          }
+        }
+      }
+    }
+  });
+
+  it('gives task-specific hypotheses instead of only asking the user to prepare a draft', () => {
+    const ctx = bare();
+    const unsourced = { ...ctx, pack: loadPack({
+      ...ctx.pack.pack, entities: ctx.pack.pack.entities.map((entity) => entity.kind === 'issue' ? { ...entity, sourceIds: [] } : entity),
+    }) };
+    expect(provisionalTaskPlan({ ctx: unsourced, step: 'asis', todoId: 'define-sources', lang: 'ja', audience: 'internal' })).toContain('作業記録');
+    expect(provisionalTaskPlan({ ctx, step: 'asis', todoId: 'asis-framework', lang: 'ja', audience: 'internal' })).toContain('仮の SWOT');
+    expect(provisionalTaskPlan({ ctx, step: 'kpi', todoId: 'kpi-okr', lang: 'ja', audience: 'internal' })).toContain('Key Result');
+    expect(provisionalTaskPlan({ ctx, step: 'deliverable', todoId: 'dlv-trace', lang: 'ja', audience: 'internal' })).toContain('処理時間のばらつき');
+    expect(provisionalTaskPlan({ ctx, step: 'asis', todoId: 'asis-framework', lang: 'en', audience: 'internal' })).toContain('Hypothetical SWOT');
+  });
+
+  it('drafts a contribution for each missing solution and rechecks the task without changing the inputs', async () => {
+    const ctx = demo();
+    const input = { ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' } as const;
+    const solutions = ctx.pack.pack.entities.filter((entity) => entity.kind === 'solution');
+    const draft = await draftTask(input, null);
+    expect(draft).not.toBeNull();
+    const contributions = draft!.ops.filter((op) => op.op === 'contribution');
+    expect(contributions.map((op) => op.value.solutionId).sort()).toEqual(solutions.map((solution) => solution.id).sort());
+    expect(contributions.every((op) => op.value.basis === 'assumption' && op.value.evidence.includes('仮置き'))).toBe(true);
+    const text = draftLines(draft!, ctx, 'ja').map((line) => line.text).join('\n');
+    expect(text).toContain('単位あたり');
+    expect(text).toContain('効果の出始め');
+    expect(evaluateStep('solution', applyTaskOps(ctx, draft!.ops).ctx).find((item) => item.todo.id === 'sol-contribution')?.done).toBe(true);
+    expect(taskStatuses(ctx, byId([draft!]), 'internal').get('sol-contribution')?.state).toBe('ready');
+    expect(ctx.strategy?.contributions).toEqual([]);
+  });
+
+  it('creates explicitly provisional KPI and contribution drafts when neither pack nor project has KPIs', async () => {
+    const ctx = bare();
+    const draft = await draftTask({ ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' }, null);
+    expect(draft).not.toBeNull();
+    const kpis = draft!.ops.filter((op) => op.op === 'kpi');
+    const contributions = draft!.ops.filter((op) => op.op === 'contribution');
+    expect(kpis.length).toBeGreaterThan(0);
+    expect(kpis.every((op) => op.value.origin === 'proposed' && op.value.sourceIds?.length === 0)).toBe(true);
+    expect(kpis.every((op) => draft!.states[draft!.ops.indexOf(op)] === 'provisional')).toBe(true);
+    expect(contributions).toHaveLength(ctx.pack.pack.entities.filter((entity) => entity.kind === 'solution').length);
+    expect(evaluateStep('solution', applyTaskOps(ctx, draft!.ops).ctx).find((item) => item.todo.id === 'sol-contribution')?.done).toBe(true);
+    expect(taskStatuses(ctx, byId([draft!]), 'internal').get('sol-contribution')?.state).toBe('ready');
+    expect(ctx.kpi.kpis).toEqual([]);
+  });
+
+  it('uses project-only KPIs without inventing pack links and leaves existing contributions intact', async () => {
+    const ctx = bare();
+    ctx.kpi.kpis = [{ id: 'kpi-project-only', name: { ja: '処理時間', en: 'Processing time' }, unit: { ja: '日', en: 'days' }, baseline: 5, current: 5, target: 5, deadline: '2027-01-01', origin: 'proposed' }];
+    const first = ctx.pack.pack.entities.find((entity) => entity.kind === 'solution')!;
+    ctx.strategy!.contributions = [{
+      id: 'existing', solutionId: first.id, kpiId: 'kpi-project-only', lever: 'existing', leverUnit: 'item',
+      amount: { low: 1, mode: 1, high: 1 }, effectPerUnit: { low: 0, mode: 0, high: 0 },
+      rampStart: ctx.today, fullEffect: '2027-01-01', basis: 'assumption', evidence: 'existing',
+    }];
+    const draft = await draftTask({ ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' }, null);
+    expect(draft!.ops.some((op) => op.op === 'link' && op.relatedId === 'kpi-project-only')).toBe(false);
+    expect(draft!.ops.some((op) => op.op === 'contribution' && op.value.solutionId === first.id)).toBe(false);
+    const next = applyTaskOps(ctx, draft!.ops).ctx;
+    expect(next.strategy!.contributions.find((item) => item.id === 'existing')).toEqual(ctx.strategy!.contributions[0]);
+    expect(evaluateStep('solution', next).find((item) => item.todo.id === 'sol-contribution')?.done).toBe(true);
+  });
+
+  it('only makes a contribution depend on a KPI draft when that draft creates the KPI', async () => {
+    const makeKpiDraft = (value: CheckContext['kpi']['kpis'][number]): TaskDraft => ({
+      todoId: 'kpi-valid', step: 'kpi', lang: 'ja', at: '2026-11-09T00:00:00Z',
+      ops: [{ op: 'kpi', value }], states: { '0': 'human' }, rationale: 'KPI draft',
+    });
+    const makeContribution = (ctx: CheckContext) =>
+      draftTask({ ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' }, null);
+    const existing = bare();
+    const kpi = { id: 'kpi-project-only', name: 'Processing time', unit: 'days', baseline: 5, current: 5, target: 5, deadline: '2027-01-01' };
+    existing.kpi.kpis = [kpi];
+    const update = makeKpiDraft(kpi);
+    const contribution = (await makeContribution(existing))!;
+    const existingStatuses = taskStatuses(existing, byId([update, contribution]), 'internal');
+    expect(existingStatuses.get('kpi-valid')?.state).toBe('open');
+    expect(existingStatuses.get('sol-contribution')?.requires).not.toContain('kpi-valid');
+    expect(approvalOrder(['sol-contribution'], existingStatuses)).not.toContain('kpi-valid');
+
+    const empty = bare();
+    const create = makeKpiDraft({ ...kpi, target: 10 });
+    const createdContribution = (await makeContribution(applyTaskOps(empty, create.ops).ctx))!;
+    const createdStatuses = taskStatuses(empty, byId([create, createdContribution]), 'internal');
+    expect(createdStatuses.get('sol-contribution')?.requires).toContain('kpi-valid');
+    expect(approvalOrder(['sol-contribution'], createdStatuses)).toEqual(['kpi-valid', 'sol-contribution']);
+  });
+
+  it('accepts reviewable Copilot contribution estimates without overwriting human edits or changing the KPI', async () => {
+    const ctx = demo();
+    const input = { ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' } as const;
+    const draft = (await draftTask(input, null))!;
+    const grounding = generalGrounding(input);
+    const candidates = contributionCandidates(input, grounding, draft);
+    expect(candidates).toHaveLength(ctx.pack.pack.entities.filter((entity) => entity.kind === 'solution').length);
+    expect(generalResolutionRequest(input, grounding, candidates).prompt).toContain('"current"');
+    const answer = {
+      proposal: '解決策の効果を試行で確認する。', verification: '実績と候補資料を照合する。', sourceIds: [],
+      contributionDrafts: [{
+        id: candidates[0]!.id, lever: '試行した案件数', leverUnit: '件',
+        amount: { low: 2, mode: 5, high: 8 }, effectPerUnit: { low: 0, mode: 1, high: 2 },
+        evidence: '仮の改善幅を試行で確かめる。',
+      }],
+    };
+    const parsed = parseGeneralResolution(JSON.stringify(answer), grounding, candidates);
+    const updated = applyContributionSuggestions(draft, candidates, parsed.contributionDrafts, input);
+    const index = draft.ops.findIndex((op) => op.op === 'contribution' && op.value.id === candidates[0]!.id);
+    const original = draft.ops[index]!;
+    const improved = updated.ops[index]!;
+    if (original.op !== 'contribution' || improved.op !== 'contribution') throw new Error('Expected contribution');
+    expect(improved.value).toMatchObject({
+      solutionId: original.value.solutionId, kpiId: original.value.kpiId, basis: 'assumption', lever: '試行した案件数',
+      amount: { low: 2, mode: 5, high: 8 }, evidence: expect.stringContaining('実測ではありません'),
+    });
+    expect(updated.states[index]).toBe('estimate');
+    expect(ctx.strategy?.contributions).toEqual([]);
+    const human = editDraft(draft, index, { ...original, value: { ...original.value, lever: '人が入力した値' } }, [String(index)]);
+    expect(contributionCandidates(input, grounding, human).some((item) => item.id === candidates[0]!.id)).toBe(false);
+    expect(applyContributionSuggestions(human, candidates, parsed.contributionDrafts, input).ops[index]).toEqual(human.ops[index]);
+    expect(contributionCandidates({ ...input, audience: 'external' }, grounding, draft)).toEqual([]);
+    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [{ ...answer.contributionDrafts[0], id: 'invented' }] }), grounding, candidates)).toThrow('contribution');
+    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [...answer.contributionDrafts, ...answer.contributionDrafts] }), grounding, candidates)).toThrow('contribution');
+    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [{ ...answer.contributionDrafts[0], amount: { low: 4, mode: 2, high: 8 } }] }), grounding, candidates)).toThrow('schema');
+    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [{ ...answer.contributionDrafts[0], evidence: '実測値は987654です。' }] }), grounding, candidates)).toThrow('numbers');
+  });
+
+  it('does not overwrite an existing contribution whose id collides with a new draft', async () => {
+    const ctx = demo();
+    const input = { ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' } as const;
+    const initial = (await draftTask(input, null))!.ops.filter((op) => op.op === 'contribution');
+    const existing = { ...initial[0]!.value, solutionId: initial[1]!.value.solutionId, lever: '人が保存した既存の貢献' };
+    ctx.strategy!.contributions = [existing];
+    const draft = (await draftTask(input, null))!;
+    const replacement = draft.ops.find((op) => op.op === 'contribution' && op.value.solutionId === initial[0]!.value.solutionId);
+    expect(replacement?.op === 'contribution' && replacement.value.id).not.toBe(existing.id);
+    const next = applyTaskOps(ctx, draft.ops).ctx.strategy!.contributions;
+    expect(next.find((item) => item.id === existing.id)).toEqual(existing);
+  });
+
+  it('refuses contribution edits with missing references, invalid ranges, or invalid dates', async () => {
+    const ctx = demo();
+    const draft = (await draftTask({ ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' }, null))!;
+    const op = draft.ops.find((item) => item.op === 'contribution');
+    if (!op || op.op !== 'contribution') throw new Error('Expected contribution');
+    expect(() => applyTaskOps(ctx, [{ ...op, value: { ...op.value, solutionId: 'missing-solution' } }])).toThrow('missing');
+    expect(() => applyTaskOps(ctx, [{ ...op, value: { ...op.value, kpiId: 'missing-kpi' } }])).toThrow('missing');
+    expect(() => applyTaskOps(ctx, [{ ...op, value: { ...op.value, amount: { low: 4, mode: 2, high: 8 } } }])).toThrow('contribution range');
+    expect(() => applyTaskOps(ctx, [{ ...op, value: { ...op.value, rampStart: '2026-02-31' } }])).toThrow('contribution dates');
+    expect(() => applyTaskOps(ctx, [{ ...op, value: { ...op.value, rampStart: '2028-01-01', fullEffect: '2027-01-01' } }])).toThrow('contribution dates');
+  });
+
+  it('only drafts visible solution and KPI data for an external audience', async () => {
+    const ctx = demo();
+    ctx.kpi.kpis.push({
+      id: 'internal-project-kpi', name: 'internal-project-kpi-secret', unit: '件', baseline: 1, current: 1, target: 2,
+      deadline: '2027-01-01', origin: 'proposed',
+    });
+    const draft = await draftTask({ ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'external', editor: '' }, null);
+    expect(draft).not.toBeNull();
+    const serialized = JSON.stringify(draft);
+    expect(serialized).not.toContain('sol-knowledge-copilot');
+    expect(serialized).not.toContain('internal-project-kpi-secret');
+    for (const op of draft!.ops) {
+      if (op.op !== 'contribution') continue;
+      const solution = ctx.pack.byId.get(op.value.solutionId);
+      expect(solution?.classification).toBe('shareable');
+    }
+  });
+
+  it('includes the actual unresolved project-only item for internal advice but never sends it externally', () => {
+    const ctx = bare();
+    ctx.kpi.kpis = [{
+      id: 'private-project-kpi', name: '社内専用指標987', unit: '件', baseline: 5, current: 5, target: 5, deadline: '2027-01-01',
+    }];
+    const input: ResolutionInput = { ctx, step: 'kpi', todoId: 'kpi-valid', lang: 'ja', audience: 'internal' };
+    const internal = generalGrounding(input);
+    expect(generalResolutionRequest(input, internal).prompt).toContain('社内専用指標987');
+    expect(parseGeneralResolution(JSON.stringify({
+      proposal: '社内専用指標987の目標を確認する。', verification: '担当者と測定条件を確認する。', sourceIds: [],
+    }), internal).proposal).toContain('987');
+    const externalInput = { ...input, audience: 'external' } as const;
+    expect(generalResolutionRequest(externalInput, generalGrounding(externalInput)).prompt).not.toContain('社内専用指標987');
+  });
+
+  it('restricts grounding and citations to visible sources and rejects unsupported responses', () => {
+    const ctx = demo();
+    const input: ResolutionInput = { ctx, step: 'solution', todoId: 'sol-contribution', lang: 'en', audience: 'external' };
+    const grounding = generalGrounding(input);
+    const prompt = generalResolutionRequest(input, grounding).prompt;
+    expect(prompt).not.toContain('issue-skills');
+    expect(prompt).not.toContain('sol-knowledge-copilot');
+    expect(prompt).not.toContain('person-');
+    expect(grounding.entities.every((entity) => entity.classification === 'shareable')).toBe(true);
+    const source = grounding.sources[0];
+    expect(source).toBeDefined();
+    const answer = { proposal: 'Test this hypothesis in a pilot.', verification: 'Compare the pilot with the source.', sourceIds: [source!.id] };
+    expect(parseGeneralResolution(JSON.stringify(answer), grounding).sourceIds).toEqual([source!.id]);
+    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, sourceIds: ['src-invented'] }), grounding)).toThrow('citation');
+    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, proposal: 'Improvement is 987654 percent.' }), grounding)).toThrow('numbers');
+    expect(() => parseGeneralResolution('not JSON', grounding)).toThrow('json');
+  });
+
+  it('keeps candidate-source provenance in saved and approved drafts without exposing private sources externally', async () => {
+    const ctx = demo();
+    const draft = (await draftTask({ ctx, step: 'solution', todoId: 'sol-contribution', lang: 'ja', audience: 'internal', editor: '' }, null))!;
+    const saved: TaskDraft = { ...draft, rationaleSourceIds: ['src-annual-report', 'src-interview'], rationaleState: 'estimate' };
+    const restored = normalizeTaskDrafts({ [taskDraftKey('internal', draft.todoId)]: saved })[taskDraftKey('internal', draft.todoId)]!;
+    expect(restored.rationaleSourceIds).toEqual(saved.rationaleSourceIds);
+    expect(restored.rationaleState).toBe('estimate');
+    expect(approvalText(restored, ctx, 'ja', 'internal')).toContain('src-interview');
+    const external = approvalText(restored, ctx, 'ja', 'external');
+    expect(external).toContain('src-annual-report');
+    expect(external).not.toContain('src-interview');
+  });
+
+  it('never proposes overwriting a vague field written by a person', () => {
+    const ctx = demo();
+    ctx.deliverables = setField(ctx.deliverables, 'asis', 'problem', { text: '内容を検討する', author: 'human', updatedAt: '2026-01-01' });
+    const input: ResolutionInput = { ctx, step: 'asis', todoId: 'asis-doc', lang: 'ja', audience: 'internal' };
+    const result = evaluateStep('asis', ctx).find((item) => item.todo.id === 'asis-doc')!;
+    expect(result.outcome?.refs).toContainEqual({ type: 'field', step: 'asis', id: 'problem' });
+    expect(repairOptions(input).some((option) => option.kind === 'field' && option.field === 'problem')).toBe(false);
+  });
+});
 
 describe('FR-376: drafts that resolve every open task', () => {
   it('without Copilot, BAS rules draft every draftable task and the checks confirm that approving completes it', async () => {

@@ -23,6 +23,7 @@ import { buildDraft, draftEntities, entityVisible } from './deliverableDraft.ts'
 import { AnalysisSchema, KpiDefSchema, OkrSchema, type Analysis } from './model.ts';
 import { categoriesOf } from './analysis.ts';
 import { ContributionSchema, SOLUTION_TYPES, emptyStrategy, upsertContribution, setSection, setSolutionType } from './strategy.ts';
+import { validRange } from './simulate.ts';
 import type { UseCase } from '../usecases/store.ts';
 import type { ObjectiveInput } from './strategyPortal.ts';
 import { objectiveTarget, PROVISIONAL_HORIZON } from './objectiveDraft.ts';
@@ -89,6 +90,8 @@ export const TaskDraftSchema = z.object({
   /** Data state of each drafted value: `${op}` for the whole operation, `${op}.${field}` for one value. Missing = estimate. */
   states: z.record(z.string(), z.enum(DATA_STATES)),
   rationale: z.string(),
+  rationaleSourceIds: z.array(z.string().min(1)).max(30).optional(),
+  rationaleState: z.enum(['provisional', 'estimate', 'human']).optional(),
   /** What Copilot could not do (shown with the draft; the provisional rule filled it). */
   notice: z.string().optional(),
 });
@@ -192,6 +195,19 @@ export function applyTaskOps(ctx: CheckContext, ops: TaskOp[], at = new Date().t
       if (current(op.solutionId)?.kind !== 'solution') throw new TaskDraftError('missing', op.solutionId);
       strategy = setSolutionType(strategy, op.solutionId, op.type, by, at);
     } else if (op.op === 'contribution') {
+      if (current(op.value.solutionId)?.kind !== 'solution') throw new TaskDraftError('missing', op.value.solutionId);
+      if (!kpi.kpis.some((item) => item.id === op.value.kpiId)) throw new TaskDraftError('missing', op.value.kpiId);
+      if (!validRange(op.value.amount) || !validRange(op.value.effectPerUnit)) throw new TaskDraftError('invalid', `${op.value.id}: contribution range`);
+      const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day)
+        && Number.isFinite(Date.parse(`${day}T00:00:00Z`))
+        && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+      if (!validDay(op.value.rampStart) || !validDay(op.value.fullEffect) || op.value.fullEffect < op.value.rampStart) {
+        throw new TaskDraftError('invalid', `${op.value.id}: contribution dates`);
+      }
+      const previous = strategy.contributions.find((item) => item.id === op.value.id);
+      if (previous && (previous.solutionId !== op.value.solutionId || previous.kpiId !== op.value.kpiId)) {
+        throw new TaskDraftError('taken', op.value.id);
+      }
       strategy = upsertContribution(strategy, op.value);
     } else if (op.op === 'section') {
       if (current(op.solutionId)?.kind !== 'solution') throw new TaskDraftError('missing', op.solutionId);
@@ -232,12 +248,14 @@ export function allResults(ctx: CheckContext): Map<string, TodoResult> {
 }
 export const doneIds = (results: Map<string, TodoResult>) => new Set([...results].filter(([, r]) => r.done).map(([id]) => id));
 
-const createdIds = (draft: TaskDraft) => new Set(draft.ops.flatMap((op) => (op.op === 'create' ? [op.entity.id] : [])));
+const createdIds = (ctx: CheckContext, draft: TaskDraft) => new Set(draft.ops.flatMap((op) =>
+  op.op === 'create' ? [op.entity.id] : op.op === 'kpi' && !ctx.kpi.kpis.some((item) => item.id === op.value.id) ? [op.value.id] : []));
 const referencedIds = (draft: TaskDraft) => new Set(draft.ops.flatMap((op) => {
   if (op.op === 'link') return [op.entityId, op.relatedId];
   if (op.op === 'set') return [op.entityId];
   if (op.op === 'qualify') return [op.issueId];
   if (op.op === 'decision') return op.relatedIds;
+  if (op.op === 'contribution') return [op.value.solutionId, op.value.kpiId];
   if (op.op === 'create') return Object.values(op.entity).flatMap((v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []));
   return [];
 }));
@@ -273,7 +291,7 @@ export function taskStatuses(ctx: CheckContext, drafts: Record<string, TaskDraft
       continue;
     }
     for (const id of nextDone) if (!prevDone.has(id)) completedBy.set(id, todoId);
-    for (const id of createdIds(draft)) creators.set(id, todoId);
+    for (const id of createdIds(sim, draft)) creators.set(id, todoId);
     sim = next;
     prevDone = nextDone;
   }
@@ -932,7 +950,71 @@ function gapDraft(input: TaskDraftInput, result: TodoResult): Draft | null {
     for (const solution of solutions()) {
       if (!ctx.strategy?.types[solution.id]) add({ op: 'solutionType', solutionId: solution.id, type: solution.msProducts.length ? 'digital' : solution.world === 'digital' ? 'digital' : 'process' });
     }
-  } else if (todoId === 'sol-contribution' || todoId === 'sol-target') {
+  } else if (todoId === 'sol-contribution') {
+    const show = entityVisible(ctx, input.audience);
+    const registered = projectKpis().filter((item) => {
+      if (input.audience === 'internal') return true;
+      const entity = ctx.pack.byId.get(item.id);
+      return entity?.kind === 'kpi' && show(entity);
+    });
+    const prepared = [...registered];
+    const packDefinitions = packKpis(ctx.pack.pack, new Date(`${ctx.today}T00:00:00Z`)).kpis.filter((item) => {
+      const entity = ctx.pack.byId.get(item.id);
+      return entity?.kind === 'kpi' && show(entity);
+    });
+    const takenContributions = new Set(ctx.strategy?.contributions.map((item) => item.id) ?? []);
+    for (const solution of solutions().filter(show)) {
+      if (ctx.strategy?.contributions.some((item) => item.solutionId === solution.id)) continue;
+      const related = [...new Set([
+        ...solution.kpiIds,
+        ...solution.issueIds.flatMap((id) => {
+          const issue = ctx.pack.byId.get(id);
+          return issue?.kind === 'issue' ? issue.kpiIds : [];
+        }),
+      ])];
+      let kpi = related.flatMap((id) => prepared.filter((item) => item.id === id))[0];
+      if (!kpi) {
+        const fromPack = related.flatMap((id) => packDefinitions.filter((item) => item.id === id))[0];
+        if (fromPack) {
+          const entity = ctx.pack.byId.get(fromPack.id);
+          const sourced = entity?.kind === 'kpi' && entity.author !== 'ai' && fromPack.sourceIds?.length;
+          kpi = sourced ? fromPack : { ...fromPack, origin: 'proposed' };
+          add({ op: 'kpi', value: kpi });
+          prepared.push(kpi);
+        }
+      }
+      if (!kpi && registered.length) {
+        kpi = [...registered].sort((a, b) => {
+          const text = `${loc(solution.name, input.lang)} ${loc(solution.description, input.lang)}`;
+          return overlap(text, loc(b.name, input.lang)) - overlap(text, loc(a.name, input.lang)) || a.id.localeCompare(b.id);
+        })[0];
+      }
+      if (!kpi) {
+        const id = freshId('kpi', solution.id, (value) => ctx.pack.byId.has(value) || prepared.some((item) => item.id === value));
+        kpi = {
+          id, name: both((l) => tr(l, 'dlv.td.ruleContributionKpiName', { solution: loc(solution.name, l) })),
+          unit: { ja: '%', en: '%' }, baseline: 0, current: 0, target: 100,
+          deadline: addDays(ctx.today, 180), origin: 'proposed', sourceIds: [],
+        };
+        add({ op: 'kpi', value: kpi });
+        prepared.push(kpi);
+      }
+      if (!solution.kpiIds.includes(kpi.id) && ctx.pack.byId.get(kpi.id)?.kind === 'kpi') {
+        add({ op: 'link', entityId: solution.id, field: 'kpiIds', relatedId: kpi.id });
+      }
+      const delta = Math.abs(kpi.target - kpi.current);
+      const contributionId = freshId('contribution', `${solution.id}-${kpi.id}`, (id) => takenContributions.has(id));
+      takenContributions.add(contributionId);
+      add({ op: 'contribution', value: {
+        id: contributionId, solutionId: solution.id, kpiId: kpi.id,
+        lever: tr(input.lang, 'dlv.td.ruleContributionLever', { solution: loc(solution.name, input.lang) }),
+        leverUnit: tr(input.lang, 'dlv.td.ruleContributionUnit'),
+        amount: { low: 1, mode: 1, high: 1 }, effectPerUnit: { low: delta, mode: delta, high: delta },
+        rampStart: ctx.today, fullEffect: kpi.deadline > ctx.today ? kpi.deadline : addDays(ctx.today, 30),
+        basis: 'assumption', evidence: tr(input.lang, 'dlv.td.ruleContributionEvidence'),
+      } });
+    }
+  } else if (todoId === 'sol-target') {
     const targetKpis = projectKpis();
     const allSolutions = solutions();
     const traced = new Set(allSolutions.flatMap((solution) => [
@@ -1142,6 +1224,10 @@ export function draftLines(draft: TaskDraft, ctx: CheckContext, lang: Lang): Dra
       lines.push({ key: k, text: op.text, state: state(k) });
     } else if (op.op === 'kpi') {
       lines.push({ key: k, text: tr(lang, 'dlv.td.line.kpi', { name: loc(op.value.name, lang), target: op.value.target, unit: loc(op.value.unit, lang) }), state: state(k) });
+      for (const field of ['baseline', 'current', 'target'] as const) {
+        lines.push({ key: `${k}.${field}`, text: `${tr(lang, `dlv.resolve.human.${field}`)}: ${op.value[field]} ${loc(op.value.unit, lang)}`, state: state(`${k}.${field}`) });
+      }
+      lines.push({ key: `${k}.deadline`, text: `${tr(lang, 'proj.kpi.deadline')}: ${op.value.deadline}`, state: state(k) });
     } else if (op.op === 'okr') {
       lines.push({ key: k, text: tr(lang, 'dlv.td.line.okr', { objective: loc(op.value.objective, lang), n: op.value.keyResults.length }), state: state(k) });
     } else if (op.op === 'useCase') {
@@ -1149,7 +1235,18 @@ export function draftLines(draft: TaskDraft, ctx: CheckContext, lang: Lang): Dra
     } else if (op.op === 'solutionType') {
       lines.push({ key: k, text: tr(lang, 'dlv.td.line.solutionType', { name: name(ctx, op.solutionId, lang), type: op.type }), state: state(k) });
     } else if (op.op === 'contribution') {
-      lines.push({ key: k, text: tr(lang, 'dlv.td.line.contribution', { solution: name(ctx, op.value.solutionId, lang), kpi: name(ctx, op.value.kpiId, lang) }), state: state(k) });
+      const projectKpi = draft.ops.find((item) => item.op === 'kpi' && item.value.id === op.value.kpiId);
+      const kpi = projectKpi?.op === 'kpi' ? loc(projectKpi.value.name, lang)
+        : ctx.kpi.kpis.find((item) => item.id === op.value.kpiId)?.name;
+      const range = (value: { low: number; mode: number; high: number }) => `${value.low} / ${value.mode} / ${value.high}`;
+      lines.push({ key: k, text: [
+        tr(lang, 'dlv.td.line.contribution', { solution: name(ctx, op.value.solutionId, lang), kpi: kpi ? loc(kpi, lang) : name(ctx, op.value.kpiId, lang) }),
+        `${tr(lang, 'sol.c.lever')}: ${op.value.lever} (${op.value.leverUnit})`,
+        `${tr(lang, 'sol.c.amount')}: ${range(op.value.amount)}`,
+        `${tr(lang, 'sol.c.effect')}: ${range(op.value.effectPerUnit)}`,
+        `${tr(lang, 'sol.c.rampStart')}: ${op.value.rampStart} / ${tr(lang, 'sol.c.fullEffect')}: ${op.value.fullEffect}`,
+        `${tr(lang, 'sol.c.evidence')}: ${op.value.evidence}`,
+      ].join('\n'), state: state(k) });
     } else if (op.op === 'section') {
       lines.push({ key: k, text: `${op.sectionId}\n${op.text}`, state: state(k) });
     } else if (op.op === 'fill') {
@@ -1164,9 +1261,15 @@ export function draftLines(draft: TaskDraft, ctx: CheckContext, lang: Lang): Dra
 }
 
 /** The approval record kept with the task (what was approved, with the state of every value). */
-export function approvalText(draft: TaskDraft, ctx: CheckContext, lang: Lang): string {
+export function approvalText(draft: TaskDraft, ctx: CheckContext, lang: Lang, audience: Audience = 'internal'): string {
+  const visible = entityVisible(ctx, audience);
+  const sources = (draft.rationaleSourceIds ?? []).flatMap((id) => {
+    const source = ctx.pack.byId.get(id);
+    return source?.kind === 'source' && visible(source) ? [`${loc(source.name, lang)} (${id})`] : [];
+  });
   return [
     draft.rationale,
+    ...(sources.length ? [`${tr(lang, 'dlv.resolve.general.approvedSources')}: ${sources.join(', ')}`] : []),
     ...draftLines(draft, ctx, lang).map((l) => `- [${tr(lang, `dlv.state.${l.state}`)}] ${l.text.replace(/\n/g, ' / ')}`),
   ].filter(Boolean).join('\n');
 }

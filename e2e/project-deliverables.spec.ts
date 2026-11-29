@@ -574,8 +574,8 @@ test.describe('Copilot task resolution', () => {
       await todo.getByTestId('dlv-resolve-define-kpi-link').click();
       await generate(page);
       await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
-      await expect(page.getByTestId('dlv-resolve-apply')).toBeDisabled();
-      await expect(page.getByTestId('dlv-resolve-choices')).toHaveCount(0);
+      await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
+      await expect(page.getByTestId('dlv-resolve-choice-bas-draft')).toBeVisible();
       await expect(todo).toHaveAttribute('data-done', 'false');
     });
   }
@@ -590,13 +590,303 @@ test.describe('Copilot task resolution', () => {
         const error = page.getByTestId('dlv-resolve-error');
         await expect(error).toContainText(lang === 'ja' ? '今回のデータ変更はありません' : 'No data was changed');
         await expect(error).toContainText(mode === 'invalidJson' ? 'JSON' : 'choices.0.rationale');
-        await expect(page.getByTestId('dlv-resolve-apply')).toBeDisabled();
-        await expect(page.getByTestId('dlv-resolve-choices')).toHaveCount(0);
+        await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
+        await expect(page.getByTestId('dlv-resolve-choice-bas-draft')).toBeVisible();
         await expect(todo).toHaveAttribute('data-done', 'false');
         expect((await deviceSnapshot(page)).records['bas.scope.demo.pack.edits']?.value).toBe(before);
       });
     }
   }
+
+  for (const lang of ['ja', 'en'] as const) {
+    test(`every open automatic task shows an immediate draft (${lang})`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await go(page, '/deliverables?step=asis', lang);
+      await fakeAi(page);
+      let checked = 0;
+      for (const step of ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const) {
+        await page.goto(`/#/deliverables?step=${step}`);
+        const exit = page.getByTestId('dlv-exit');
+        await expect(exit).toBeVisible();
+        const ids = await exit.locator('button[data-testid^="dlv-resolve-"]').evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute('data-testid')!).filter(Boolean));
+        expect(ids.length).toBeGreaterThan(0);
+        for (const id of ids) {
+          await exit.getByTestId(id).click();
+          const dialog = page.getByTestId('dlv-resolve-dialog');
+          await expect(dialog).toBeVisible();
+          const plan = dialog.getByTestId('dlv-resolve-general-plan');
+          if (await plan.count()) await expect(plan).not.toHaveValue('');
+          else await expect(dialog.getByTestId('dlv-resolve-choice-bas-draft')).toBeVisible();
+          await expect(dialog.getByTestId('dlv-resolve-generate')).toBeEnabled();
+          await dialog.getByRole('button', { name: lang === 'ja' ? '閉じる' : 'Close', exact: true }).click();
+          checked += 1;
+        }
+      }
+      expect(checked).toBeGreaterThan(10);
+    });
+  }
+
+  test('drafts every solution contribution, retains it on AI failure, and persists the approved edits', async ({ page }) => {
+    await go(page, '/deliverables?step=solution');
+    await fakeAi(page);
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }),
+      'bas.scope.demo.proj.kpi': JSON.stringify(demoKpis(samplePack)),
+    });
+    await page.reload();
+    const prompts: string[] = [];
+    let selectedSourceId = '';
+    await page.route('**/relay/ai', async (route) => {
+      const request = route.request().postDataJSON() as { prompt: string };
+      prompts.push(request.prompt);
+      if (prompts.length === 1) return route.fulfill({ status: 502, json: { error: 'synthetic failure' } });
+      const facts = JSON.parse(request.prompt.split('Facts: ')[1]!) as { id: string; kind: string }[];
+      const source = facts.find((fact) => fact.kind === 'source');
+      selectedSourceId = source?.id ?? '';
+      const candidates = JSON.parse(request.prompt.split('Contribution candidates: ')[1]!.split('\nReturn one JSON object: ')[0]!) as { id: string }[];
+      return route.fulfill({ json: {
+        text: JSON.stringify({
+          proposal: '関連する解決策の実施量と効果を試行で確認する。', verification: '候補資料と試行結果を照合する。', sourceIds: source ? [source.id] : [],
+          contributionDrafts: candidates.map(({ id }) => ({
+            id, lever: 'Copilot が提案した試行案件数', leverUnit: '件',
+            amount: { low: 2, mode: 5, high: 8 }, effectPerUnit: { low: 0, mode: 1, high: 2 }, evidence: '仮の改善幅を試行で確かめる。',
+          })),
+        }),
+        inputTokens: 10, outputTokens: 10,
+      } });
+    });
+    const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-sol-contribution');
+    await expect(todo).toHaveAttribute('data-done', 'false');
+    await todo.getByTestId('dlv-resolve-sol-contribution').click();
+    const plan = page.getByTestId('dlv-resolve-general-plan');
+    await expect(plan).not.toHaveValue('');
+    const operations = page.getByTestId('dlv-resolve-general-operations');
+    await expect(operations).toContainText('効果の出始め');
+    const solutions = samplePack.entities.filter((entity) => entity.kind === 'solution');
+    for (const solution of solutions) await expect(operations).toContainText(solution.name.ja);
+    const before = (await deviceSnapshot(page)).records['bas.scope.demo.proj.strategy']?.value;
+    const localPlan = await plan.inputValue();
+    await generate(page);
+    await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
+    await expect(plan).toHaveValue(localPlan);
+    await expect(operations).toBeVisible();
+    await generate(page);
+    await expect(plan).toHaveValue(/試行で確認する/);
+    await expect(page.getByTestId('dlv-resolve-general-sources')).toContainText('Copilot が参照候補');
+    await expect(operations).toContainText('Copilot が提案した試行案件数');
+    await expect(operations).toContainText('実測ではありません');
+    expect(prompts[1]).toContain('[bas-proj:general-resolution:sol-contribution]');
+    expect((await deviceSnapshot(page)).records['bas.scope.demo.proj.strategy']?.value).toBe(before);
+    await page.getByTestId('dlv-resolve-general-edit').click();
+    const json = page.locator('[data-testid^="dlv-td-edit-"][data-testid$="-structured"]').first();
+    const edited = JSON.parse(await json.inputValue()) as { value: { lever: string; amount: { low: number; mode: number; high: number } } };
+    edited.value.lever = '試行で改善量を測定する';
+    await json.fill('{');
+    await expect(page.getByTestId('dlv-resolve-apply')).toBeDisabled();
+    await expect(page.getByTestId('dlv-resolve-general-save')).toBeDisabled();
+    await expect(page.getByTestId('dlv-resolve-generate')).toBeDisabled();
+    const invalidRange = structuredClone(edited);
+    invalidRange.value.amount.low = invalidRange.value.amount.high + 1;
+    await json.fill(JSON.stringify(invalidRange, null, 2));
+    await expect(page.getByTestId('dlv-resolve-apply')).toBeDisabled();
+    await expect(page.getByTestId('dlv-resolve-preview')).toContainText('contribution range');
+    await expect(page.getByTestId('dlv-resolve-dialog')).toContainText('文章案のみ保存');
+    await json.fill(JSON.stringify(edited, null, 2));
+    await expect(operations).toContainText('試行で改善量を測定する');
+    await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
+    await expect(page.getByTestId('dlv-resolve-generate')).toBeEnabled();
+    expect(await scan(page, '[data-testid="dlv-resolve-dialog"]')).toEqual([]);
+    await page.getByTestId('dlv-resolve-general-save').click();
+    await expect(page.getByTestId('dlv-resolve-general-saved')).toBeVisible();
+    const savedDrafts = (await deviceSnapshot(page)).records['bas.scope.demo.proj.taskDrafts']?.value;
+    if (typeof savedDrafts !== 'string') throw new Error('Expected saved task draft');
+    expect(JSON.parse(savedDrafts)).toHaveProperty('internal:sol-contribution');
+    expect((await deviceSnapshot(page)).records['bas.scope.demo.proj.strategy']?.value).toBe(before);
+    expect(selectedSourceId).not.toBe('');
+    await page.reload();
+    await todo.getByTestId('dlv-resolve-sol-contribution').click();
+    await expect(plan).toHaveValue(/試行で確認する/);
+    await expect(page.getByTestId('dlv-resolve-recommendation').locator('[data-state]')).toHaveAttribute('data-state', 'estimate');
+    await expect(page.getByTestId('dlv-resolve-general-sources')).toContainText('Copilot が参照候補');
+    await expect(operations).toContainText('試行で改善量を測定する');
+    await page.getByTestId('dlv-resolve-apply').click();
+    await expect(page.getByTestId('dlv-resolve-result')).toContainText('解消を確認');
+    const saved = (await deviceSnapshot(page)).records['bas.scope.demo.proj.strategy']?.value;
+    if (typeof saved !== 'string') throw new Error('Expected saved strategy');
+    const strategy = JSON.parse(saved) as { contributions: { solutionId: string; basis: string; lever: string }[] };
+    expect(strategy.contributions).toHaveLength(solutions.length);
+    expect(strategy.contributions.every((item) => item.basis === 'assumption')).toBe(true);
+    expect(strategy.contributions.some((item) => item.lever === edited.value.lever)).toBe(true);
+    const savedDeliverables = (await deviceSnapshot(page)).records['bas.scope.demo.proj.deliverables']?.value;
+    if (typeof savedDeliverables !== 'string') throw new Error('Expected saved deliverables');
+    expect(JSON.parse(savedDeliverables).recommendations['internal:sol-contribution'].approved.text).toContain(selectedSourceId);
+    const afterDrafts = (await deviceSnapshot(page)).records['bas.scope.demo.proj.taskDrafts']?.value;
+    if (typeof afterDrafts !== 'string') throw new Error('Expected task draft store');
+    expect(JSON.parse(afterDrafts)).not.toHaveProperty('internal:sol-contribution');
+    await page.reload();
+    await expect(todo).toHaveAttribute('data-done', 'true');
+  });
+
+  test('saves and restores an editable hypothesis when the prerequisite KPI and sources are missing', async ({ page }) => {
+    await go(page, '/deliverables?step=kpi');
+    await fakeAi(page);
+    const deleted = samplePack.entities.filter((entity) => entity.kind === 'source').map((entity) => entity.id);
+    const upserts = samplePack.entities.flatMap((entity) => entity.kind !== 'source' && entity.sourceIds.length
+      ? [{ ...entity, sourceIds: [] }] : []);
+    await seedDeviceData(page, {
+      'bas.scope.demo.pack.edits': JSON.stringify({ upserts, deleted, regions: [] }),
+      'bas.scope.demo.proj.kpi': JSON.stringify({ kpis: [], okrs: [] }),
+    });
+    await page.reload();
+    const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-kpi-valid');
+    await expect(todo).toHaveAttribute('data-done', 'false');
+    await todo.getByTestId('dlv-resolve-kpi-valid').click();
+    const dialog = page.getByTestId('dlv-resolve-dialog');
+    const plan = page.getByTestId('dlv-resolve-general-plan');
+    await expect(plan).toHaveValue(/仮の KPI 案/);
+    await expect(dialog).toContainText('利用できる出典は見つかりませんでした');
+    await expect(page.getByTestId('dlv-resolve-general-unavailable')).toBeVisible();
+    await expect(page.getByTestId('dlv-resolve-generate')).toBeEnabled();
+    await page.route('**/relay/ai', (route) => route.fulfill({ status: 502, json: { error: 'synthetic failure' } }));
+    await generate(page);
+    await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
+    await expect(plan).toHaveValue(/仮の KPI 案/);
+    await plan.fill('仮案: 対象業務の処理時間を測り、担当者と目標を決める。');
+    await page.getByTestId('dlv-resolve-general-save').click();
+    await expect(page.getByTestId('dlv-resolve-general-saved')).toBeVisible();
+    await expect(todo).toHaveAttribute('data-done', 'false');
+    await page.reload();
+    await expect(todo).toHaveAttribute('data-done', 'false');
+    await todo.getByTestId('dlv-resolve-kpi-valid').click();
+    await expect(page.getByTestId('dlv-resolve-general-plan')).toHaveValue('仮案: 対象業務の処理時間を測り、担当者と目標を決める。');
+  });
+
+  test('restores candidate sources with text-only drafts and clears their association when the text changes', async ({ page }) => {
+    await go(page, '/deliverables?step=kpi');
+    await fakeAi(page);
+    await seedDeviceData(page, { 'bas.scope.demo.proj.kpi': JSON.stringify({ kpis: [], okrs: [] }) });
+    await page.reload();
+    let selectedSourceId = '';
+    await page.route('**/relay/ai', async (route) => {
+      const request = route.request().postDataJSON() as { prompt: string };
+      const facts = JSON.parse(request.prompt.split('Facts: ')[1]!) as { id: string; kind: string }[];
+      const source = facts.find((fact) => fact.kind === 'source');
+      if (!source) throw new Error('Expected a candidate source');
+      selectedSourceId = source.id;
+      await route.fulfill({ json: {
+        text: JSON.stringify({ proposal: '処理時間の測定を試行する。', verification: '候補資料と担当者に確認する。', sourceIds: [source.id] }),
+        inputTokens: 10, outputTokens: 10,
+      } });
+    });
+    const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-kpi-valid');
+    const open = () => todo.getByTestId('dlv-resolve-kpi-valid').click();
+    const plan = page.getByTestId('dlv-resolve-general-plan');
+    const badge = page.getByTestId('dlv-resolve-recommendation').locator('[data-state]');
+    const sources = page.getByTestId('dlv-resolve-general-sources');
+    await open();
+    await expect(page.getByTestId('dlv-resolve-general-unavailable')).toBeVisible();
+    await generate(page);
+    await expect(sources).toContainText('Copilot が参照候補');
+    await page.getByTestId('dlv-resolve-general-save').click();
+    await expect(page.getByTestId('dlv-resolve-general-saved')).toBeVisible();
+    await page.reload();
+    await open();
+    await expect(plan).toHaveValue(/処理時間の測定を試行する/);
+    await expect(badge).toHaveAttribute('data-state', 'estimate');
+    await expect(sources).toContainText('Copilot が参照候補');
+    await plan.fill('人が修正した仮案: 手作業の工程を確認する。');
+    await expect(sources).not.toContainText('Copilot が参照候補');
+    await page.getByTestId('dlv-resolve-general-save').click();
+    await expect(page.getByTestId('dlv-resolve-general-saved')).toBeVisible();
+    await page.reload();
+    await open();
+    await expect(plan).toHaveValue('人が修正した仮案: 手作業の工程を確認する。');
+    await expect(badge).toHaveAttribute('data-state', 'human');
+    await expect(sources).not.toContainText('Copilot が参照候補');
+    await generate(page);
+    await expect(plan).toHaveValue(/人が修正した仮案/);
+    await expect(plan).toHaveValue(/Copilot の追加ドラフト/);
+    await expect(plan).toHaveValue(/処理時間の測定を試行する/);
+    await expect(sources).toContainText('Copilot が参照候補');
+    await page.getByTestId('dlv-resolve-general-save').click();
+    await expect(page.getByTestId('dlv-resolve-general-saved')).toBeVisible();
+    const upserts = samplePack.entities.flatMap((entity) => entity.kind !== 'source' && entity.sourceIds.includes(selectedSourceId)
+      ? [{ ...entity, sourceIds: entity.sourceIds.filter((id) => id !== selectedSourceId) }] : []);
+    await seedDeviceData(page, {
+      'bas.scope.demo.pack.edits': JSON.stringify({ upserts, deleted: [selectedSourceId], regions: [] }),
+    });
+    await page.reload();
+    await open();
+    await expect(sources).not.toContainText('Copilot が参照候補');
+    await expect(page.getByTestId('dlv-resolve-dialog')).toContainText('出典未確認のドラフト');
+  });
+
+  test('external resolution never displays or sends hidden solution and source details', async ({ page }) => {
+    await go(page, '/deliverables?step=solution');
+    await fakeAi(page);
+    await page.getByRole('button', { name: '社内向け表示' }).click();
+    const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-sol-contribution');
+    await todo.getByTestId('dlv-resolve-sol-contribution').click();
+    const dialog = page.getByTestId('dlv-resolve-dialog');
+    await expect(page.getByTestId('dlv-resolve-general-plan')).not.toHaveValue('');
+    await expect(dialog).toContainText('非公開の判定詳細を表示しません');
+    await expect(dialog).not.toContainText('技能伝承 Copilot');
+    let prompt = '';
+    await page.route('**/relay/ai', async (route) => {
+      prompt = (route.request().postDataJSON() as { prompt: string }).prompt;
+      await route.fulfill({ json: {
+        text: JSON.stringify({ proposal: '解決策の効果を試行で確認する仮案。', verification: '対象者と測定方法を確認する。', sourceIds: [] }),
+        inputTokens: 10, outputTokens: 10,
+      } });
+    });
+    await generate(page);
+    await expect(page.getByTestId('dlv-resolve-general-plan')).toHaveValue(/試行で確認/);
+    expect(prompt).not.toContain('sol-knowledge-copilot');
+    expect(prompt).not.toContain('issue-skills');
+    expect(prompt).not.toContain('技能伝承 Copilot');
+    await expect(dialog).not.toContainText('技能伝承 Copilot');
+  });
+
+  test('opening and regenerating do not overwrite a previously saved task draft', async ({ page }) => {
+    await go(page, '/deliverables?step=kpi');
+    await fakeAi(page);
+    const previous = {
+      'internal:kpi-valid': {
+        todoId: 'kpi-valid', step: 'kpi', lang: 'ja', at: '2026-11-29T00:00:00Z',
+        ops: [{ op: 'kpi', value: { id: 'kpi-previous', name: { ja: '保存済み指標', en: 'Saved KPI' }, unit: { ja: '日', en: 'days' }, baseline: 5, current: 5, target: 4, deadline: '2027-12-01', origin: 'proposed', sourceIds: [] } }],
+        states: { 0: 'provisional' }, rationale: '既存の保存済みドラフト',
+      },
+    };
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.kpi': JSON.stringify({ kpis: [], okrs: [] }),
+      'bas.scope.demo.proj.taskDrafts': JSON.stringify(previous),
+      'bas.scope.demo.proj.deliverables': JSON.stringify({
+        ...emptyDeliverables(), recommendations: {
+          'internal:kpi-valid': { draft: { text: '以前に保存した古い文章案', mock: false, at: '2026-01-01T00:00:00Z' } },
+        },
+      }),
+    });
+    await page.reload();
+    const before = (await deviceSnapshot(page)).records['bas.scope.demo.proj.taskDrafts']?.value;
+    await page.getByTestId('dlv-exit').getByTestId('dlv-todo-kpi-valid').getByTestId('dlv-resolve-kpi-valid').click();
+    await expect(page.getByTestId('dlv-resolve-general-plan')).toHaveValue('既存の保存済みドラフト');
+    await page.route('**/relay/ai', (route) => route.fulfill({ status: 502, json: { error: 'synthetic failure' } }));
+    await generate(page);
+    await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
+    expect((await deviceSnapshot(page)).records['bas.scope.demo.proj.taskDrafts']?.value).toBe(before);
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.deliverables': JSON.stringify({
+        ...emptyDeliverables(), recommendations: {
+          'internal:kpi-valid': { draft: { text: '後から保存した文章案', mock: false, at: '2026-12-01T00:00:00Z' } },
+        },
+      }),
+    });
+    await page.reload();
+    await page.getByTestId('dlv-exit').getByTestId('dlv-todo-kpi-valid').getByTestId('dlv-resolve-kpi-valid').click();
+    await expect(page.getByTestId('dlv-resolve-general-plan')).toHaveValue('後から保存した文章案');
+    expect((await deviceSnapshot(page)).records['bas.scope.demo.proj.taskDrafts']?.value).toBe(before);
+  });
 });
 
 test.describe('step deliverables and to-do band', () => {

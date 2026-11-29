@@ -208,7 +208,11 @@ export const DeliverableDataSchema = z.object({
   /** manual todo id → sign-off. Absent = not signed off. */
   signOffs: z.record(z.string(), SignOffSchema),
   recommendations: z.record(z.string(), z.object({
-    draft: z.object({ text: z.string(), mock: z.boolean(), at: z.string() }).optional(),
+    draft: z.object({
+      text: z.string(), mock: z.boolean(), at: z.string(),
+      resolutionSourceIds: z.array(z.string().min(1)).max(30).optional(),
+      resolutionState: z.enum(['provisional', 'estimate', 'human']).optional(),
+    }).optional(),
     approved: z.object({ text: z.string(), mock: z.boolean(), at: z.string(), by: z.string() }).optional(),
   })).optional(),
   /** Project-specific judging criteria. Absent = the app's defaults. A broken value falls back to the default. */

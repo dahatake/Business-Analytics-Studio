@@ -5,7 +5,7 @@ import { AiLiveError, type AiRequest } from '../../ai/client.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { deviceStatus, flushDeviceStorage } from '../../data/deviceStorage.ts';
 import { loaded } from '../../data/pack.ts';
-import { useI18n } from '../../i18n/index.ts';
+import { useI18n, type T } from '../../i18n/index.ts';
 import { commitPackChanges } from '../../state/packEdits.ts';
 import { currentScope, useCurrentScope } from '../../state/projects.ts';
 import { focusRouteTarget, hrefFor, parseHash } from '../../state/router.ts';
@@ -14,7 +14,8 @@ import { loc } from '../../state/text.ts';
 import { reasonKey } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { batchSourceStamp } from './batchDraft.ts';
-import { evaluateStep, normalizeDeliverables, resultKey, STEP_DEFS, todoKey } from './deliverables.ts';
+import { draftEntities } from './deliverableDraft.ts';
+import { evaluateStep, normalizeDeliverables, resultKey, STEP_DEFS, todoKey, type CheckRef } from './deliverables.ts';
 import { Refs, todoHref, useCheckContext } from './deliverablesUi.tsx';
 import { useDeliverables, useKpis, useProjTransient, useProjUi } from './stores.ts';
 import {
@@ -24,11 +25,33 @@ import {
 } from './taskResolution.ts';
 import { resolutionTransport, ruleChoice } from './taskDrafts.ts';
 import { discardTaskDraft } from './taskDraftCommit.ts';
+import { GeneralTaskResolutionDialog } from './GeneralTaskResolutionDialog.tsx';
 
 type ReadyResolution = { input: ResolutionInput; options: RepairOption[]; proposal: CompletedProposal; stamp: string; local?: boolean };
 /** What the reviewer typed for a KPI draft, kept as text so partial input such as "1." survives re-rendering. */
 type HumanInput = Partial<Record<HumanField, string>>;
 const OTHER = '__other';
+
+function localResolution(input: ResolutionInput, t: T): ReadyResolution | null {
+  const options = repairOptions(input);
+  const draft = ruleChoice(input, options);
+  if (!draft.optionIds.length) return null;
+  const reachable = new Set(options.map((option) => option.kind === 'link' ? `entity:${option.entityId}`
+    : option.kind === 'create' ? `entity:${option.issueId}` : `field:${option.step}:${option.field}`));
+  const unreachable = (resolutionTodo(input).outcome?.refs ?? []).filter((ref) => {
+    if (ref.type === 'entity') return !reachable.has(`entity:${ref.id}`);
+    if (ref.type === 'field') return !reachable.has(`field:${ref.step}:${ref.id}`);
+    return true;
+  });
+  return {
+    input, options, stamp: batchSourceStamp(), local: true,
+    proposal: {
+      choices: [{ ...draft, id: 'bas-draft', label: t('dlv.resolve.localDraft'), rationale: t('dlv.td.ruleWhy') }],
+      recommendedId: 'bas-draft', reasoning: t('dlv.resolve.localNote'), missingInformation: [],
+      unreachable, uncovered: [], completion: { rounds: 0 },
+    },
+  };
+}
 
 /**
  * An emptied field is NaN (still missing) rather than undefined, so it never silently falls back to the AI value; an owner,
@@ -51,6 +74,17 @@ function humanValues(raw: RawByOption, owners: OwnerByOption): HumanByOption {
 }
 
 export function TaskResolutionDialog({ todoId }: { todoId: string }) {
+  const { lang } = useI18n();
+  const ctx = useCheckContext();
+  const audience = useSettings((s) => s.audience);
+  const step = Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === todoId))!.step;
+  const [specialized, setSpecialized] = useState(() => repairOptions({ step, ctx, lang, audience, todoId }).length > 0);
+  return specialized
+    ? <StructuredTaskResolutionDialog todoId={todoId} onUnavailable={() => setSpecialized(false)} />
+    : <GeneralTaskResolutionDialog todoId={todoId} />;
+}
+
+function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: string; onUnavailable: () => void }) {
   const { t, lang } = useI18n();
   const ctx = useCheckContext();
   const scope = useCurrentScope();
@@ -60,20 +94,7 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
   const step = Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === todoId))!.step;
   const input: ResolutionInput = { step, ctx, lang, audience, todoId };
   const [initialTarget] = useState(() => ({ scope, audience, lang }));
-  const [ready, setReady] = useState<ReadyResolution | null>(() => {
-    const options = repairOptions(input);
-    if (todoId !== 'kpi-coverage' && !options.some((o) => o.kind === 'create' && !o.evidenceIds.length)) return null;
-    const draft = ruleChoice(input, options);
-    if (!draft.optionIds.length) return null;
-    return {
-      input, options, stamp: batchSourceStamp(), local: true,
-      proposal: {
-        choices: [{ ...draft, id: 'bas-draft', label: t('dlv.resolve.localDraft'), rationale: t('dlv.td.ruleWhy') }],
-        recommendedId: 'bas-draft', reasoning: t('dlv.resolve.localNote'), missingInformation: [],
-        unreachable: [], uncovered: [], completion: { rounds: 0 },
-      },
-    };
-  });
+  const [ready, setReady] = useState<ReadyResolution | null>(() => localResolution(input, t));
   const [choiceId, setChoiceId] = useState(() => ready?.proposal.recommendedId ?? '');
   const [otherText, setOtherText] = useState('');
   const [humanRaw, setHumanRaw] = useState<Record<string, HumanInput>>({});
@@ -86,6 +107,11 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
   const controller = useRef<AbortController | null>(null);
   const successRef = useRef<HTMLDivElement>(null);
   const result = resolutionTodo(input);
+  const visibleIds = new Set(draftEntities(ctx, audience).map((entity) => entity.id));
+  const visibleRefs = (refs: CheckRef[]) => audience === 'internal' ? refs
+    : refs.filter((ref) => ref.type === 'field' || (ref.type === 'entity' && visibleIds.has(ref.id)));
+  const visibleResult = audience === 'external' && result.outcome
+    ? { ...result, outcome: { ...result.outcome, refs: visibleRefs(result.outcome.refs ?? []) } } : result;
   // Hidden or unsupported targets remain unavailable; visible issues do not require sources to draft a proposal.
   const draftable = useMemo(() => repairOptions({ step, ctx, lang, audience, todoId }).length > 0, [step, ctx, lang, audience, todoId]);
   // Owners are chosen locally and never sent to Copilot; an external audience only sees shareable people.
@@ -188,7 +214,7 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
     setError(null);
     try {
       assertStamp(ready.stamp);
-      const inputHref = todoHref(resolutionTodo(ready.input));
+      const inputHref = todoHref(visibleResult);
       const at = new Date().toISOString();
       if (other || !choice) throw new Error(t('dlv.resolve.selectRequired'));
       const plan = previewResolution(ready.input, { ...choice, human }, ready.options, at);
@@ -237,9 +263,14 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
 
   // After an approval that left the task open, the next round drafts the rest from the data as it is now.
   const continueResolution = () => {
+    const local = localResolution(input, t);
+    if (!local) {
+      onUnavailable();
+      return;
+    }
     setApplied(null);
-    setReady(null);
-    setChoiceId('');
+    setReady(local);
+    setChoiceId(local.proposal.recommendedId);
     setHumanRaw({});
     void generate();
   };
@@ -274,7 +305,7 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
                 <div className="dlv-resolve-success-message" role="status" tabIndex={-1} ref={successRef} data-testid="dlv-resolve-result">
                   <CheckmarkCircle48Filled className="dlv-resolve-success-icon" aria-hidden data-testid="dlv-resolve-success-icon" />
                   <p className="dlv-resolve-success-task">{t(todoKey(todoId))}</p>
-                  <p>{t(resultKey(result.outcome!.code), result.outcome!.vars)}</p>
+                  <p>{audience === 'external' ? t('dlv.resolve.externalStatus') : t(resultKey(result.outcome!.code), result.outcome!.vars)}</p>
                   <p>{t('dlv.resolve.resolved')}</p>
                 </div>
                 <p>{t('dlv.resolve.successNote')}</p>
@@ -289,8 +320,8 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
             ) : (
               <>
             <p>{t('dlv.resolve.note')}</p>
-            <p>{t(resultKey(result.outcome!.code), result.outcome!.vars)}</p>
-            <Refs refs={result.outcome?.refs ?? []} />
+            <p>{audience === 'external' ? t('dlv.resolve.externalStatus') : t(resultKey(result.outcome!.code), result.outcome!.vars)}</p>
+            <Refs refs={visibleRefs(result.outcome?.refs ?? [])} />
             {progress && <AiProgress stage={progress.stage} startedAt={progress.startedAt} limitMs={DELIVERABLE_DRAFT_TIMEOUT_MS} result="process" testId="dlv-resolve-progress" />}
             {error && <p role="alert" data-testid="dlv-resolve-error">{error}</p>}
             {cancelled && <p role="status">{t('dlv.batch.interrupted')}</p>}
@@ -307,13 +338,13 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
                 {ready.proposal.unreachable.length > 0 && (
                   <div role="status" data-testid="dlv-resolve-unreachable">
                     <p>{t('dlv.resolve.unreachable')}</p>
-                    <Refs refs={ready.proposal.unreachable} />
+                    <Refs refs={visibleRefs(ready.proposal.unreachable)} />
                   </div>
                 )}
                 {ready.proposal.uncovered.length > 0 && (
                   <div role="status" data-testid="dlv-resolve-uncovered">
                     <p>{t('dlv.resolve.uncovered')}</p>
-                    <Refs refs={ready.proposal.uncovered} />
+                    <Refs refs={visibleRefs(ready.proposal.uncovered)} />
                   </div>
                 )}
                 {ready.proposal.missingInformation.length > 0 && (
@@ -422,7 +453,7 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
                 {previewError && <p role="alert" data-testid="dlv-resolve-preview-error">{previewError}</p>}
                 {preview && (preview.result ? (
                   <p role="status" data-testid="dlv-resolve-preview">
-                    {t('dlv.resolve.preview', { result: t(resultKey(preview.result.outcome!.code), preview.result.outcome!.vars) })}
+                    {t('dlv.resolve.preview', { result: audience === 'external' ? t('dlv.resolve.externalStatus') : t(resultKey(preview.result.outcome!.code), preview.result.outcome!.vars) })}
                   </p>
                 ) : <p role="status" data-testid="dlv-resolve-preview">{missingText(preview.missing)}</p>)}
                 {other && <p role="status" data-testid="dlv-resolve-preview">{t('dlv.resolve.previewOther')}</p>}
@@ -433,13 +464,13 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
                 {t(result.done ? 'dlv.resolve.resolved' : 'dlv.resolve.remaining')}
               </p>
             )}
-            <p><a href={todoHref(result)} onClick={() => { if (!busy) close(); }}>{t('dlv.task.openAction')}</a></p>
+            <p><a href={todoHref(visibleResult)} onClick={() => { if (!busy) close(); }}>{t('dlv.task.openAction')}</a></p>
               </>
             )}
           </DialogContent>
           <DialogActions>
             {!applied && <Button disabled={busy || result.done || !draftable} onClick={() => void generate()} data-testid="dlv-resolve-generate">{t('dlv.resolve.generate')}</Button>}
-            {applied && !result.done && draftable && <Button appearance="primary" disabled={busy} onClick={continueResolution} data-testid="dlv-resolve-continue">{t('dlv.resolve.continue')}</Button>}
+            {applied && !result.done && <Button appearance="primary" disabled={busy} onClick={continueResolution} data-testid="dlv-resolve-continue">{t('dlv.resolve.continue')}</Button>}
             {!applied && ready && other && (
               <Button disabled={busy || result.done || !otherText.trim()} onClick={() => void generate(otherText)} data-testid="dlv-resolve-regenerate">{t('dlv.resolve.regenerate')}</Button>
             )}

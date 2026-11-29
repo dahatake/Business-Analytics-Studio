@@ -208,6 +208,8 @@ export function repairOptions(input: ResolutionInput): RepairOption[] {
     if (evidenceIds.length) {
       for (const ref of result.outcome?.refs ?? []) {
         if (ref.type !== 'field' || ref.step !== input.step) continue;
+        const current = input.ctx.deliverables.docs[ref.step]?.[ref.id];
+        if (current?.author === 'human' && current.text.trim()) continue;
         const text = draft[ref.id]?.trim();
         if (text) options.push({ id: `field:${ref.step}:${ref.id}`, kind: 'field', step: ref.step, field: ref.id, text, evidenceIds });
       }

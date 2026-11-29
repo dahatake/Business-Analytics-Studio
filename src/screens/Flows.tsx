@@ -120,7 +120,7 @@ export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
         <Tab value="architecture">{t('td.tab.arch')}</Tab>
       </TabList>
       {showingArchitecture ? <ContextualScene tab="arch" /> : <>
-      <Panel title={t('flows.panel')} rationale="visual.sankey" testId="sankey-panel">
+      <Panel title={t('flows.panel')} rationale="visual.sankey" testId="sankey-panel" expandable={embedded}>
         {graph.nodes.length === 0 && <p className="muted" data-testid="flows-empty">{t('flows.empty')}</p>}
         <div className="chart-scroll" hidden={graph.nodes.length === 0}>
           <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="sankey" role="group" aria-label={t('flows.aria')} style={{ minWidth: 760 }}>
@@ -130,7 +130,7 @@ export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
           </svg>
         </div>
       </Panel>
-      <Panel title={t('flows.tableTitle')} rationale="visual.flowTable">
+      <Panel title={t('flows.tableTitle')} rationale="visual.flowTable" expandable={embedded}>
         <div className="table-scroll">
           <table className="data-table">
             <thead><tr><th scope="col">{t('relations.col.from')}</th><th scope="col">{t('relations.col.to')}</th><th scope="col" className="num">{t('flows.volume')}</th></tr></thead>

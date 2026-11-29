@@ -86,7 +86,7 @@ export function TimelinePanel({ view }: { view: ProcessView }) {
     );
   };
   return (
-    <Panel title={t('bp.timeline.title')} rationale="bp.rationale.timeline" testId="bp-timeline">
+    <Panel title={t('bp.timeline.title')} rationale="bp.rationale.timeline" testId="bp-timeline" expandable>
       <p className="muted">{t('bp.timeline.hint')}</p>
       <div className="table-scroll" role="region" aria-label={t('bp.timeline.title')} tabIndex={0}>
         <table className="data-table bp-timeline">
@@ -123,7 +123,7 @@ export function ReconcilePanel({ view, onSpans }: { view: ProcessView; onSpans: 
   const [draft, setDraft] = useState({ kpiId: '', from: '', to: '' });
   const canAdd = draft.kpiId && draft.from && draft.to && draft.from !== draft.to;
   return (
-    <Panel title={t('bp.kpi.title')} rationale="bp.rationale.kpi" testId="bp-reconcile">
+    <Panel title={t('bp.kpi.title')} rationale="bp.rationale.kpi" testId="bp-reconcile" expandable>
       <p className="muted">{t('bp.kpi.hint', { tolerance: fmt.percent(RECONCILE_TOLERANCE) })}</p>
       {rows.length === 0 ? <p className="muted" data-testid="bp-reconcile-empty">{t('bp.kpi.none')}</p> : (
         <div className="table-scroll" role="region" aria-label={t('bp.kpi.title')} tabIndex={0}>
@@ -198,7 +198,7 @@ export function ResourcePanel({ view, onRate }: { view: ProcessView; onRate: (ra
   const yen = (v: number | null) => (v === null ? '—' : fmt.yenCompact(v));
   const [a, b] = [totals(view, 'asIs'), totals(view, 'toBe')];
   return (
-    <Panel title={t('bp.res.title')} rationale="bp.rationale.resources" testId="bp-resources">
+    <Panel title={t('bp.res.title')} rationale="bp.rationale.resources" testId="bp-resources" expandable>
       <p className="muted">{t('bp.res.hint', { hours: HOURS_PER_FTE_MONTH })}</p>
       <div className="bp-rate">
         <Field label={t('bp.res.rate')} hint={t('bp.res.rateHint')}>
@@ -253,7 +253,7 @@ export function IoPanel({ view, state }: { view: ProcessView; state: ProcState }
   const rows = useMemo(() => ioAnalysis(view, state), [view, state]);
   const defined = rows.filter((r) => r.status === 'defined').length;
   return (
-    <Panel title={t('bp.io.title')} rationale="bp.rationale.io" testId="bp-io">
+    <Panel title={t('bp.io.title')} rationale="bp.rationale.io" testId="bp-io" expandable>
       <p className="muted">{t('bp.io.hint')}</p>
       <p data-testid="bp-io-summary">{t('bp.io.summary', { defined, total: rows.length, hidden: rows.reduce((n, r) => n + r.hidden, 0), manual: rows.reduce((n, r) => n + r.manual, 0) })}</p>
       <div className="table-scroll" role="region" aria-label={t('bp.io.title')} tabIndex={0}>
@@ -288,7 +288,7 @@ export function StepTable({ view, onSelect }: { view: ProcessView; onSelect: (id
   const { t, lang, fmt } = useI18n();
   const cell = (v: number | null, text: (n: number) => string) => (v === null ? '—' : text(v));
   return (
-    <Panel title={t('bp.table.title')} rationale="bp.rationale.table" testId="bp-table">
+    <Panel title={t('bp.table.title')} rationale="bp.rationale.table" testId="bp-table" expandable>
       <div className="table-scroll" role="region" aria-label={t('bp.table.title')} tabIndex={0}>
         <table className="data-table">
           <thead><tr>

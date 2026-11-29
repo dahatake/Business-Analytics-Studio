@@ -292,7 +292,8 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
 button.text-action { font: inherit; line-height: inherit; vertical-align: baseline; }
 
 .main { padding: 24px 28px 64px; min-width: 0; outline: none; animation: enter var(--durationSlower) var(--curveDecelerateMid) both; }
-@keyframes enter { from { opacity: 0; transform: translateY(10px) scale(0.995); } }
+/* FR-388: opacity only, so .main never becomes the containing block of a full-screen panel. */
+@keyframes enter { from { opacity: 0; } }
 
 .screen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .screen > .page-header, .screen > [role='tablist'], .screen > .split, .screen > .grid-2, .screen > .grid-3,
@@ -330,6 +331,14 @@ button.text-action { font: inherit; line-height: inherit; vertical-align: baseli
 .panel-title { margin: 0; font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); }
 .panel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .panel-body { padding: 8px 18px 18px; }
+/* FR-388: a panel shown full screen covers the window (above the sticky chrome, below detail cards and overlays). */
+html.has-fullscreen-panel, html.has-fullscreen-panel body { overflow: hidden; }
+.panel.is-fullscreen {
+  position: fixed; inset: 0; z-index: 45; margin: 0; border-radius: 0; box-shadow: none; animation: none;
+  display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain;
+  background: var(--colorNeutralBackground1); backdrop-filter: none;
+}
+.panel.is-fullscreen > .panel-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .rationale-label { font-size: var(--fontSizeBase200); }
 .rationale-surface { max-width: 360px; }
 /* Every dialog with input controls shares one width (the entity editor's). The doubled class outranks Fluent's 600px DialogSurface default. */

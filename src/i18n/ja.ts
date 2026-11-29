@@ -481,6 +481,8 @@ export const coreJa = {
   'settings.storage.warn.syncedFolder': 'OneDrive などの同期フォルダーです。同期中の競合でデータベースが壊れることがあるため、同期しないフォルダーをお勧めします。',
 
   'visual.why': 'この表現を選んだ理由',
+  'panel.fullscreen.enter': '全画面表示',
+  'panel.fullscreen.exit': '元の表示に戻す（Esc）',
   'visual.relationTable': '図を使わずに関係を確認できる代替の表です。',
   'visual.map': '拠点は位置が意味を持つため地図に置き、流れの量を線の太さで示します。',
   'visual.mapTable': '地図を使わずに拠点を確認できる代替の表です。',

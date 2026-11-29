@@ -81,7 +81,8 @@ export function ProcessScreen() {
   const q = route.query;
   const viewState: ViewState = (VIEW_STATES as string[]).includes(q.get('state') ?? '') ? (q.get('state') as ViewState) : defaultState(step);
   const section: Section = (SECTIONS as string[]).includes(q.get('tab') ?? '') ? (q.get('tab') as Section) : 'map';
-  const level: ZoomLevel = (ZOOM_LEVELS as string[]).includes(q.get('level') ?? '') ? (q.get('level') as ZoomLevel) : 'overview';
+  // No level in the URL: the whole map fitted to the canvas (FR-388).
+  const level: ZoomLevel | null = (ZOOM_LEVELS as string[]).includes(q.get('level') ?? '') ? (q.get('level') as ZoomLevel) : null;
   const selected = view?.byId.has(q.get('sel') ?? '') ? q.get('sel') : null;
   const state: ProcState = viewState === 'compare' ? 'toBe' : viewState;
   const critical = useMemo(() => new Set(view ? totals(view, state).path : []), [view, state]);
@@ -90,7 +91,7 @@ export function ProcessScreen() {
   const [confirmWrite, setConfirmWrite] = useState(false);
   const [written, setWritten] = useState<string | null>(null);
   const deliverables = useDeliverables((s) => s.value);
-  const onLevel = useCallback((lv: ZoomLevel) => replaceQuery({ level: lv === 'overview' ? undefined : lv }), []);
+  const onLevel = useCallback((lv: ZoomLevel | null) => replaceQuery({ level: lv ?? undefined }), []);
   const onSelect = useCallback((id: string | null) => replaceQuery({ sel: id ?? undefined, ...(id && section !== 'map' ? { tab: undefined } : {}) }), [section]);
 
   const docStep = state === 'asIs' ? 'asis' : 'tobe';
@@ -162,13 +163,14 @@ export function ProcessScreen() {
           {section === 'map' && (
             <>
               <div className={`bp-split ${selected ? 'has-detail' : ''}`}>
-                <Panel title={view.title ? loc(view.title, lang) : t('bp.map.title')} rationale="bp.rationale.map" testId="bp-map-panel">
+                <Panel title={view.title ? loc(view.title, lang) : t('bp.map.title')} rationale="bp.rationale.map" testId="bp-map-panel" expandable>
                   <ProcessMap view={view} layout={layout} state={state} compare={viewState === 'compare'} level={level} onLevel={onLevel} selected={selected} onSelect={onSelect} criticalIds={critical} />
                 </Panel>
                 {selected && (
                   <Panel
                     title={t('bp.detail.title')}
                     testId="bp-detail"
+                    expandable
                     actions={<Button size="small" icon={<Edit16Regular />} onClick={() => setEditing({ id: selected })} data-testid="bp-edit-step">{t('bp.action.edit')}</Button>}
                   >
                     <StepSummary step={view.byId.get(selected)!} view={view} state={state} full />

@@ -95,7 +95,7 @@ export function ProcessAiPanel({ workflow }: { workflow: WorkflowExtension | nul
   };
   const m = workflow?.measurement;
   return (
-    <Panel title={t('bp.ai.title')} testId="bp-ai">
+    <Panel title={t('bp.ai.title')} testId="bp-ai" expandable>
       <p>{t('bp.ai.note')}</p>
       <div className="bp-actions">
         <Button disabled={busy} data-testid="bp-ai-draft" onClick={() => void perform((signal) => {

@@ -40,6 +40,9 @@
 }
 .bp-canvas:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }
 .bp-canvas:active { cursor: grabbing; }
+/* Full screen (FR-388): the map takes all the height left by the toolbar and the legend, and the fitted view follows. */
+.panel.is-fullscreen .bp-map { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.panel.is-fullscreen .bp-canvas { flex: 1 1 0; height: auto; min-height: 320px; }
 .bp-svg { display: block; touch-action: none; }
 
 /* Pools and lanes */

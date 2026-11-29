@@ -21,10 +21,16 @@ const MIN_SCALE = 0.12;
 const MAX_SCALE = 3;
 const PAN_STEP = 90;
 const HIDE_DELAY = 160;
+const MIN_CANVAS = 320;
 
-export function levelFor(k: number): ZoomLevel {
+/** `stepsFrom` drops to the fitted scale, so the whole map always shows its step cards (full screen enlarges them); only zooming out further shows the phase blocks. */
+export function levelFor(k: number, stepsFrom: number = LEVEL_SCALE.steps): ZoomLevel {
   if (k >= LEVEL_SCALE.detail) return 'detail';
-  return k >= LEVEL_SCALE.steps ? 'steps' : 'overview';
+  return k >= stepsFrom ? 'steps' : 'overview';
+}
+
+export function stepsThreshold(fitScale: number): number {
+  return Math.min(LEVEL_SCALE.steps, Math.max(MIN_SCALE, fitScale * 0.98));
 }
 
 interface Props {
@@ -32,8 +38,9 @@ interface Props {
   layout: Layout;
   state: ProcState;
   compare: boolean;
-  level: ZoomLevel;
-  onLevel: (level: ZoomLevel) => void;
+  /** null: the whole map fitted to the canvas (the default view, refitted when the canvas resizes). */
+  level: ZoomLevel | null;
+  onLevel: (level: ZoomLevel | null) => void;
   selected: string | null;
   onSelect: (id: string | null) => void;
   criticalIds: Set<string>;
@@ -72,7 +79,7 @@ function barScale(max: number) {
   return (h: number) => (max > 0 ? Math.sqrt(Math.max(0, h)) / Math.sqrt(max) : 0);
 }
 
-export function ProcessMap({ view, layout, state, compare, level, onLevel, selected, onSelect, criticalIds }: Props) {
+export function ProcessMap({ view, layout, state, compare, level: requested, onLevel, selected, onSelect, criticalIds }: Props) {
   const { t, lang, fmt } = useI18n();
   const reduced = useReducedMotion();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -85,8 +92,6 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
   const hideTimer = useRef<number | undefined>(undefined);
   const cardId = useId();
   const helpId = useId();
-  const levelRef = useRef(level);
-  levelRef.current = level;
   const kRef = useRef(k);
   /** True once the user moved the view; the requested level then no longer resets it. */
   const userMoved = useRef(false);
@@ -94,15 +99,24 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
+    // Height too: a full-screen panel grows the canvas, and the fitted view follows.
     const ro = new ResizeObserver(([e]) => {
-      const w = Math.max(320, Math.round(e!.contentRect.width));
-      setSize((s) => (s.w === w ? s : { ...s, w }));
+      const w = Math.max(MIN_CANVAS, Math.round(e!.contentRect.width));
+      const h = Math.max(MIN_CANVAS, Math.round(e!.contentRect.height));
+      setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
   const fitScale = Math.min(size.w / layout.width, size.h / layout.height);
+  const stepsFrom = stepsThreshold(fitScale);
+  const fitted = requested === null;
+  const level: ZoomLevel = requested ?? levelFor(fitScale, stepsFrom);
+  const levelRef = useRef(requested);
+  levelRef.current = requested;
+  const stepsFromRef = useRef(stepsFrom);
+  stepsFromRef.current = stepsFrom;
 
   const transformTo = useCallback((scale: number, cx?: number, cy?: number, animate = true) => {
     const svg = svgRef.current, zoom = zoomRef.current;
@@ -128,7 +142,7 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
         kRef.current = e.transform.k;
         if (e.sourceEvent) {
           userMoved.current = true;
-          const next = levelFor(e.transform.k);
+          const next = levelFor(e.transform.k, stepsFromRef.current);
           if (next !== levelRef.current) onLevel(next);
         }
       });
@@ -138,9 +152,13 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
   }, [onLevel]);
 
   // The level buttons (and the URL) set the view; once the user moves it (wheel, drag, keys), only the level label follows.
-  const applyLevel = useCallback((lv: ZoomLevel) => {
+  const applyLevel = useCallback((lv: ZoomLevel | null) => {
+    if (lv === null) {
+      transformTo(fitScale, undefined, undefined, false);
+      return;
+    }
     const focus = selected ? layout.steps.get(selected) : undefined;
-    const scale = lv === 'overview' ? Math.min(fitScale, TARGET_SCALE.overview) : TARGET_SCALE[lv];
+    const scale = lv === 'overview' ? Math.min(fitScale, TARGET_SCALE.overview, stepsFrom * 0.95) : TARGET_SCALE[lv];
     if (lv === 'overview') transformTo(scale, undefined, undefined, false);
     else if (focus) transformTo(scale, Math.max(focus.x + GEO.cardW / 2, size.w / 2 / scale), focus.y + GEO.cardH / 2, false);
     else {
@@ -148,17 +166,21 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
       const fitsHeight = layout.height * scale <= size.h;
       transformTo(scale, size.w / 2 / scale, fitsHeight ? layout.height / 2 : size.h / 2 / scale, false);
     }
-  }, [selected, layout, fitScale, size.w, size.h, transformTo]);
+  }, [selected, layout, fitScale, stepsFrom, size.w, size.h, transformTo]);
   useEffect(() => {
-    if (!userMoved.current) applyLevel(level);
+    if (!userMoved.current) applyLevel(requested);
     // Only a change of the requested level, of the map or of its size moves the view.
-  }, [level, layout, fitScale]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chooseLevel = (lv: ZoomLevel) => {
+  }, [requested, layout, fitScale]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chooseLevel = (lv: ZoomLevel | null) => {
     userMoved.current = false;
-    if (lv === level) applyLevel(lv);
+    if (lv === requested) applyLevel(lv);
     else onLevel(lv);
   };
-  const moved = () => { userMoved.current = true; };
+  /** A move by the user ends the fitted view: the URL then keeps the level actually shown. */
+  const moved = () => {
+    userMoved.current = true;
+    if (levelRef.current === null) onLevel(levelFor(kRef.current, stepsFromRef.current));
+  };
 
   /** Keyboard focus never lands on a step hidden outside the canvas (WCAG 2.4.11): the view pans to it. */
   const reveal = (el: Element) => {
@@ -169,7 +191,7 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
     const dx = r.left < w.left + margin ? w.left + margin - r.left : r.right > w.right - margin ? w.right - margin - r.right : 0;
     const dy = r.top < w.top + margin ? w.top + margin - r.top : r.bottom > w.bottom - margin ? w.bottom - margin - r.bottom : 0;
     if (dx || dy) {
-      userMoved.current = true;
+      moved();
       d3.select(svg).call(zoom.translateBy, dx / kRef.current, dy / kRef.current);
     }
   };
@@ -177,11 +199,11 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
   const zoomBy = (factor: number) => {
     const svg = svgRef.current, zoom = zoomRef.current;
     if (!svg || !zoom) return;
-    moved();
+    userMoved.current = true;
     const sel = d3.select(svg);
     (reduced ? sel : sel.transition().duration(200)).call(zoom.scaleBy, factor);
-    const next = levelFor(Math.min(MAX_SCALE, Math.max(MIN_SCALE, k * factor)));
-    if (next !== level) onLevel(next);
+    const next = levelFor(Math.min(MAX_SCALE, Math.max(MIN_SCALE, k * factor)), stepsFrom);
+    if (next !== requested) onLevel(next);
   };
   const panBy = (dx: number, dy: number) => {
     const svg = svgRef.current, zoom = zoomRef.current;
@@ -189,13 +211,18 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
     if (svg && zoom) d3.select(svg).call(zoom.translateBy, dx / kRef.current, dy / kRef.current);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if ((e.target as Element).closest('.bp-node, .bp-phase-block')) {
-      if (e.key === 'Escape') setHover(null);
+    // Esc closes an open summary card first; only then does it reach the full-screen panel.
+    if (e.key === 'Escape') {
+      if (hover) {
+        e.preventDefault();
+        setHover(null);
+      }
       return;
     }
+    if ((e.target as Element).closest('.bp-node, .bp-phase-block')) return;
     const keys: Record<string, () => void> = {
       ArrowLeft: () => panBy(PAN_STEP, 0), ArrowRight: () => panBy(-PAN_STEP, 0), ArrowUp: () => panBy(0, PAN_STEP), ArrowDown: () => panBy(0, -PAN_STEP),
-      '+': () => zoomBy(1.4), '=': () => zoomBy(1.4), '-': () => zoomBy(1 / 1.4), '0': () => chooseLevel('overview'), Escape: () => setHover(null),
+      '+': () => zoomBy(1.4), '=': () => zoomBy(1.4), '-': () => zoomBy(1 / 1.4), '0': () => chooseLevel(null),
     };
     const run = keys[e.key];
     if (run) {
@@ -214,6 +241,17 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
     hideTimer.current = window.setTimeout(() => setHover(null), HIDE_DELAY);
   };
   useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  // A card opened by the pointer closes on Esc wherever the focus is (WCAG 1.4.13).
+  useEffect(() => {
+    if (!hover) return;
+    const onEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      setHover(null);
+    };
+    document.addEventListener('keydown', onEsc);
+    return () => document.removeEventListener('keydown', onEsc);
+  }, [hover]);
   const hoverProps = (target: HoverTarget) => ({
     onPointerEnter: (e: React.PointerEvent) => show({ ...target, anchor: e.currentTarget as Element }),
     onPointerLeave: scheduleHide,
@@ -246,18 +284,18 @@ export function ProcessMap({ view, layout, state, compare, level, onLevel, selec
   };
 
   return (
-    <div className="bp-map" data-testid="bp-map" data-level={level} data-state={compare ? 'compare' : state}>
+    <div className="bp-map" data-testid="bp-map" data-level={level} data-fit={String(fitted)} data-state={compare ? 'compare' : state}>
       <div className="bp-map-toolbar" role="toolbar" aria-label={t('bp.zoom.toolbar')}>
         <div className="bp-levels" role="radiogroup" aria-label={t('bp.zoom.levels')}>
           {ZOOM_LEVELS.map((lv) => (
-            <Button key={lv} size="small" role="radio" aria-checked={level === lv} appearance={level === lv ? 'primary' : 'subtle'} onClick={() => chooseLevel(lv)} data-testid={`bp-level-${lv}`}>
+            <Button key={lv} size="small" role="radio" aria-checked={!fitted && level === lv} appearance={!fitted && level === lv ? 'primary' : 'subtle'} onClick={() => chooseLevel(lv)} data-testid={`bp-level-${lv}`}>
               {t(`bp.zoom.${lv}`)}
             </Button>
           ))}
         </div>
         <Tooltip content={t('bp.zoom.in')} relationship="label"><Button size="small" icon={<ZoomIn20Regular />} onClick={() => zoomBy(1.4)} data-testid="bp-zoom-in" /></Tooltip>
         <Tooltip content={t('bp.zoom.out')} relationship="label"><Button size="small" icon={<ZoomOut20Regular />} onClick={() => zoomBy(1 / 1.4)} data-testid="bp-zoom-out" /></Tooltip>
-        <Tooltip content={t('bp.zoom.fit')} relationship="label"><Button size="small" icon={<ArrowMaximize20Regular />} onClick={() => { moved(); transformTo(fitScale); }} data-testid="bp-zoom-fit" /></Tooltip>
+        <Tooltip content={t('bp.zoom.fit')} relationship="label"><Button size="small" icon={<ArrowMaximize20Regular />} aria-pressed={fitted} appearance={fitted ? 'primary' : undefined} onClick={() => chooseLevel(null)} data-testid="bp-zoom-fit" /></Tooltip>
         <span className="muted bp-zoom-value" aria-live="polite">{t('bp.zoom.value', { value: fmt.percent(k) })}</span>
       </div>
       <p id={helpId} className="muted bp-map-help">{t('bp.zoom.help')}</p>

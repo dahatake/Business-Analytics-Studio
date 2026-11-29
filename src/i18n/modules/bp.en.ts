@@ -99,7 +99,7 @@ export const bpEn: Record<keyof typeof bpJa, string> = {
   'bp.zoom.out': 'Zoom out',
   'bp.zoom.fit': 'Show everything',
   'bp.zoom.value': 'Zoom {value}',
-  'bp.zoom.help': 'Use the wheel to zoom and drag the background to move. With the map selected, arrow keys move, + and - zoom, 0 returns to the overview. Point at a step or Tab to it to see its summary (Esc closes it).',
+  'bp.zoom.help': 'Use the wheel to zoom and drag the background to move. With the map selected, arrow keys move, + and - zoom, 0 shows the whole map. Point at a step or Tab to it to see its summary (Esc closes it).',
 
   'bp.side.external': 'Outside',
   'bp.side.internal': 'Company',

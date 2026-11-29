@@ -92,10 +92,24 @@ test.describe('FR-380 business process', () => {
     await expect(rail.locator('a[href="#/relations"], a[href="#/graph"], a[href="#/twin3d"]')).toHaveCount(0);
   });
 
-  test('zooms from the bird\'s-eye phases to steps and details, with outside parties apart from the company', async ({ page }) => {
+  test('opens fitted to the whole map, and zooms from the bird\'s-eye phases to steps and details, with outside parties apart from the company', async ({ page }) => {
     await open(page, '/process', { lang: 'en' });
     const map = page.getByTestId('bp-map');
+    // FR-388: no level in the URL shows the whole map fitted to the canvas, with every step card on screen.
+    await expect(map).toHaveAttribute('data-fit', 'true');
+    await expect(page.getByTestId('bp-zoom-fit')).toHaveAttribute('aria-pressed', 'true');
+    await expect(map).toHaveAttribute('data-level', 'steps');
+    const canvas = (await page.getByTestId('bp-canvas').boundingBox())!;
+    for (const id of ['st-order-entry', 'st-ship']) {
+      const box = (await page.getByTestId(`bp-step-${id}`).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(canvas.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(canvas.y + canvas.height + 1);
+    }
+
+    await page.getByTestId('bp-level-overview').click();
     await expect(map).toHaveAttribute('data-level', 'overview');
+    await expect(map).toHaveAttribute('data-fit', 'false');
     await expect(map.locator('button[data-testid^="bp-phase-"]')).toHaveCount(5);
     await expect(page.getByTestId('bp-phase-phase-order-external')).toContainText('Outside');
     await expect(page.getByTestId('bp-phase-phase-order')).toContainText('Company');
@@ -108,14 +122,60 @@ test.describe('FR-380 business process', () => {
     await page.getByTestId('bp-level-detail').click();
     await expect(page.getByTestId('bp-step-st-plan')).toContainText('First pass');
 
-    // Keyboard alternative to the wheel: + and - on the focused map.
+    // Keyboard alternative to the wheel: + and - on the focused map; 0 returns to the whole map.
     await page.getByTestId('bp-level-steps').click();
     await page.getByTestId('bp-canvas').focus();
     await page.keyboard.press('+');
     await page.keyboard.press('+');
     await expect(map).toHaveAttribute('data-level', 'detail');
     await page.keyboard.press('0');
-    await expect(map).toHaveAttribute('data-level', 'overview');
+    await expect(map).toHaveAttribute('data-fit', 'true');
+    await expect(page).not.toHaveURL(/level=/);
+  });
+
+  test('FR-388: each panel opens full screen, the fitted map grows with it, and Esc returns after closing the summary card first', async ({ page }) => {
+    await open(page, '/process', { lang: 'ja' });
+    const panel = page.getByTestId('bp-map-panel');
+    const toggle = page.getByTestId('bp-map-panel-fullscreen');
+    await expect(toggle).toHaveText('全画面表示');
+    const before = (await page.getByTestId('bp-canvas').boundingBox())!;
+    const scaleOf = async () => Number((await page.locator('.bp-zoom-value').textContent())!.replace(/\D/g, ''));
+    const scaleBefore = await scaleOf();
+
+    await toggle.click();
+    await expect(panel).toHaveAttribute('data-fullscreen', 'true');
+    await expect(panel).toHaveAttribute('role', 'dialog');
+    const viewport = page.viewportSize()!;
+    const box = (await panel.boundingBox())!;
+    expect(box.x).toBeLessThanOrEqual(0.5);
+    expect(box.y).toBeLessThanOrEqual(0.5);
+    expect(box.width).toBeGreaterThanOrEqual(viewport.width - 1);
+    expect(box.height).toBeGreaterThanOrEqual(viewport.height - 1);
+    // The canvas takes the freed height and the whole map is refitted larger.
+    await expect.poll(async () => (await page.getByTestId('bp-canvas').boundingBox())!.height).toBeGreaterThan(before.height);
+    await expect.poll(scaleOf).toBeGreaterThan(scaleBefore);
+    await expect(page.getByTestId('bp-map')).toHaveAttribute('data-fit', 'true');
+    expect(await scan(page, '[data-testid="bp-map-panel"]')).toEqual([]);
+
+    // Esc on an open summary card closes the card first, then leaves full screen.
+    await page.getByTestId('bp-step-st-plan').focus();
+    await expect(page.getByTestId('bp-hovercard')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('bp-hovercard')).toHaveCount(0);
+    await expect(panel).toHaveAttribute('data-fullscreen', 'true');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveAttribute('data-fullscreen', 'false');
+    await expect(toggle).toBeFocused();
+    await expect.poll(async () => Math.round((await page.getByTestId('bp-canvas').boundingBox())!.height)).toBe(Math.round(before.height));
+
+    // The other components of the screen offer the same full screen.
+    for (const id of ['bp-timeline', 'bp-reconcile', 'bp-resources', 'bp-io']) {
+      const other = page.getByTestId(id);
+      await page.getByTestId(`${id}-fullscreen`).click();
+      await expect(other).toHaveAttribute('data-fullscreen', 'true');
+      await page.keyboard.press('Escape');
+      await expect(other).toHaveAttribute('data-fullscreen', 'false');
+    }
   });
 
   test('hover and focus show the same summary card; Escape closes it', async ({ page }) => {

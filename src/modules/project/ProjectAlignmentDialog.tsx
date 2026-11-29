@@ -141,7 +141,7 @@ function ProjectAlignmentDialog({ company, project, onClose }: { company: Compan
 
   return (
     <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy) onClose(); }} modalType={busy ? 'alert' : 'modal'}>
-      <DialogSurface className="gen-dialog" data-testid="alignment-dialog">
+      <DialogSurface className="gen-dialog form-surface" data-testid="alignment-dialog">
         <DialogBody>
           <DialogTitle>{t('proj.align.title', { project: project.name })}</DialogTitle>
           <DialogContent>

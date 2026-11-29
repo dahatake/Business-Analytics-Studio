@@ -45,7 +45,7 @@ export function useProjectManagement() {
     dialogs: (
       <>
         <Dialog open={pending?.action === 'rename'} onOpenChange={(_, d) => { if (!d.open) close(); }}>
-          <DialogSurface data-testid="proj-rename-dialog">
+          <DialogSurface className="form-surface" data-testid="proj-rename-dialog">
             <form onSubmit={(e) => { e.preventDefault(); save(); }}>
               <DialogBody>
                 <DialogTitle>{t('proj.projects.renameNamed', { name: qualifiedName })}</DialogTitle>

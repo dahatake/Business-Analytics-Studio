@@ -212,7 +212,7 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
         : '';
   return (
     <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy) close(); }}>
-      <DialogSurface className="dlv-draft-surface" data-testid="dlv-resolve-dialog">
+      <DialogSurface className="dlv-draft-surface form-surface" data-testid="dlv-resolve-dialog">
         <DialogBody>
           <DialogTitle>{t('dlv.resolve.title', { todo: t(todoKey(todoId)) })}</DialogTitle>
           <DialogContent>

@@ -176,7 +176,7 @@ export function TaskDraftDialog({ todoId }: { todoId: string }) {
         : '';
   return (
     <Dialog open onOpenChange={(_, d) => { if (!d.open && !busy) close(); }}>
-      <DialogSurface className="dlv-draft-surface" data-testid="dlv-td-dialog">
+      <DialogSurface className="dlv-draft-surface form-surface" data-testid="dlv-td-dialog">
         <DialogBody>
           <DialogTitle>{t('dlv.td.title', { todo: label(t, todoId) })}</DialogTitle>
           <DialogContent tabIndex={0}>

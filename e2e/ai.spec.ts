@@ -244,7 +244,7 @@ test.describe('AI settings and relay (FR-275, FR-282, FR-168, NFR-SEC-001/005/01
       await expect(settings.getByTestId('ai-send-consent')).toBeVisible();
       await expect(settings.getByTestId('ai-policy-rules')).toHaveCount(0);
       await expect(settings.getByText(lang === 'ja' ? '同意は端末に保存され' : 'Consent is saved on this device')).toBeVisible();
-      expect((await settings.boundingBox())?.width).toBe(960);
+      expect(Math.round((await settings.boundingBox())!.width)).toBe(Math.round(page.viewportSize()!.width * 0.8));
       await page.setViewportSize({ width: 720, height: 900 });
       const narrow = await settings.boundingBox();
       expect(narrow?.width).toBeGreaterThan(600);

@@ -15,8 +15,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose(); }}>
       <DialogSurface
-        className="ai-settings-dialog settings-dialog"
-        style={{ width: 'min(960px, calc(100vw - 32px))', maxWidth: 'min(960px, calc(100vw - 32px))' }}
+        className="ai-settings-dialog settings-dialog form-surface"
         data-testid="ai-settings-dialog"
       >
         <DialogBody>

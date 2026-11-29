@@ -119,7 +119,7 @@ export function ProjectMergeDialog({ assessment, projects, relations, packs, onC
 
   return (
     <Dialog open onOpenChange={(_, d) => { if (!d.open) onClose(); }}>
-      <DialogSurface className="proj-merge-surface" data-testid="proj-merge-dialog">
+      <DialogSurface className="proj-merge-surface form-surface" data-testid="proj-merge-dialog">
         <form onSubmit={(e) => { e.preventDefault(); if (confirmed) merge(); }}>
           <DialogBody>
             <DialogTitle>{t('proj.merge.title', { a: pa.name, b: pb.name })}</DialogTitle>

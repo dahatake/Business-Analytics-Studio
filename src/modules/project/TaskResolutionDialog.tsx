@@ -294,7 +294,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
 
   return (
     <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy) close(); }}>
-      <DialogSurface className={success ? 'dlv-resolve-success-surface' : 'dlv-draft-surface'} data-testid="dlv-resolve-dialog">
+      <DialogSurface className={success ? 'dlv-resolve-success-surface' : 'dlv-draft-surface form-surface'} data-testid="dlv-resolve-dialog">
         <DialogBody>
           <DialogTitle className={success ? 'dlv-resolve-success-title' : undefined}>
             {success ? t('dlv.resolve.successTitle') : t('dlv.resolve.title', { todo: t(todoKey(todoId)) })}

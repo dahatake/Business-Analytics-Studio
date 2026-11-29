@@ -331,7 +331,6 @@
 .proj-mock-note { display: flex; gap: 6px; align-items: center; margin: 8px 0 0; }
 
 /* Export */
-.proj-export-surface.proj-export-surface { max-width: min(1100px, 96vw); width: 96vw; }
 .proj-export-options { min-width: 0; }
 .proj-export-options .fui-Radio__label, .proj-export-options .fui-Checkbox__label { white-space: normal; overflow-wrap: anywhere; }
 .proj-export-content { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 16px; }
@@ -346,7 +345,6 @@
 .proj-preview:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }
 
 /* Use cases found in a restored export (I-1) */
-.proj-uc-import-surface.proj-uc-import-surface { max-width: min(760px, 96vw); }
 .proj-uc-import-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; max-height: 56vh; overflow: auto; }
 .proj-uc-import-item { padding: 10px 12px; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground2); }
 .proj-uc-import-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -432,7 +430,6 @@
 .dlv-field-actions { display: flex; justify-content: flex-end; }
 .dlv-field-approval { margin: 0; font-size: var(--fontSizeBase200); }
 
-.dlv-draft-surface { max-width: min(960px, 96vw); }
 .dlv-batch-surface.dlv-batch-surface { width: min(1120px, calc(100vw - 32px)); max-width: min(1120px, calc(100vw - 32px)); }
 @media (max-width: 640px) {
   .dlv-batch-surface .ai-token-table { table-layout: fixed; font-size: var(--fontSizeBase200); }
@@ -514,9 +511,8 @@
 .pack-checks { display: grid; gap: 4px; }
 /* FR-311: create the Project pack with Copilot */
 .launch-header > .launch-header-actions { margin-left: auto; }
-.gen-dialog { max-width: min(820px, calc(100vw - 32px)); }
 .gen-dialog.gen-resizable {
-  width: min(820px, calc(100vw - 32px));
+  width: var(--form-surface-width);
   height: min(850px, calc(100dvh - 32px));
   min-width: min(320px, calc(100vw - 32px));
   min-height: min(360px, calc(100dvh - 32px));
@@ -643,7 +639,6 @@
 
 .proj-merge { display: grid; gap: 8px; }
 .proj-merge-reasons { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 2px; }
-.proj-merge-surface { max-width: min(880px, 96vw); }
 .proj-merge-compare { width: 100%; border-collapse: collapse; font-size: var(--fontSizeBase200); }
 .proj-merge-compare caption { text-align: left; font-weight: var(--fontWeightSemibold); padding-bottom: 4px; }
 .proj-merge-compare th, .proj-merge-compare td { border: 1px solid var(--colorNeutralStroke2); padding: 6px 8px; vertical-align: top; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }

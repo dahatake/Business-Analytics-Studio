@@ -60,7 +60,7 @@ export function ProjectPackImportDialog({ preview, onApply, onCancel }: {
   const { counts } = preview;
   return (
     <Dialog open onOpenChange={(_, d) => { if (!d.open && !busy) onCancel(); }}>
-      <DialogSurface data-testid="proj-pack-import-dialog">
+      <DialogSurface className="form-surface" data-testid="proj-pack-import-dialog">
         <DialogBody>
           <DialogTitle>{t('proj.packFile.title')}</DialogTitle>
           <DialogContent className="proj-edit-form">

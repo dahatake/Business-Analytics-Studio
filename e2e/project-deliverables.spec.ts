@@ -202,6 +202,9 @@ test.describe('Copilot task resolution', () => {
       await expect(todo).toHaveAttribute('data-done', 'false'); // Generation is not application.
       expect(requests).toHaveLength(1);
       expect(await scan(page)).toEqual([]);
+      const resolveDialog = page.getByTestId('dlv-resolve-dialog');
+      expect(Math.round((await resolveDialog.boundingBox())!.width)).toBe(Math.round(page.viewportSize()!.width * 0.8));
+      expect(await resolveDialog.locator('.fui-DialogContent').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       if (lang === 'en') expect(await visibleTextExcludingOtherLang(page, 'en')).not.toMatch(JAPANESE);
       await page.getByTestId('dlv-resolve-apply').dblclick();
       if (lang === 'en') await page.setViewportSize({ width: 390, height: 844 });

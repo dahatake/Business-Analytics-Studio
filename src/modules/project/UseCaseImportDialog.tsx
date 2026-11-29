@@ -33,7 +33,7 @@ function Surface({ candidates, onApply, onSkip }: { candidates: UseCaseCandidate
   const sep = lang === 'ja' ? '、' : ', ';
 
   return (
-    <DialogSurface className="proj-uc-import-surface" data-testid="proj-uc-import-dialog" aria-describedby="proj-uc-import-intro">
+    <DialogSurface className="proj-uc-import-surface form-surface" data-testid="proj-uc-import-dialog" aria-describedby="proj-uc-import-intro">
       <DialogBody>
         <DialogTitle>{t('proj.ucImport.title')}</DialogTitle>
         <DialogContent>

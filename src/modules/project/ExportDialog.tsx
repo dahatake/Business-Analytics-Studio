@@ -90,7 +90,7 @@ function ExportSurface({ presetTheme, onClose }: { presetTheme: string | null; o
   }
 
   return (
-    <DialogSurface className="proj-export-surface" data-testid="proj-export-dialog">
+    <DialogSurface className="proj-export-surface form-surface" data-testid="proj-export-dialog">
       <DialogBody>
         <DialogTitle>{t('proj.export.title')}</DialogTitle>
         <DialogContent className="proj-export-content">

@@ -15,7 +15,7 @@ export function RenameDialog({ open, initial, onClose, onSave }: { open: boolean
   useEffect(() => setName(initial), [initial, open]);
   return (
     <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+      <DialogSurface className="form-surface">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -72,7 +72,7 @@ export function PickerDialog({ open, onClose, onPick }: { open: boolean; onClose
   }, [q, audience]);
   return (
     <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+      <DialogSurface className="form-surface">
         <DialogBody>
           <DialogTitle>{t('ink.picker.title')}</DialogTitle>
           <DialogContent>
@@ -118,7 +118,7 @@ export function ConnectDialog({ open, items, onClose, onConnect }: { open: boole
   const invalid = !from || !to || from === to;
   return (
     <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+      <DialogSurface className="form-surface">
         <DialogBody>
           <DialogTitle>{t('ink.connect.title')}</DialogTitle>
           <DialogContent className="ink-connect">

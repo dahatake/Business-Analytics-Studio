@@ -41,7 +41,6 @@
 .ai-dl dd { margin: 0; overflow-wrap: anywhere; }
 
 /* The AI settings dialog renders the same content as /ai-settings, stacked in one column */
-.ai-settings-dialog { width: min(960px, calc(100vw - 32px)); max-width: min(960px, calc(100vw - 32px)); }
 .ai-settings-body .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .ai-settings-body > p { margin: 0; }
 .settings-tabs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 16px; align-items: start; }

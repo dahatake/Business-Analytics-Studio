@@ -675,7 +675,7 @@ export function DraftDialog() {
   return (
     <>
     <Dialog open onOpenChange={(_, d) => { if (!d.open) close(); }}>
-      <DialogSurface className="dlv-draft-surface" data-testid="dlv-draft-dialog">
+      <DialogSurface className="dlv-draft-surface form-surface" data-testid="dlv-draft-dialog">
         <DialogBody>
           <DialogTitle>{t('dlv.draft.title', { name: t(deliverableNameKey(step)) })}</DialogTitle>
           <DialogContent>

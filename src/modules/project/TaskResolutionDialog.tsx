@@ -16,16 +16,16 @@ import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { batchSourceStamp } from './batchDraft.ts';
 import { evaluateStep, normalizeDeliverables, resultKey, STEP_DEFS, todoKey } from './deliverables.ts';
 import { Refs, todoHref, useCheckContext } from './deliverablesUi.tsx';
-import { useDeliverables, useProjTransient, useProjUi } from './stores.ts';
+import { useDeliverables, useKpis, useProjTransient, useProjUi } from './stores.ts';
 import {
   CHOICE_FIELDS, CHOICE_VALUES, choiceBasis, chosenValue, completeResolution, generateResolution, humanDescription, ownerRoleBasis, NUMBER_FIELDS, previewResolution, repairDescription, repairOptions, resolutionRequest, resolutionTodo, suggestOwner, valueBasis,
   RESOLUTION_GUIDANCE_MAX, ResolutionResponseError, type HumanField, type HumanValues, type OwnerSuggestion, type RepairOption,
   type CompletedProposal, type ResolutionInput, type ResolutionProposal,
 } from './taskResolution.ts';
-import { resolutionTransport } from './taskDrafts.ts';
+import { resolutionTransport, ruleChoice } from './taskDrafts.ts';
 import { discardTaskDraft } from './taskDraftCommit.ts';
 
-type ReadyResolution = { input: ResolutionInput; options: RepairOption[]; proposal: CompletedProposal; stamp: string };
+type ReadyResolution = { input: ResolutionInput; options: RepairOption[]; proposal: CompletedProposal; stamp: string; local?: boolean };
 /** What the reviewer typed for a KPI draft, kept as text so partial input such as "1." survives re-rendering. */
 type HumanInput = Partial<Record<HumanField, string>>;
 const OTHER = '__other';
@@ -57,9 +57,24 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
   const audience = useSettings((s) => s.audience);
   const close = useProjTransient((s) => s.closeResolution);
   const uid = useId();
+  const step = Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === todoId))!.step;
+  const input: ResolutionInput = { step, ctx, lang, audience, todoId };
   const [initialTarget] = useState(() => ({ scope, audience, lang }));
-  const [ready, setReady] = useState<ReadyResolution | null>(null);
-  const [choiceId, setChoiceId] = useState('');
+  const [ready, setReady] = useState<ReadyResolution | null>(() => {
+    const options = repairOptions(input);
+    if (todoId !== 'kpi-coverage' && !options.some((o) => o.kind === 'create' && !o.evidenceIds.length)) return null;
+    const draft = ruleChoice(input, options);
+    if (!draft.optionIds.length) return null;
+    return {
+      input, options, stamp: batchSourceStamp(), local: true,
+      proposal: {
+        choices: [{ ...draft, id: 'bas-draft', label: t('dlv.resolve.localDraft'), rationale: t('dlv.td.ruleWhy') }],
+        recommendedId: 'bas-draft', reasoning: t('dlv.resolve.localNote'), missingInformation: [],
+        unreachable: [], uncovered: [], completion: { rounds: 0 },
+      },
+    };
+  });
+  const [choiceId, setChoiceId] = useState(() => ready?.proposal.recommendedId ?? '');
   const [otherText, setOtherText] = useState('');
   const [humanRaw, setHumanRaw] = useState<Record<string, HumanInput>>({});
   const [progress, setProgress] = useState<{ stage: AiStage; startedAt?: number } | null>(null);
@@ -70,10 +85,8 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
   const running = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const successRef = useRef<HTMLDivElement>(null);
-  const step = Object.values(STEP_DEFS).find((def) => def.todos.some((todo) => todo.id === todoId))!.step;
-  const input: ResolutionInput = { step, ctx, lang, audience, todoId };
   const result = resolutionTodo(input);
-  // Without a grounded draft there is nothing to approve, so Copilot is not called at all.
+  // Hidden or unsupported targets remain unavailable; visible issues do not require sources to draft a proposal.
   const draftable = useMemo(() => repairOptions({ step, ctx, lang, audience, todoId }).length > 0, [step, ctx, lang, audience, todoId]);
   // Owners are chosen locally and never sent to Copilot; an external audience only sees shareable people.
   const people = useMemo(() => ctx.pack.pack.entities.filter((e) => e.kind === 'person' && (audience === 'internal' || e.classification === 'shareable')), [ctx, audience]);
@@ -185,8 +198,9 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
       await commitPackChanges(plan.changes, scope, ready.input.ctx.pack);
       assertStamp(nonPackStamp, false);
       if (currentScope() !== scope) throw new Error(t('dlv.resolve.changed'));
+      if (plan.kpi !== ready.input.ctx.kpi) useKpis.getState().set(plan.kpi);
       data = plan.changes.length ? normalizeDeliverables(useDeliverables.getState().value) : plan.deliverables;
-      const checked = evaluateStep(step, { ...ready.input.ctx, pack: loaded, deliverables: data }).find((r) => r.todo.id === todoId)!;
+      const checked = evaluateStep(step, { ...ready.input.ctx, pack: loaded, deliverables: data, kpi: plan.kpi }).find((r) => r.todo.id === todoId)!;
       const missing = ready.proposal.missingInformation.length ? [t('dlv.resolve.missing'), ...ready.proposal.missingInformation].join('\n') : '';
       const comparison = choice.id === recommended.id ? t('dlv.resolve.recordIsRecommended') : t('dlv.resolve.recordRecommended', { label: recommended.label });
       const values = plan.selected.map((option) => humanDescription(option, ready.input, plan.drafts[option.id], human[option.id], owners[option.id])).filter(Boolean);
@@ -285,7 +299,7 @@ export function TaskResolutionDialog({ todoId }: { todoId: string }) {
             {ready && recommended && !applied && (
               <>
                 <div className="dlv-resolve-recommendation" data-testid="dlv-resolve-recommendation">
-                  <strong>{t('dlv.resolve.recommendation', { label: recommended.label })}</strong>
+                  <strong>{ready.local ? recommended.label : t('dlv.resolve.recommendation', { label: recommended.label })}</strong>
                   <p className="proj-prewrap" data-testid="dlv-resolve-reasoning">{ready.proposal.reasoning}</p>
                 </div>
                 {ready.proposal.completion.rounds > 0 && <p role="status" data-testid="dlv-resolve-rounds">{t('dlv.resolve.rounds', { n: String(ready.proposal.completion.rounds) })}</p>}

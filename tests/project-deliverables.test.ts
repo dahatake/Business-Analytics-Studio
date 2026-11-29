@@ -22,6 +22,7 @@ import { buildSolutionDoc } from '../src/modules/project/solutionDocs.ts';
 import { simulateTaskImpact } from '../src/modules/project/taskImpact.ts';
 import { stepDashboard } from '../src/modules/project/stepDashboard.ts';
 import { completeResolution, COMPLETE_MARK, humanDescription, parseResolution, previewResolution, repairDescription, repairOptions, requestResolution, resolutionRequest, suggestOwner, unsupportedNumbers, valueBasis, type EntityDraft, type RepairOption, type ResolutionInput } from '../src/modules/project/taskResolution.ts';
+import { ruleChoice } from '../src/modules/project/taskDrafts.ts';
 
 const TODAY = '2026-11-09';
 const clone = () => JSON.parse(JSON.stringify(samplePack)) as typeof samplePack;
@@ -188,7 +189,7 @@ describe('Copilot task repairs', () => {
     expect(parseResolution(JSON.stringify(example), options).choices).toHaveLength(2);
   });
 
-  it('never proposes unsourced or hidden relationships, and drafts new entities only for sourced, visible issues', () => {
+  it('never proposes unsupported or hidden relationships, but drafts proposals for visible issues without sources', () => {
     const input = missingLinks();
     const raw = clone();
     raw.entities = raw.entities.map((e) => e.kind === 'kpi' ? { ...e, sourceIds: [] } : e.kind === 'issue' ? { ...e, kpiIds: [] } : e);
@@ -204,7 +205,83 @@ describe('Copilot task repairs', () => {
     expect(repairOptions({ ...input, todoId: 'define-decision' })).toEqual([]);
     const unsourcedIssues = clone();
     unsourcedIssues.entities = unsourcedIssues.entities.filter((e) => e.kind !== 'kpi').map((e) => e.kind === 'issue' ? { ...e, kpiIds: [], sourceIds: [] } : e);
-    expect(repairOptions({ ...input, ctx: demoCtx({ pack: loadPack(unsourcedIssues) }) })).toEqual([]);
+    const bareInput = { ...input, ctx: demoCtx({ pack: loadPack(unsourcedIssues) }) };
+    const bareOptions = repairOptions(bareInput);
+    expect(creates(bareOptions)).toHaveLength(5);
+    expect(bareOptions.every((o) => !o.evidenceIds.length)).toBe(true);
+    const draft = ruleChoice(bareInput, bareOptions);
+    const preview = previewResolution(bareInput, draft, bareOptions, 'now');
+    expect(preview.missing).toEqual([]);
+    expect(preview.result!.done).toBe(true);
+    expect(preview.changes.filter((c) => c.op === 'upsert' && c.entity.kind === 'kpi')).toHaveLength(5);
+    expect(Object.values(draft.drafts).every((d) => d.description.ja.includes('BAS の仮置き') && d.provisional?.length)).toBe(true);
+    expect(resolutionRequest(bareInput, bareOptions).prompt).toContain('you MUST still draft it from the issue');
+  });
+
+  it('registers existing linked KPIs in the project without duplicating entities or overwriting project values', () => {
+    const raw = clone();
+    raw.entities = raw.entities.map((e) => e.kind === 'issue' ? { ...e, sourceIds: [] } : e);
+    const ctx = demoCtx({ pack: loadPack(raw) });
+    ctx.kpi = { ...ctx.kpi, kpis: ctx.kpi.kpis.filter((k) => k.id === 'kpi-lead-time').map((k) => ({ ...k, current: 17 })) };
+    const input: ResolutionInput = { ctx, step: 'kpi', todoId: 'kpi-coverage', lang: 'ja', audience: 'internal' };
+    const options = repairOptions(input);
+    const draft = ruleChoice(input, options);
+    expect(draft.optionIds.every((id) => options.find((o) => o.id === id)?.kind === 'link')).toBe(true);
+    expect(draft.optionIds.every((id) => options.find((o) => o.id === id)!.evidenceIds.length > 0)).toBe(true);
+    const preview = previewResolution(input, draft, options, '2026-11-29T00:00:00Z');
+    expect(preview.result!.done).toBe(true);
+    expect(preview.kpi.kpis.find((k) => k.id === 'kpi-lead-time')!.current).toBe(17);
+    expect(new Set(preview.kpi.kpis.map((k) => k.id)).size).toBe(preview.kpi.kpis.length);
+    expect(preview.changes).toEqual([]);
+    expect(preview.kpi.okrs).toBe(ctx.kpi.okrs);
+    const request = resolutionRequest(input, options);
+    expect(request.prompt).toContain('Search the supplied sources');
+    expect(request.entities!.some((e) => e.kind === 'source')).toBe(true);
+    expect(ctx.kpi.kpis).toHaveLength(1);
+  });
+
+  it('creates and registers a complete provisional KPI for every unmeasured, unsourced issue', () => {
+    const raw = clone();
+    raw.entities = raw.entities.filter((e) => e.kind !== 'kpi' && e.kind !== 'solution' && e.kind !== 'initiative')
+      .map((e) => e.kind === 'issue' ? { ...e, sourceIds: [], kpiIds: [] } : e);
+    const ctx = demoCtx({ pack: loadPack(raw), kpi: { kpis: [], okrs: [] } });
+    const input: ResolutionInput = { ctx, step: 'kpi', todoId: 'kpi-coverage', lang: 'ja', audience: 'internal' };
+    const options = repairOptions(input);
+    const draft = ruleChoice(input, options);
+    const preview = previewResolution(input, draft, options, '2026-11-29T00:00:00Z');
+    expect(preview.missing).toEqual([]);
+    expect(preview.result!.done).toBe(true);
+    expect(preview.kpi.kpis).toHaveLength(5);
+    for (const kpi of preview.kpi.kpis) {
+      expect(kpi).toMatchObject({ origin: 'proposed', reviewedAt: '2026-11-29T00:00:00Z', sourceIds: [] });
+      expect([kpi.baseline, kpi.current, kpi.target].every(Number.isFinite)).toBe(true);
+      const option = options.find((o) => o.kind === 'create' && o.newId === kpi.id)!;
+      expect(valueBasis(input, option, draft.drafts[option.id], undefined, 'baseline')).toBe('provisional');
+    }
+    expect(ctx.kpi.kpis).toEqual([]);
+    const external = { ...input, audience: 'external' as const };
+    expect(resolutionRequest(external, repairOptions(external)).prompt).not.toContain('issue-skills');
+  });
+
+  it('fills every uncovered KPI registration target when Copilot completion gives no drafts', async () => {
+    const input: ResolutionInput = { ...missingLinks(), step: 'kpi', todoId: 'kpi-coverage', ctx: { ...missingLinks().ctx, kpi: { kpis: [], okrs: [] } } };
+    const options = creates(repairOptions(input));
+    const first = options[0]!.id;
+    const proposal = parseResolution(JSON.stringify(response([
+      choice('a', [first], { drafts: { [first]: kpiDraft } }),
+      choice('b', [first], { drafts: { [first]: kpiDraft }, rationale: 'Confirm the measurement method first.' }),
+    ])), options);
+    const completed = await completeResolution(input, options, proposal, {
+      owner: () => undefined, ask: async () => JSON.stringify({ optionIds: [], completed: {} }),
+    });
+    expect(completed.uncovered).toEqual([]);
+    expect(completed.unreachable).toEqual([]);
+    for (const choice of completed.choices) {
+      const preview = previewResolution(input, choice, options, 'now');
+      expect(preview.result!.done).toBe(true);
+      expect(preview.kpi.kpis).toHaveLength(5);
+      expect(choice.added).toHaveLength(4);
+    }
   });
 
   it('turns an approved KPI draft into linked data only after a person supplies the measured values and an owner', () => {

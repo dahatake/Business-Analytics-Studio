@@ -130,6 +130,57 @@ test.describe('Copilot task resolution', () => {
   }
 
   for (const lang of ['ja', 'en'] as const) {
+    for (const unsourced of [false, true]) {
+      test(`KPI registration always offers a draft and persists approval (${lang}, ${unsourced ? 'unsourced' : 'existing'})`, async ({ page }) => {
+        const { requests } = await prepare(page, lang, unsourced ? 'newKpi' : 'failure');
+        const upserts = samplePack.entities.flatMap((e): object[] => e.kind === 'issue'
+          ? [{ ...e, ...(unsourced ? { kpiIds: [], sourceIds: [] } : {}) }]
+          : unsourced && e.kind === 'kpi' ? [{ ...e, sourceIds: [] }] : []);
+        await seedDeviceData(page, {
+          'bas.scope.demo.pack.edits': JSON.stringify({ upserts, deleted: [], regions: [] }),
+          'bas.scope.demo.proj.kpi': JSON.stringify({ kpis: [], okrs: [] }),
+        });
+        await page.goto('/#/deliverables?step=kpi');
+        await page.reload();
+        const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-kpi-coverage');
+        await expect(todo).toHaveAttribute('data-done', 'false');
+        await todo.getByTestId('dlv-resolve-kpi-coverage').click();
+        await expect(page.getByTestId('dlv-resolve-no-draftable')).toHaveCount(0);
+        await expect(page.getByTestId('dlv-resolve-recommendation')).toContainText(lang === 'ja' ? 'BAS の仮置きドラフト' : 'BAS provisional draft');
+        await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
+        if (unsourced) {
+          await expect(page.getByTestId('dlv-resolve-human-kpi-draft-lead-time-baseline')).toHaveValue('100');
+          await expect(page.getByTestId('dlv-resolve-human-kpi-draft-lead-time-baseline-field')).toHaveAttribute('data-basis', 'provisional');
+        } else {
+          await expect(page.getByTestId('dlv-resolve-edits-bas-draft')).toContainText(lang === 'ja' ? 'リードタイム' : 'lead time');
+        }
+        await generate(page);
+        if (unsourced) {
+          await expect(page.getByTestId('dlv-resolve-radio-new-kpi')).toBeChecked();
+          await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
+          expect(requests[0]).toContain('[bas-proj:resolve:kpi-coverage]');
+          expect(requests[0]).toContain('you MUST still draft it from the issue');
+        } else {
+          await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
+          await expect(page.getByTestId('dlv-resolve-edits-bas-draft')).toBeVisible();
+          await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
+        }
+        await page.getByTestId('dlv-resolve-apply').click();
+        await expect(page.getByTestId('dlv-resolve-success')).toBeVisible();
+        const data = await deviceSnapshot(page);
+        const saved = data.records['bas.scope.demo.proj.kpi']?.value;
+        if (typeof saved !== 'string') throw new Error('Expected saved project KPIs');
+        const kpi = JSON.parse(saved) as { kpis: { id: string; sourceIds: string[]; origin: string }[] };
+        expect(kpi.kpis.length).toBeGreaterThanOrEqual(5);
+        if (unsourced) expect(kpi.kpis.every((k) => k.origin === 'proposed' && !k.sourceIds.length)).toBe(true);
+        else expect(kpi.kpis.some((k) => k.id === 'kpi-lead-time')).toBe(true);
+        await page.reload();
+        await expect(todo).toHaveAttribute('data-done', 'true');
+      });
+    }
+  }
+
+  for (const lang of ['ja', 'en'] as const) {
     test(`repairs the actual data after approval and persists the rechecked result (${lang})`, async ({ page }) => {
       const { requests, todo } = await prepare(page, lang);
       const draftText = lang === 'ja' ? '確認待ちの影響のドラフト' : 'Impact draft awaiting review';
@@ -426,23 +477,20 @@ test.describe('Copilot task resolution', () => {
     expect(upserts.find((e) => e.id === 'kpi-draft-cash')).toMatchObject({ kind: 'kpi', scale: 'ratio' });
   });
 
-  test('D-49: items Copilot left without any draft are listed, and after approval the rest is drafted with one click', async ({ page }) => {
+  test('D-49: items Copilot left without any draft receive provisional drafts and resolve with one approval', async ({ page }) => {
     const { requests, todo } = await prepare(page, 'ja', 'partial');
     await todo.getByTestId('dlv-resolve-define-kpi-link').click();
     await generate(page);
-    await expect(page.getByTestId('dlv-resolve-uncovered')).toContainText('Copilot は次の項目の変更を作成しませんでした');
-    expect(requests.filter((p) => p.startsWith('[bas-proj:resolve-complete:'))).toHaveLength(2);
-    await page.getByTestId('dlv-resolve-apply').click();
-    await expect(page.getByTestId('dlv-resolve-result')).toContainText('まだ未解決です');
-    await expect(page.getByTestId('dlv-resolve-success')).toHaveCount(0);
-    await expect(todo).toHaveAttribute('data-done', 'false');
-    await expect(page.getByTestId('dlv-resolve-continue')).toHaveText('残りの不足を Copilot で作成');
-    expect(await scan(page)).toEqual([]);
-    await page.getByTestId('dlv-resolve-continue').click();
     await expect(page.getByTestId('dlv-resolve-uncovered')).toHaveCount(0);
+    await expect(page.getByTestId('dlv-resolve-added-new-kpi-later')).toContainText('4 件の変更を追加');
+    expect(requests.filter((p) => p.startsWith('[bas-proj:resolve-complete:'))).toHaveLength(2);
     await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
     await page.getByTestId('dlv-resolve-apply').click();
+    await expect(page.getByTestId('dlv-resolve-success')).toBeVisible();
     await expect(page.getByTestId('dlv-resolve-result')).toContainText('解消を確認');
+    await expect(todo).toHaveAttribute('data-done', 'true');
+    expect(await scan(page)).toEqual([]);
+    await page.reload();
     await expect(todo).toHaveAttribute('data-done', 'true');
   });
 

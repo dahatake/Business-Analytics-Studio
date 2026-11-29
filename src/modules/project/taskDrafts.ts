@@ -33,7 +33,7 @@ import {
 } from './deliverables.ts';
 import type { Classification, DiscussionData } from './model.ts';
 import {
-  choiceBasis, completeResolution, generateResolution, NUMBER_FIELDS, ownerRoleBasis, previewResolution, provisionalDraft, repairOptions, suggestOwner,
+  choiceBasis, completeResolution, generateResolution, NUMBER_FIELDS, ownerRoleBasis, previewResolution, provisionalEntityDraft, repairOptions, suggestOwner,
   unsupportedNumbers, valueBasis, type EntityDraft, type RepairOption, type ResolutionInput, type ResolutionTransport,
 } from './taskResolution.ts';
 import { buildSolutionDoc } from './solutionDocs.ts';
@@ -481,6 +481,10 @@ function previewOps(input: ResolutionInput, options: RepairOption[], choice: { o
     states[ops.length] = ruleIds.has(option.id) || !choice.texts?.[option.id] ? 'provisional' : 'estimate';
     ops.push({ op: 'field', step: option.step, field: option.field, text: option.text });
   }
+  for (const kpi of preview.kpi.kpis.filter((k) => !input.ctx.kpi.kpis.some((p) => p.id === k.id))) {
+    states[ops.length] = kpi.origin === 'proposed' ? 'provisional' : 'evidence';
+    ops.push({ op: 'kpi', value: kpi });
+  }
   return ops.length ? { ops, states, rationale: '' } : null;
 }
 
@@ -494,7 +498,7 @@ const overlap = (a: string, b: string) => {
  * BAS's rule when Copilot gave nothing usable: for each item the check names, the supported link with the most words in
  * common with it, else a new cause / KPI written from the item itself with every value provisional (D-46, D-49).
  */
-function ruleChoice(input: ResolutionInput, options: RepairOption[]): { optionIds: string[]; drafts: Record<string, EntityDraft> } {
+export function ruleChoice(input: ResolutionInput, options: RepairOption[]): { optionIds: string[]; drafts: Record<string, EntityDraft> } {
   const targets = new Map<string, RepairOption[]>();
   for (const option of options) {
     const key = option.kind === 'link' ? `entity:${option.entityId}` : option.kind === 'create' ? `entity:${option.issueId}` : `field:${option.step}:${option.field}`;
@@ -512,18 +516,14 @@ function ruleChoice(input: ResolutionInput, options: RepairOption[]): { optionId
       .map((o) => ({ o, score: overlap(text(o.entityId), text(o.relatedId)) }))
       .sort((a, b) => b.score - a.score || a.o.id.localeCompare(b.o.id));
     const field = group.find((o) => o.kind === 'field');
-    if (links[0] && (links[0].score > 0 || !create)) optionIds.push(links[0].o.id);
+    const alreadyLinked = links.find(({ o }) => {
+      const issue = input.ctx.pack.byId.get(o.entityId);
+      return input.todoId === 'kpi-coverage' && issue?.kind === 'issue' && issue.kpiIds.includes(o.relatedId);
+    });
+    if (alreadyLinked) optionIds.push(alreadyLinked.o.id);
+    else if (links[0] && (links[0].score > 0 || !create)) optionIds.push(links[0].o.id);
     else if (create?.kind === 'create') {
-      const issue = input.ctx.pack.byId.get(create.issueId)!;
-      const base: EntityDraft = create.entityKind === 'cause'
-        ? { name: both((l) => tr(l, 'dlv.td.ruleCauseName', { issue: issue.name[l] })), description: both((l) => tr(l, 'dlv.td.ruleCauseDesc', { issue: issue.name[l] })) }
-        : {
-          name: both((l) => tr(l, 'dlv.td.ruleKpiName', { issue: issue.name[l] })), description: both((l) => tr(l, 'dlv.td.ruleKpiDesc', { issue: issue.name[l] })),
-          unit: both((l) => tr(l, 'dlv.td.ruleKpiUnit')), period: both((l) => tr(l, 'dlv.td.ruleKpiPeriod')),
-        };
-      drafts[create.id] = create.entityKind === 'kpi'
-        ? provisionalDraft(input, create, base, ['scale', 'direction', 'baseline', 'current', 'target', 'ownerRole'])
-        : base;
+      drafts[create.id] = provisionalEntityDraft(input, create);
       optionIds.push(create.id);
     } else if (field) optionIds.push(field.id);
   }

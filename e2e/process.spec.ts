@@ -178,6 +178,38 @@ test.describe('FR-380 business process', () => {
     }
   });
 
+  test('FR-388: popovers and the step editor work above a full-screen panel and Esc closes them before the panel', async ({ page }) => {
+    await open(page, '/process?state=toBe&level=steps&sel=st-ship', { lang: 'en' });
+    // The rationale popover renders inside the full-screen panel and Esc closes only the popover.
+    const map = page.getByTestId('bp-map-panel');
+    await page.getByTestId('bp-map-panel-fullscreen').click();
+    await map.getByRole('button', { name: 'Why this visual' }).click();
+    const why = page.locator('.rationale-surface');
+    await expect(why).toBeVisible();
+    expect(await map.evaluate((el) => !!el.querySelector('.rationale-surface'))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(why).toHaveCount(0);
+    await expect(map).toHaveAttribute('data-fullscreen', 'true');
+    await page.keyboard.press('Escape');
+    await expect(map).toHaveAttribute('data-fullscreen', 'false');
+
+    const detail = page.getByTestId('bp-detail');
+    await page.getByTestId('bp-detail-fullscreen').click();
+    await expect(detail).toHaveAttribute('data-fullscreen', 'true');
+    // The step editor opens on top of the full-screen panel; Esc closes the editor, then the panel.
+    await page.getByTestId('bp-edit-step').click();
+    const editor = page.getByTestId('bp-editor');
+    await expect(editor).toBeVisible();
+    const box = (await editor.boundingBox())!;
+    expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('[data-testid="bp-editor"]'), [box.x + box.width / 2, box.y + 24])).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(editor).toHaveCount(0);
+    await expect(detail).toHaveAttribute('data-fullscreen', 'true');
+    await page.keyboard.press('Escape');
+    await expect(detail).toHaveAttribute('data-fullscreen', 'false');
+    await expect(page.getByTestId('bp-detail-fullscreen')).toBeFocused();
+  });
+
   test('hover and focus show the same summary card; Escape closes it', async ({ page }) => {
     await open(page, '/process?level=steps', { lang: 'en' });
     const step = page.getByTestId('bp-step-st-stock-check');

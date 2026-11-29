@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AiRequest } from '../../ai/client.ts';
+import { parseModelOutput } from '../../ai/modelJson.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { extractJson } from '../../data/jsonExtract.ts';
 import type { Entity, EntityOf } from '../../data/schema.ts';
@@ -196,7 +197,7 @@ export class GeneralResolutionError extends Error {
 export function parseGeneralResolution(text: string, grounding: GeneralGrounding, candidates: ContributionCandidate[] = []) {
   const extracted = extractJson(text);
   if (extracted.errors.length || extracted.values.length !== 1) throw new GeneralResolutionError('json');
-  const parsed = GeneralAnswerSchema.safeParse(extracted.values[0]);
+  const parsed = parseModelOutput(GeneralAnswerSchema, extracted.values[0]);
   if (!parsed.success) throw new GeneralResolutionError('schema');
   const allowed = new Set(grounding.sources.map((source) => source.id));
   if (parsed.data.sourceIds.some((id) => !allowed.has(id))) throw new GeneralResolutionError('citation');

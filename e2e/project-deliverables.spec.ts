@@ -329,7 +329,7 @@ test.describe('Copilot task resolution', () => {
       await page.reload();
       if (lang === 'ja') await page.evaluate(() => { window.location.hash = '/deliverables?step=asis&target=dlv-fields'; });
       await expect(todo).toHaveAttribute('data-done', 'false');
-      await expect(todo.getByRole('link', { name: lang === 'ja' ? /対応する:/ : /Work on it:/ })).toBeVisible();
+      await expect(todo.getByRole('link', { name: lang === 'ja' ? /^対応する(（入力画面）)?:/ : /^Work on it( \(open inputs\))?:/ })).toBeVisible();
       const resolve = todo.getByTestId('dlv-resolve-define-kpi-link');
       await expect(resolve).toHaveText(lang === 'ja' ? 'Copilotで解決' : 'Resolve with Copilot');
       await resolve.click();

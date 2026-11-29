@@ -11,6 +11,10 @@ export async function scan(page: Page, selector?: string) {
     // Fluent UI's focus manager (Tabster) injects aria-hidden focus-redirect sentinels at <body>; known axe false positive.
     .exclude('[data-tabster-dummy]');
   if (selector) builder.include(selector);
+  // Check what people read: the settled frame, not a fading entrance (finite animations only; spinners loop forever).
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .map((a) => a.finished.catch(() => undefined))));
   const result = await builder.analyze();
   return result.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.slice(0, 3).map((n) => n.target.join(' ')) }));
 }

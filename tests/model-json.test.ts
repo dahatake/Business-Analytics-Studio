@@ -131,6 +131,7 @@ describe('every model answer passes the shared boundary (src/ai/modelJson.ts)', 
     .filter((f) => f.path !== 'src/ai/modelJson.ts');
   /** Modules that call a model but validate only data that already passed the boundary (the loaded or normalized pack). */
   const NOT_MODEL_OUTPUT: Record<string, string> = {
+    'src/modules/project/GeneralTaskResolutionDialog.tsx': 'zod checks only the user\'s edited local task operations',
     'src/modules/project/KpiAdoptUi.tsx': 'zod checks only the loaded pack OKR',
     'src/modules/project/kpiAutoDraft.ts': 'zod checks only the loaded pack OKR',
     'src/modules/project/PackGenerateDialog.tsx': 'zod checks only the user\'s news request',

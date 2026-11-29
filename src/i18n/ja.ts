@@ -74,6 +74,8 @@ export const coreJa = {
   'audience.external': '社外向け表示',
   'audience.help': '社外向け表示では、社外秘の項目と金額などの社外秘の値を隠します。',
   'motion.reduceShort': '動きを減らす',
+  'motion.fullHelp': '通常の演出：画面の登場、グラフの描画、戦略のつながりをたどる光。選ぶと動きを止め、値と状態はそのまま表示します。',
+  'motion.reducedHelp': '動きを軽減中：画面・グラフは即時表示し、光の流れと背景の動きを停止しています。選ぶと通常の演出に戻ります。',
   'sound.short': 'サウンド',
 
   'opening.label': 'オープニング',

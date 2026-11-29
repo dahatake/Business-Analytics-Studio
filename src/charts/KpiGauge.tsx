@@ -3,7 +3,7 @@ import * as d3 from 'd3';
 import { ArrowDown16Regular, ArrowUp16Regular, Info16Regular } from '@fluentui/react-icons';
 import type { EntityOf } from '../data/schema.ts';
 import { useI18n } from '../i18n/index.ts';
-import { useReducedMotion, motionMs } from '../state/motion.ts';
+import { useReducedMotion } from '../state/motion.ts';
 import { chooseKpiVisual, kpiProgress, kpiStatus } from '../domain/kpi.ts';
 import { EntityRef } from '../ui/EntityRef.tsx';
 
@@ -21,13 +21,23 @@ function Ring({ kpi, label }: { kpi: Kpi; label: string }) {
     const arc = d3.arc<{ end: number }>().innerRadius(38).outerRadius(48).cornerRadius(5).startAngle(0).endAngle((d) => d.end);
     const clamped = Math.max(0, Math.min(1, progress));
     const path = svg.select<SVGPathElement>('path.value');
+    path.interrupt();
     const previous = (path.datum() as { end: number } | undefined)?.end ?? 0;
-    path.datum({ end: clamped * Math.PI * 2 })
-      .transition().duration(motionMs(reduced, 1100)).ease(d3.easeCubicOut)
-      .attrTween('d', (d) => {
-        const i = d3.interpolate(previous, d.end);
-        return (t) => arc({ end: i(t) }) ?? '';
+    const end = clamped * Math.PI * 2;
+    if (reduced) {
+      path.datum({ end }).attr('d', arc({ end }) ?? '');
+    } else {
+      path.transition().duration(1100).ease(d3.easeCubicOut)
+      .attrTween('d', () => {
+        const i = d3.interpolate(previous, end);
+        return (t) => {
+          const frame = { end: i(t) };
+          path.datum(frame);
+          return arc(frame) ?? '';
+        };
       });
+    }
+    return () => { path.interrupt(); };
   }, [progress, reduced]);
   return (
     <svg ref={ref} viewBox="-55 -55 110 110" className="kpi-ring" role="img" aria-label={label}>
@@ -55,9 +65,16 @@ function Bullet({ kpi, label }: { kpi: Kpi; label: string }) {
     svg.select('line.baseline').attr('x1', x(kpi.baseline)).attr('x2', x(kpi.baseline));
     const lo = Math.min(kpi.baseline, kpi.current);
     const bar = svg.select<SVGRectElement>('rect.value');
-    bar.attr('x', x(kpi.baseline)).attr('width', 0)
-      .transition().duration(motionMs(reduced, 900)).ease(d3.easeCubicOut)
-      .attr('x', x(lo)).attr('width', Math.abs(x(kpi.current) - x(kpi.baseline)));
+    bar.interrupt();
+    const width = Math.abs(x(kpi.current) - x(kpi.baseline));
+    if (reduced) {
+      bar.attr('x', x(lo)).attr('width', width);
+    } else {
+      bar.attr('x', x(kpi.baseline)).attr('width', 0)
+        .transition().duration(900).ease(d3.easeCubicOut)
+        .attr('x', x(lo)).attr('width', width);
+    }
+    return () => { bar.interrupt(); };
   }, [kpi, reduced, fmt]);
   return (
     <svg ref={ref} viewBox="0 0 220 70" className="kpi-bullet" role="img" aria-label={label}>

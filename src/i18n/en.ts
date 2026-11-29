@@ -75,6 +75,8 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'audience.external': 'External view',
   'audience.help': 'The external view hides confidential items and confidential values such as amounts.',
   'motion.reduceShort': 'Reduce motion',
+  'motion.fullHelp': 'Full presentation: screen entrances, chart drawing and light tracing strategy connections. Select to stop motion while keeping values and states visible.',
+  'motion.reducedHelp': 'Reduced motion: screens and charts appear immediately; flowing light and background movement are stopped. Select to restore the full presentation.',
   'sound.short': 'Sound',
 
   'opening.label': 'Opening',

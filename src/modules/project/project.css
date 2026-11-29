@@ -2,7 +2,13 @@
 
 .proj-topbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .proj-target-button { max-width: 300px; }
+.proj-target-button:has(.proj-company-logo) { max-width: min(100%, 480px); }
 .proj-target-button .fui-MenuButton__content, .proj-target-button > span { min-width: 0; }
+.proj-target-button .fui-MenuButton__content { display: flex; align-items: center; gap: 4px; }
+.proj-company-logo { display: inline-flex; flex-shrink: 0; border-radius: var(--borderRadiusSmall); }
+.proj-company-logo[data-background="light"] { background: #FFFFFF; }
+.proj-company-logo[data-background="dark"] { background: #292929; }
+.proj-company-logo img { display: block; flex-shrink: 0; }
 .proj-target-prefix { color: var(--colorNeutralForeground3); margin-inline-end: 4px; }
 .proj-target-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; display: inline-block; vertical-align: bottom; }
 
@@ -749,6 +755,11 @@
 .step-chart-bar.is-plan, .step-chart-swatch.is-plan { background: var(--colorNeutralBackground5); border: 1px solid var(--colorNeutralStrokeAccessible); overflow: hidden; }
 .step-chart-bar.is-conflict { border: 2px dashed var(--colorPaletteRedBorder2); }
 .step-chart-fill { position: absolute; left: 0; top: 0; bottom: 0; }
+[data-motion='full'] .step-chart-bar:not(.dec-dumbbell), [data-motion='full'] .step-chart-fill {
+  transform-origin: left;
+  animation: grow var(--durationUltraSlow) var(--curveDecelerateMax) both;
+  transition: width var(--durationSlow) var(--curveDecelerateMid), left var(--durationSlow) var(--curveDecelerateMid);
+}
 .step-chart-band, .step-chart-swatch.is-band { background: var(--colorBrandBackground2); border: 1px solid var(--colorBrandStroke1); box-sizing: border-box; }
 .step-chart-band { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; }
 .step-chart-mark { position: absolute; top: -3px; bottom: -3px; width: 0; margin-left: -1px; }

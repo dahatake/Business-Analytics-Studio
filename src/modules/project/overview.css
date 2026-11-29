@@ -22,6 +22,40 @@
 .strategy-node.is-draft { stroke-dasharray: 6 4; fill: var(--colorNeutralBackground1); }
 .strategy-draft-badge { fill: var(--colorPaletteMarigoldForeground2); font-size: 12px; font-weight: 600; }
 .strategy-link.draft { stroke: var(--colorPaletteMarigoldBorder2); stroke-dasharray: 3 4; }
+.strategy-lane-surface { fill: var(--colorBrandBackground2); fill-opacity: .32; }
+.strategy-lane-surface.issue { fill: var(--colorPaletteMarigoldBackground2); }
+.strategy-lane-surface.solution { fill: var(--colorPaletteGreenBackground2); }
+.strategy-flows, .strategy-lane-backdrop { pointer-events: none; }
+.strategy-flow {
+  fill: none; stroke: var(--colorBrandForeground1); stroke-width: 3; stroke-linecap: round;
+  stroke-dasharray: 12 88; opacity: 0;
+}
+[data-motion='full'] .strategy-flow { animation: strategy-trace 2.4s linear 2; }
+@keyframes strategy-trace {
+  0% { stroke-dashoffset: 12; opacity: 0; }
+  12%, 80% { opacity: 1; }
+  100% { stroke-dashoffset: -88; opacity: 0; }
+}
+[data-motion='full'] .strategy-node {
+  animation: strategy-arrive var(--durationUltraSlow) var(--curveDecelerateMax) both;
+}
+[data-motion='full'] .strategy-lane-arrival {
+  transform-box: fill-box; transform-origin: center;
+  animation: strategy-lane-enter var(--durationUltraSlow) var(--curveDecelerateMax) both;
+}
+[data-motion='full'] .strategy-lane-arrival.okr { animation-delay: 60ms; }
+[data-motion='full'] .strategy-lane-arrival.kpi { animation-delay: 120ms; }
+[data-motion='full'] .strategy-lane-arrival.issue { animation-delay: 180ms; }
+[data-motion='full'] .strategy-lane-arrival.solution { animation-delay: 240ms; }
+@keyframes strategy-arrive { from { opacity: .25; } }
+@keyframes strategy-lane-enter { from { opacity: .35; transform: translateY(20px); } }
+.strategy-card.is-focus > .strategy-node, .strategy-ov-block:hover > .strategy-node {
+  fill: var(--colorBrandBackground2); stroke-width: 4;
+}
+[data-motion='reduced'] .strategy-flows { display: none; }
+@media (forced-colors: active) {
+  .strategy-lane-backdrop, .strategy-flows { display: none; }
+}
 .strategy-next { border-inline-start: 4px solid var(--colorBrandStroke1); }
 .strategy-next a { font-size: 18px; font-weight: 600; }
 .strategy-refs { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }

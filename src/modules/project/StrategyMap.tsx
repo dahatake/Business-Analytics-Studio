@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Tooltip } from '@fluentui/react-components';
-import { ArrowMaximize20Regular, ZoomIn20Regular, ZoomOut20Regular } from '@fluentui/react-icons';
+import { ArrowMaximize20Regular, Replay20Regular, ZoomIn20Regular, ZoomOut20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
+import { useReducedMotion } from '../../state/motion.ts';
 import { createScopedStore } from '../../state/projects.ts';
 import { wrap } from '../../ui/textWrap.ts';
 import { ScrollRegion } from './common.tsx';
@@ -59,6 +60,7 @@ interface CanvasProps {
   onToggle?: (id: string) => void;
   rowText?: (row: DetailRow) => string;
   zoom?: number;
+  replay?: number;
 }
 
 function linkPath(a: NodeBox, b: NodeBox) {
@@ -68,7 +70,7 @@ function linkPath(a: NodeBox, b: NodeBox) {
 }
 
 /** Items, links and lane headings; also the static preview of a draft (no portal: nothing is interactive). */
-function MapCanvas({ map, layout, portal, focus = null, onFocusItem, onToggle, rowText, zoom }: CanvasProps) {
+function MapCanvas({ map, layout, portal, focus = null, onFocusItem, onToggle, rowText, zoom, replay = 0 }: CanvasProps) {
   const { t, fmt } = useI18n();
   const related = useMemo(() => (focus ? lineage(map.links, focus) : null), [map.links, focus]);
   const live = (lane: Lane) => portal && !portal.inert.includes(lane) ? portal : undefined;
@@ -96,7 +98,7 @@ function MapCanvas({ map, layout, portal, focus = null, onFocusItem, onToggle, r
         onPointerEnter={onFocusItem && (() => onFocusItem(n.id))} onPointerLeave={onFocusItem && (() => onFocusItem(null))}
         onFocus={onFocusItem && (() => onFocusItem(n.id))} onBlur={onFocusItem && (() => onFocusItem(null))}>
         {b.truncated && <title>{n.label}</title>}
-        <rect width={NODE_WIDTH} height={b.h} rx={8} className={`strategy-node ${n.lane}${n.draft === 'new' ? ' is-draft' : ''}`} />
+        <rect key={replay} width={NODE_WIDTH} height={b.h} rx={8} className={`strategy-node ${n.lane}${n.draft === 'new' ? ' is-draft' : ''}`} />
         {/* A clipped title is read in full as the link's description; the name stays the visible text (WCAG 2.5.3). */}
         {p && b.truncated && <text id={fullId} display="none">{n.label}</text>}
         {p
@@ -133,19 +135,25 @@ function MapCanvas({ map, layout, portal, focus = null, onFocusItem, onToggle, r
       role={portal ? 'group' : 'img'} aria-label={t('stg.map')} data-testid={portal ? 'strategy-map' : 'strategy-map-preview'}>
       <title>{t('stg.map')}</title>
       <desc>{t('stg.mapWhy')}</desc>
+      <LaneBackdrop height={height} />
       {map.links.map((l) => {
         const a = layout.boxes.get(l.source)!, b = layout.boxes.get(l.target)!;
         const hot = related?.has(l.source) && related.has(l.target);
         return <path key={`${l.source}-${l.target}`} data-source={l.source} data-target={l.target} data-draft={l.draft ? 'true' : undefined}
           className={`strategy-link${l.direct ? ' direct' : ''}${l.draft ? ' draft' : ''}${hot ? ' is-related' : ''}`} d={linkPath(a, b)} />;
       })}
+      <g key={`${replay}:${focus ?? ''}`} aria-hidden="true" className="strategy-flows">
+        {map.links.filter((l) => !l.draft && (!related || (related.has(l.source) && related.has(l.target)))).map((l) => (
+          <FlowTrace key={`${l.source}-${l.target}`} d={linkPath(layout.boxes.get(l.source)!, layout.boxes.get(l.target)!)} />
+        ))}
+      </g>
       {/* Each lane's heading, empty slot and items stay together so keyboard order follows the columns. */}
       {LANES.map((lane, col) => {
         const x = 12 + col * COL_WIDTH;
         const p = live(lane);
         const empty = !map.nodes.some((n) => n.lane === lane);
         return (
-          <g key={lane}>
+          <g key={lane} className={`strategy-lane-arrival ${lane}`}>
             <LaneHeader lane={lane} x={x} portal={p} />
             {empty && (p
               ? <SvgAction id={emptyDomId(lane)} describedBy={laneNameId(lane)} dest={emptyDestination(lane, p.companyId, p.canEditObjectives)} portal={p} leaveLabel={laneName(lane)}>
@@ -164,6 +172,22 @@ function MapCanvas({ map, layout, portal, focus = null, onFocusItem, onToggle, r
   );
 }
 
+function LaneBackdrop({ height }: { height: number }) {
+  return (
+    <g aria-hidden="true" className="strategy-lane-backdrop">
+      {LANES.map((lane, col) => (
+        <rect key={lane} x={8 + col * COL_WIDTH} y={36} width={NODE_WIDTH + 8} height={Math.max(0, height - 40)} rx={12}
+          className={`strategy-lane-surface ${lane}`} />
+      ))}
+    </g>
+  );
+}
+
+/** Decorative direction cue only: the solid/dashed data links remain underneath. */
+function FlowTrace({ d }: { d: string }) {
+  return <path d={d} pathLength={100} className="strategy-flow" />;
+}
+
 /** A lane heading is the link to that lane's list (FR-349), at every zoom level. */
 function LaneHeader({ lane, x, portal }: { lane: Lane; x: number; portal?: Portal | undefined }) {
   const { t } = useI18n();
@@ -179,7 +203,7 @@ function LaneHeader({ lane, x, portal }: { lane: Lane; x: number; portal?: Porta
 const OV_LINE = 20;
 
 /** FR-381 bird's-eye: one block per lane (counts, gaps, drafts, top items) and the number of links between lanes. */
-function OverviewCanvas({ map, portal, zoom, onOpenLane }: { map: StrategyMap; portal?: Portal; zoom: number; onOpenLane: (lane: Lane) => void }) {
+function OverviewCanvas({ map, portal, zoom, onOpenLane, replay }: { map: StrategyMap; portal?: Portal; zoom: number; onOpenLane: (lane: Lane) => void; replay: number }) {
   const { t, fmt } = useI18n();
   const summaries = useMemo(() => laneSummaries(map), [map]);
   const bundles = useMemo(() => laneBundles(map), [map]);
@@ -197,6 +221,7 @@ function OverviewCanvas({ map, portal, zoom, onOpenLane }: { map: StrategyMap; p
     <svg className="strategy-map is-zoomable is-overview" viewBox={`0 0 ${MAP_WIDTH} ${height}`} style={{ width: MAP_WIDTH * zoom, height: height * zoom }}
       role="group" aria-label={t('stg.map')} data-testid="strategy-map-overview">
       <title>{t('stg.map')}</title>
+      <LaneBackdrop height={height} />
       {bundles.map((b) => {
         const adjacent = LANES.indexOf(b.to) - LANES.indexOf(b.from) === 1;
         const label = [b.count ? t('stg.ov.links', { n: fmt.number(b.count) }) : '', b.drafts ? t('stg.ov.draftLinks', { n: fmt.number(b.drafts) }) : ''].filter(Boolean).join(' ');
@@ -204,6 +229,7 @@ function OverviewCanvas({ map, portal, zoom, onOpenLane }: { map: StrategyMap; p
           const x1 = x(b.from) + NODE_WIDTH, x2 = x(b.to);
           return <g key={`${b.from}-${b.to}`} data-bundle={`${b.from}-${b.to}`}>
             <path d={`M${x1},${mid} L${x2},${mid}`} className={`strategy-link${b.count ? '' : ' draft'}`} />
+            {b.count > 0 && <g key={replay} aria-hidden="true" className="strategy-flows"><FlowTrace d={`M${x1},${mid} L${x2},${mid}`} /></g>}
             {/* The gap between lanes is narrower than the label, so the count sits under it. */}
             <text x={(x1 + x2) / 2} y={TOP + blockH + 18} textAnchor="middle" className="strategy-bundle">{label}</text>
           </g>;
@@ -212,6 +238,7 @@ function OverviewCanvas({ map, portal, zoom, onOpenLane }: { map: StrategyMap; p
         const depth = 44 + (LANES.indexOf(b.to) - LANES.indexOf(b.from)) * 18;
         return <g key={`${b.from}-${b.to}`} data-bundle={`${b.from}-${b.to}`}>
           <path d={`M${x1},${y} C${x1},${y + depth} ${x2},${y + depth} ${x2},${y}`} className={`strategy-link direct${b.count ? '' : ' draft'}`} />
+          {b.count > 0 && <g key={replay} aria-hidden="true" className="strategy-flows"><FlowTrace d={`M${x1},${y} C${x1},${y + depth} ${x2},${y + depth} ${x2},${y}`} /></g>}
           <text x={(x1 + x2) / 2} y={y + depth * 0.75 + 12} textAnchor="middle" className="strategy-bundle">{label}</text>
         </g>;
       })}
@@ -223,13 +250,13 @@ function OverviewCanvas({ map, portal, zoom, onOpenLane }: { map: StrategyMap; p
         const p = portal && !portal.inert.includes(s.lane) ? portal : undefined;
         const descId = `stg-ov-desc-${s.lane}`;
         return (
-          <g key={s.lane}>
+          <g key={s.lane} className={`strategy-lane-arrival ${s.lane}`}>
             <LaneHeader lane={s.lane} x={bx} portal={p} />
             {/* Name = the visible text (WCAG 2.5.3); the lane and the unclipped top items are its description. */}
             <text id={descId} display="none">{[name, ...s.top.map((n, i) => `${i + 1}. ${n.label}`)].join(' / ')}</text>
             <g role="button" tabIndex={0} data-lane-block={s.lane} data-testid={`strategy-ov-${s.lane}`} className="strategy-ov-block"
               aria-describedby={descId} onClick={open} onKeyDown={activate(open)}>
-              <rect x={bx} y={TOP} width={NODE_WIDTH} height={blockH} rx={8} className={`strategy-node ${s.lane}`} />
+              <rect key={replay} x={bx} y={TOP} width={NODE_WIDTH} height={blockH} rx={8} className={`strategy-node ${s.lane}`} />
               {rows.map((r, i) => <text key={i} x={bx + 10} y={TOP + 24 + i * OV_LINE} className={i ? 'strategy-score' : 'strategy-ov-total'}>{r}</text>)}
               {s.top.length > 0 && <text x={bx + 10} y={TOP + 24 + rows.length * OV_LINE} className="strategy-score">{t('stg.ov.top')}</text>}
               {s.top.map((n, i) => {
@@ -258,6 +285,8 @@ export function StrategyPreview({ map }: { map: StrategyMap }) {
  */
 export function StrategyMapView({ map, portal, details }: { map: StrategyMap; portal: Portal; details: ReadonlyMap<string, DetailRow[]> }) {
   const { t, fmt } = useI18n();
+  const reduced = useReducedMotion();
+  const [replay, setReplay] = useState(0);
   const view = useStrategyView((s) => s.value);
   const setView = useStrategyView((s) => s.set);
   const level: MapLevel = view.level ?? (map.nodes.length > OVERVIEW_THRESHOLD ? 'overview' : 'items');
@@ -369,6 +398,8 @@ export function StrategyMapView({ map, portal, details }: { map: StrategyMap; po
         <Tooltip content={t('stg.zoom.in')} relationship="label"><Button size="small" icon={<ZoomIn20Regular />} onClick={() => zoomBy(ZOOM_STEP)} disabled={level !== 'overview' && zoom >= MAX_ZOOM} data-testid="strategy-zoom-in" /></Tooltip>
         <Tooltip content={t('stg.zoom.out')} relationship="label"><Button size="small" icon={<ZoomOut20Regular />} onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={level === 'overview' && zoom <= MIN_ZOOM} data-testid="strategy-zoom-out" /></Tooltip>
         <Tooltip content={t('stg.zoom.fit')} relationship="label"><Button size="small" icon={<ArrowMaximize20Regular />} onClick={fit} data-testid="strategy-zoom-fit" /></Tooltip>
+        <Button size="small" appearance="subtle" icon={<Replay20Regular />} disabled={reduced}
+          onClick={() => setReplay((n) => n + 1)} data-testid="strategy-replay">{t('stg.motion.replay')}</Button>
         <span className="muted strategy-zoom-value" aria-live="polite" data-testid="strategy-zoom-value">{t('stg.zoom.value', { value: fmt.percent(zoom) })}</span>
         {level !== 'overview' && withDetails.length > 0 && <>
           <Button size="small" appearance="subtle" onClick={() => setAll(true)} data-testid="strategy-open-all">{t('stg.detail.openAll')}</Button>
@@ -376,12 +407,13 @@ export function StrategyMapView({ map, portal, details }: { map: StrategyMap; po
         </>}
       </div>
       <p id={helpId} className="muted strategy-zoom-help">{t('stg.zoom.help')}</p>
+      <p className="muted strategy-zoom-help" data-testid="strategy-motion-help">{t(reduced ? 'stg.motion.reduced' : 'stg.motion.help')}</p>
       <div ref={canvasRef} className="strategy-canvas" tabIndex={0} role="region" aria-label={t('stg.map')} aria-describedby={helpId}
         onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
         data-testid="strategy-canvas">
         {level === 'overview'
-          ? <OverviewCanvas map={map} portal={portal} zoom={zoom} onOpenLane={openLane} />
-          : <MapCanvas map={map} layout={layout} portal={portal} focus={focus} onFocusItem={setFocus} onToggle={toggle} rowText={rowText} zoom={zoom} />}
+          ? <OverviewCanvas map={map} portal={portal} zoom={zoom} onOpenLane={openLane} replay={replay} />
+          : <MapCanvas map={map} layout={layout} portal={portal} focus={focus} onFocusItem={setFocus} onToggle={toggle} rowText={rowText} zoom={zoom} replay={replay} />}
       </div>
     </div>
   );

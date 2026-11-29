@@ -19,7 +19,7 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
   overflow-x: clip;
 }
 
-/* Immersive backdrop: slow aurora behind acrylic panels (F-3.1.1). */
+/* Finite ambient entrance; the final frame remains still while people work. */
 .aurora {
   position: fixed; inset: -20%; z-index: -1; pointer-events: none;
   background:
@@ -27,12 +27,13 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
     radial-gradient(35% 30% at 85% 20%, color-mix(in srgb, #7E5CEF 26%, transparent), transparent 70%),
     radial-gradient(45% 40% at 60% 90%, color-mix(in srgb, #0FA3B1 22%, transparent), transparent 70%);
   filter: blur(20px);
-  animation: aurora 40s var(--curveEasyEase) infinite alternate;
+  transform: translate3d(5%, -3%, 0) rotate(8deg);
+  animation: aurora 4.8s var(--curveDecelerateMax) both;
 }
-.theme-light .aurora { opacity: 0.55; }
+.theme-light .aurora { opacity: 0.7; }
 @keyframes aurora {
-  from { transform: translate3d(0, 0, 0) rotate(0deg); }
-  to { transform: translate3d(3%, -2%, 0) rotate(6deg); }
+  from { transform: translate3d(-7%, 6%, 0) rotate(-8deg) scale(.9); }
+  to { transform: translate3d(5%, -3%, 0) rotate(8deg); }
 }
 
 .skip-link {
@@ -291,9 +292,10 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
 /* In-text links that open a dialog render as <button>; keep the surrounding text metrics like an <a>. */
 button.text-action { font: inherit; line-height: inherit; vertical-align: baseline; }
 
-.main { padding: 24px 28px 64px; min-width: 0; outline: none; animation: enter var(--durationSlower) var(--curveDecelerateMid) both; }
-/* FR-388: opacity only, so .main never becomes the containing block of a full-screen panel. */
-@keyframes enter { from { opacity: 0; } }
+.main { padding: 24px 28px 64px; min-width: 0; outline: none; }
+.main > * { animation: enter var(--durationUltraSlow) var(--curveDecelerateMax) both; }
+/* Keep the containing blocks of fixed overlays unchanged during navigation. */
+@keyframes enter { from { opacity: .35; } }
 
 .screen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .screen > .page-header, .screen > [role='tablist'], .screen > .split, .screen > .grid-2, .screen > .grid-3,
@@ -306,8 +308,15 @@ button.text-action { font: inherit; line-height: inherit; vertical-align: baseli
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
 
-.page-header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.page-title { margin: 0; font-size: var(--fontSizeHero700); line-height: var(--lineHeightHero700); font-weight: var(--fontWeightSemibold); letter-spacing: -0.01em; }
+.page-header {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
+  padding: 16px 20px; border-inline-start: 4px solid var(--colorBrandStroke1); border-radius: var(--borderRadiusLarge);
+  background: linear-gradient(110deg, var(--colorBrandBackground2), color-mix(in srgb, var(--colorNeutralBackground1) 82%, transparent) 65%);
+  animation: header-enter var(--durationUltraSlow) var(--curveDecelerateMax) both;
+}
+@keyframes header-enter { from { transform: translateY(24px); opacity: .35; } }
+.page-header > div:first-child { min-width: 0; }
+.page-title { margin: 0; font-size: var(--fontSizeHero700); line-height: var(--lineHeightHero700); font-weight: var(--fontWeightSemibold); letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
 .page-subtitle { margin: 4px 0 0; color: var(--colorNeutralForeground2); max-width: 72ch; }
 
 /* ---------- Panels (acrylic + elevation) ---------- */
@@ -326,7 +335,7 @@ button.text-action { font: inherit; line-height: inherit; vertical-align: baseli
 .screen > .panel:nth-of-type(2) { animation-delay: 40ms; }
 .screen > .panel:nth-of-type(3) { animation-delay: 80ms; }
 .screen > .panel:nth-of-type(4) { animation-delay: 120ms; }
-@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes rise { from { opacity: .35; transform: translateY(24px) scale(.98); } }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 18px 6px; flex-wrap: wrap; }
 .panel-title { margin: 0; font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); }
 .panel-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -607,6 +616,8 @@ html.has-fullscreen-panel, html.has-fullscreen-panel body { overflow: hidden; }
   transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important;
 }
 [data-motion='reduced'] .aurora, [data-motion='reduced'] .geo-flow { animation: none !important; }
+[data-motion='reduced'] .aurora { opacity: .25; }
+@media (forced-colors: active) { .aurora { display: none; } }
 
 /* ---------- Responsive reflow (PARAM-029: 320 CSS px) ---------- */
 @media (max-width: 1100px) {

@@ -24,12 +24,12 @@
 | F-3.1.2 人物のバストアップ | データから生成する SVG。10 人、女性 5・男性 5、20〜60 代の各年代に男女 1 人ずつ | `tests/data.test.ts`「portraits are balanced」、`e2e/visuals.spec.ts` |
 | F-3.1.3 顧客・製品のイラスト | 業種・製品ごとのモチーフの SVG | `tests/data.test.ts`、`e2e/visuals.spec.ts`「imagery」 |
 | F-3.1.4 アイコン | Fluent System Icons を種類ごとに 1 つ。図では色に加えて形も変える（色だけに頼らない） | `tests/data.test.ts`（全種類にアイコン・色・形、色は 3:1 以上） |
-| F-3.1.5 BGM・効果音・映画的演出 | Web Audio で合成（既定は消音）、オープニング、パネルの登場、グラフのアニメーション。動きを減らす設定は OS に追従し、アプリでも上書き可 | `e2e/motion-feed.spec.ts`（reduced motion で animation 0s、オープニングなし、ミュートの保持） |
+| F-3.1.5 BGM・効果音・映画的演出 | Web Audio で合成（既定は消音）、オープニング、見出しとパネルの登場、グラフの描画、戦略の列ごとの登場と接続をたどる光。追加の背景・光の演出は5秒以内で終了し、戦略の演出は明示操作で再生可。動きを減らす設定は OS に追従し、アプリでも上書き可。選択中はボタンを強調し、背景・光・CSS・Fluent を停止、D3 は描画中も最終値を即時表示する。11.4-AC6 に従い数値・状態・強調・内訳・編集操作を保つ | `e2e/motion-feed.spec.ts`（通常／軽減の描画差・再生・有限時間・キーボード・設定保持・axe）、`tests/chart-motion.test.tsx`（D3 の途中停止と最終形） |
 | F-3.2.1 詳細カード | ホバー（350 ms）・フォーカス・タッチで開き、Esc・外側のタップで閉じる。カードの上にポインターを移しても消えない。入力欄には出さない | `e2e/interaction.spec.ts`、`e2e/touch.spec.ts` |
 | F-3.2.2 地図のポップアップ | 拠点マーカーは一覧と同じエンティティ ID のカード。Tab で移動、Enter で選択 | `e2e/interaction.spec.ts`「map popups」、`e2e/touch.spec.ts` |
 | F-3.2.3 ドリルスルー | 参照はリンク（クリック・Enter）。選択はチェックボックスで分離。図では「選択（クリック・Enter）」と「詳細を開く」を分離 | `e2e/interaction.spec.ts`「drill-through」 |
 | F-3.2.4 関係の可視化 | 関係の表（ステップのタスクからの修正。ニュースだけを根拠とする項目は除外）。業務の流れは FR-380 の業務プロセス画面 | `e2e/interaction.spec.ts`「business relationships」、`tests/data.test.ts` |
-| F-3.3.1 動的な表現 | d3（force・geo・sankey・transition・zoom・drag） | `e2e/visuals.spec.ts`（重みで順位が変わる、段数でノード数が変わる、ホバーで強調） |
+| F-3.3.1 動的な表現 | d3（force・geo・sankey・transition・zoom・drag）。戦略マップは再生／ホバー／フォーカスで登録済みの関係を光でたどる（実際の稼働・効果・因果ではない旨を表示し、ドラフト接続は除外） | `e2e/visuals.spec.ts`（重みで順位が変わる、段数でノード数が変わる、ホバーで強調）、`e2e/motion-feed.spec.ts`（光と実データ接続の対応、鳥瞰／項目／軽減表示） |
 | F-3.3.2 最適な Visual | 表・ガント・サンキー・2×2・地図・リング／数直線・棒。業務の流れは明示された次工程・外部への引き継ぎをたどる工程マップと段階一覧を切り替える。各図に「この表現を選んだ理由」と代替の表 | `e2e/visuals.spec.ts`「every visual explains why」・工程マップの表示と操作 |
 | F-3.3.3 KPI の目標と達成度 | 名前・実績・目標・基準値・単位・望ましい方向を常に表示 | `tests/domain.test.ts`、`e2e/visuals.spec.ts` |
 | F-3.3.4 前後比較 | 指標ごとに同じ単位・0 始まりの同じ軸。期間・対象（母集団）を明記し、元の数値の表を添える。最適化は最小費用流で厳密に解く | `tests/domain.test.ts`（総当たりとの一致、需要の一致）、`e2e/visuals.spec.ts` |

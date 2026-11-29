@@ -12,7 +12,9 @@ import { DraftDialog, StepTodoBand, useDeferredCheckContext } from './deliverabl
 import { evaluateStep, progressOf } from './deliverables.ts';
 import { handoffViews } from './handoff.ts';
 import { importedPackMeta } from '../../data/packStore.ts';
-import { loaded } from '../../data/pack.ts';
+import { loaded, packOrigin } from '../../data/pack.ts';
+import { useResolvedBrand } from '../ops/theme.ts';
+import { CompanyLogo } from './CompanyLogo.tsx';
 import { useProjTransient, useProjUi } from './stores.ts';
 import './project.css';
 
@@ -32,6 +34,13 @@ function WorkTargetMenu() {
   const setTarget = useProjects((s) => s.setTarget);
   const reopenLaunch = useLaunch((s) => s.reopen);
   const { project, company } = useActiveProject();
+  const brand = useResolvedBrand();
+  const ownsLogo = target.kind === 'project' && project && company && (
+    packOrigin.kind === 'imported'
+      ? packOrigin.projectId === project.id
+      : !loaded.pack.isSample && Object.values(loaded.pack.company.name).some((name) => name.trim() === company.name.trim())
+  );
+  const logo = ownsLogo ? brand.logo : undefined;
   const value = target.kind === 'demo' ? 'demo' : target.projectId;
   const label = target.kind === 'demo' || !project ? t('proj.target.demo') : `${company?.name ?? ''}-${project.name}`;
   return (
@@ -44,7 +53,8 @@ function WorkTargetMenu() {
       }}
     >
       <MenuTrigger disableButtonEnhancement>
-        <MenuButton appearance="subtle" icon={<Briefcase20Regular />} data-testid="proj-target-menu" className="proj-target-button">
+        <MenuButton appearance="subtle" icon={logo ? undefined : <Briefcase20Regular />} data-testid="proj-target-menu" className="proj-target-button">
+          {logo && <CompanyLogo key={`${project?.id}:${logo.image ?? logo.src}`} logo={logo} />}
           <span className="proj-target-prefix">{t('proj.target.label')}</span>
           <span className="proj-target-name">{label}</span>
         </MenuButton>

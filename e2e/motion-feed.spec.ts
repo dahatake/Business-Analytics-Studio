@@ -96,6 +96,94 @@ test.describe('F-3.1.5 motion and sound', () => {
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
   });
 
+  test('cinematic connections move, finish within five seconds, replay, and retain keyboard detail in reduced mode', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await open(page, '/home', { motion: 'full', lang: 'en' });
+    const map = page.getByTestId('strategy-map');
+    const replay = page.getByTestId('strategy-replay');
+    const traces = map.locator('.strategy-flow');
+    await expect(traces.first()).toBeAttached();
+    // Light uses the registered paths only; it neither adds relationships nor lights draft paths.
+    const connections = await map.locator('.strategy-link:not([data-draft])').evaluateAll((els) => els.map((el) => el.getAttribute('d')));
+    expect(await traces.evaluateAll((els) => els.map((el) => el.getAttribute('d')))).toEqual(connections);
+    await expect(page.getByTestId('strategy-motion-help')).toContainText('not actual activity');
+    await replay.click();
+    const offset = () => traces.first().evaluate((el) => getComputedStyle(el).strokeDashoffset);
+    const start = await offset();
+    await expect.poll(offset).not.toBe(start);
+    const duration = await traces.first().evaluate((el) => el.getAnimations()[0]!.effect!.getComputedTiming().endTime);
+    expect(Number(duration)).toBeLessThanOrEqual(5000);
+    await expect.poll(() => traces.first().evaluate((el) => getComputedStyle(el).opacity), { timeout: 6000 }).toBe('0');
+    // Wait for completion, not just the transparent beginning of a cycle.
+    await expect.poll(() => traces.first().evaluate((el) => el.getAnimations()[0]?.playState ?? 'finished'), { timeout: 6000 }).toBe('finished');
+
+    const issue = page.locator('[id="stg-node-issue:issue-lead-time"]');
+    await issue.focus();
+    await expect(map).toHaveClass(/has-focus/);
+    const highlightedLinks = await map.locator('.strategy-link.is-related:not([data-draft])').count();
+    await expect(traces).toHaveCount(highlightedLinks);
+    // Replay replaces only decorative shapes, never the focused link or its keyboard target.
+    await replay.evaluate((el: HTMLButtonElement) => el.click());
+    await expect(issue).toBeFocused();
+    expect(await traces.first().evaluate((el) => el.getAnimations()[0]!.playState)).toBe('running');
+
+    await page.getByTestId('motion-toggle').click();
+    await expect(page.getByTestId('motion-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(replay).toBeDisabled();
+    await expect(traces.first()).toBeHidden();
+    await expect(page.getByTestId('strategy-motion-help')).toContainText('Connections, highlights and breakdowns remain');
+    await issue.focus();
+    await expect(map).toHaveClass(/has-focus/);
+    const detail = page.getByTestId('stg-toggle-issue:issue-lead-time');
+    await detail.focus();
+    await page.keyboard.press('Enter');
+    await expect(detail).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('[id="stg-row-issue:issue-lead-time-impact"]')).toBeAttached();
+    expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await scan(page, '[data-testid="strategy-panel"]')).toEqual([]);
+
+    await page.getByTestId('strategy-level-overview').click();
+    await page.getByTestId('motion-toggle').click();
+    await expect(replay).toBeEnabled();
+    await replay.click();
+    expect(await page.getByTestId('strategy-map-overview').locator('.strategy-flow').first()
+      .evaluate((el) => el.getAnimations()[0]!.playState)).toBe('running');
+  });
+
+  test('step chart bars animate in full mode and show identical data immediately in reduced mode', async ({ page }) => {
+    await open(page, '/step?step=asis&view=details', { motion: 'full', lang: 'en' });
+    const bar = page.locator('.step-chart-bar.is-brand').first();
+    await expect(bar).toBeAttached();
+    await expect(bar).toHaveCSS('animation-name', 'grow');
+    const width = await bar.evaluate((el) => (el as HTMLElement).style.width);
+    await page.getByTestId('motion-toggle').click();
+    await expect(page.getByTestId('motion-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(bar).toHaveCSS('animation-duration', '0s');
+    await expect(bar).toHaveCSS('transform', 'none');
+    expect(await bar.evaluate((el) => (el as HTMLElement).style.width)).toBe(width);
+  });
+
+  test('cinematic presentation keeps narrow-screen headings and forced-color relationships readable', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await open(page, '/home', { motion: 'full', lang: 'en' });
+    const title = page.getByRole('heading', { level: 1 });
+    await expect.poll(async () => {
+      const box = (await title.boundingBox())!;
+      return box.x + box.width;
+    }).toBeLessThanOrEqual(320);
+    await page.getByTestId('strategy-level-overview').click();
+    await page.emulateMedia({ forcedColors: 'active' });
+    const map = page.getByTestId('strategy-map-overview');
+    await expect(map.locator('.strategy-flow').first()).toBeHidden();
+    await expect(map.locator('.strategy-link').first()).toBeAttached();
+    await expect(page.getByTestId('strategy-ov-issue')).toContainText('5 items');
+    await page.getByTestId('motion-toggle').click();
+    await expect(page.getByTestId('motion-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('strategy-replay')).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+
   test('sound starts muted; the mute toggle and settings persist', async ({ page }) => {
     await open(page, '/settings', { lang: 'en' });
     const toggle = page.getByTestId('sound-toggle');

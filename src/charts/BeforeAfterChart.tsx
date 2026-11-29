@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
 import { useI18n } from '../i18n/index.ts';
-import { useReducedMotion, motionMs } from '../state/motion.ts';
+import { useReducedMotion } from '../state/motion.ts';
 
 export interface Comparison {
   id: string;
@@ -38,20 +38,25 @@ export function BeforeAfterChart({ metric }: { metric: Comparison }) {
       .call(d3.axisBottom(x).tickFormat((k) => data.find((d) => d.key === k)!.label).tickSizeOuter(0));
     const improved = metric.lowerIsBetter ? metric.after < metric.before : metric.after > metric.before;
     const bars = svg.select('g.bars').selectAll<SVGRectElement, (typeof data)[number]>('rect').data(data, (d) => d.key);
-    bars.join('rect')
+    const drawn = bars.join((enter) => enter.append('rect').attr('y', y(0)).attr('height', 0))
       .attr('class', (d) => `bar bar-${d.key} ${d.key === 'after' ? (improved ? 'better' : 'worse') : ''}`)
       .attr('x', (d) => x(d.key)!)
       .attr('width', x.bandwidth())
-      .attr('rx', 4)
-      .transition().duration(motionMs(reduced, 800)).ease(d3.easeCubicOut)
-      .attr('y', (d) => y(d.value))
-      .attr('height', (d) => y(0) - y(d.value));
+      .attr('rx', 4);
+    drawn.interrupt();
+    if (reduced) {
+      drawn.attr('y', (d) => y(d.value)).attr('height', (d) => y(0) - y(d.value));
+    } else {
+      drawn.transition().duration(1000).delay((_, i) => i * 120).ease(d3.easeCubicOut)
+        .attr('y', (d) => y(d.value)).attr('height', (d) => y(0) - y(d.value));
+    }
     svg.select('g.values').selectAll<SVGTextElement, (typeof data)[number]>('text').data(data, (d) => d.key)
       .join('text')
       .attr('x', (d) => x(d.key)! + x.bandwidth() / 2)
       .attr('y', (d) => y(d.value) - 6)
       .attr('text-anchor', 'middle')
       .text((d) => metric.format(d.value));
+    return () => { drawn.interrupt(); };
   }, [metric, reduced, t]);
 
   const delta = metric.after - metric.before;

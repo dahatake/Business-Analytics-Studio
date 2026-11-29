@@ -78,9 +78,11 @@ function TopBar({ restricted, onHome }: { restricted: boolean; onHome: () => voi
               {t(`audience.${audience}`)}
             </Button>
           </Tooltip>
-          <Button size="small" appearance="subtle" icon={<Accessibility24Regular />} aria-pressed={reduced} onClick={() => setMotion(reduced ? 'full' : 'reduce')} data-testid="motion-toggle">
-            {t('motion.reduceShort')}
-          </Button>
+          <Tooltip content={t(reduced ? 'motion.reducedHelp' : 'motion.fullHelp')} relationship="description">
+            <Button size="small" appearance={reduced ? 'primary' : 'subtle'} icon={<Accessibility24Regular />} aria-pressed={reduced} onClick={() => setMotion(reduced ? 'full' : 'reduce')} data-testid="motion-toggle">
+              {t('motion.reduceShort')}
+            </Button>
+          </Tooltip>
           <Button size="small" appearance="subtle" icon={muted ? <SpeakerMute24Regular /> : <Speaker224Regular />} aria-pressed={!muted} onClick={() => setMuted(!muted)} data-testid="sound-toggle">
             {t('sound.short')}
           </Button>

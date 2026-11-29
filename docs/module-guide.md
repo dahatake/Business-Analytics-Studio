@@ -43,6 +43,8 @@ Measurement coverage is always marked partial because Work IQ search does not gu
 
 `src/modules/<module>/global.tsx` exports `TopBarSlot` (rendered inside the top bar) and `Overlay` (rendered once at the app root). Keep both cheap; return `null` when unused. The project module also exports `StepBand`, the full-width step to-do band rendered under the live bar (`StepBandSlot` in `src/app/globals.tsx`).
 
+The project work-target menu shows the active company's approved `extensions.brand.logo` beside the company/project name on every project screen. An imported logo is shown only for its owning project; a base-pack logo requires a matching company name and a non-sample pack. Local paths and imported image data use the existing brand schema. The logo keeps its aspect ratio, minimum width, clear space and permitted background, independently of the app theme. Missing or failed logos leave the company/project text visible; load failures are logged. The application identity is unchanged.
+
 ## Conventions that tests enforce
 
 - **Keep start-up and shared checks cheap.** `src/main.tsx` may import only `src/i18n/startup.ts` for text (the full dictionaries load with the app). Derived project data is cached per check context (`evaluateStep`, `stepDashboard`, `threadOf`, `valueMismatches`): build contexts with `useCheckContext()` and never mutate one after reading results from it. `useDeferredCheckContext()` is only for read-only status bands, never where a control shows the data.

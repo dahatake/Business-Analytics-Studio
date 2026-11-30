@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Link, MessageBar, MessageBarBody, Select, Spinner } from '@fluentui/react-components';
+import { Badge, Button, Checkbox, Link, MessageBar, MessageBarBody, Select, Spinner } from '@fluentui/react-components';
 import { Checkmark20Regular, Dismiss20Regular, Sparkle20Regular } from '@fluentui/react-icons';
 import { AiLiveError, preflight } from '../../ai/client.ts';
 import { STEP_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
@@ -24,8 +24,8 @@ import type { AppCheckContext as CheckContext } from './deliverables.ts';
 import { todayIn, todoHref, todoLabel, usePaybackLimit } from './deliverablesUi.tsx';
 import { collectObjectives, objectiveDraftInput, storeObjectives, type ObjectiveProgress, type ObjectiveSearch } from './objectiveDraft.ts';
 import {
-  availableAxes, itemNames, overviewBaseline, overviewContext, overviewPrompt, proposalEntities, recommendedAxis, requestLiveOverview, strategyMap,
-  useOverview, validateOverviewProposal, type OverviewAxis, type OverviewDraft, type OverviewProposal, type StrategyDrafts,
+  availableAxes, checkOverviewDraft, itemNames, overviewBaseline, overviewContext, overviewPrompt, PATCHED_FIELDS, proposalEntities, recommendedAxis, requestLiveOverview, strategyMap,
+  useOverview, validateOverviewProposal, type DraftConflict, type OverviewAxis, type OverviewDraft, type OverviewProposal, type StrategyDrafts,
 } from './overviewModel.ts';
 import { BriefBody } from './StepBriefPanel.tsx';
 import { buildStepBrief } from './stepBrief.ts';
@@ -66,8 +66,6 @@ function Evidence({ ids, names }: { ids: string[]; names?: Names }) {
   })}</span>;
 }
 
-const PATCH_FIELDS = ['description', 'kpiIds', 'issueIds', 'impact', 'feasibility'] as const;
-
 /** fmt.date takes a JST calendar date, so derive it before adding the time. */
 const stamp = (at: string, fmt: Formatters) => `${fmt.date(new Date(at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }))} ${fmt.time(new Date(at))}`;
 
@@ -95,7 +93,7 @@ function DraftDiff({ draft, ctx, stale }: { draft: OverviewDraft; ctx: CheckCont
       {draft.proposal.patches.map((p) => {
         const e = ctx.pack.byId.get(p.id);
         if (!e) return null;
-        const fields = PATCH_FIELDS.filter((k) => p[k] !== undefined);
+        const fields = PATCHED_FIELDS.filter((k) => p[k] !== undefined);
         return (
           <section className="strategy-diff" key={p.id} data-testid="strategy-diff">
             <h4>{e.name[lang]}</h4>
@@ -192,11 +190,20 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   };
   const isStepDraft = !!draft && draft === stepDraft;
   const approved = state.approved?.audience === audience && state.approved.lang === lang ? state.approved : undefined;
-  const stale = !!draft && (draft.baseline !== baseline || draft.lang !== lang);
+  // D-67: only a conflict with what confirming would write blocks it; other changes since the draft need a review.
+  const check = useMemo(() => draft ? checkOverviewDraft(draft, raw, { objectiveIssues: state.objectiveIssues }, lang, ctx) : null,
+    [draft, raw, state.objectiveIssues, lang, ctx]);
+  const stale = check?.status === 'conflict';
+  const changedAreas = check?.status === 'changed' ? check.areas : null;
+  const [reviewed, setReviewed] = useState(false);
+  useEffect(() => { setReviewed(false); }, [check]);
+  const names = useMemo(() => itemNames(ctx), [ctx]);
   const [busy, setBusy] = useState(false);
   const [generationProgress, setGenerationProgress] = useState<{ stage: AiStage; startedAt: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<'draft' | 'approved' | null>(null);
+  // Progress and results appear next to the button that started them: the map's controls or the draft's actions.
+  const [feedbackAt, setFeedbackAt] = useState<'map' | 'draft'>('map');
   const latest = useRef({ raw, state, scope, audience, lang, step });
   latest.current = { raw, state, scope, audience, lang, step };
   const alive = useRef(true);
@@ -216,7 +223,8 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
     const message = e instanceof AiLiveError ? e.reasons.map((r) => t(reasonKey(r))).join(', ') + `: ${e.message}` : e instanceof Error ? e.message : String(e);
     setError(message);
   };
-  const generate = async () => {
+  const generate = async (at: 'map' | 'draft' = 'map') => {
+    setFeedbackAt(at);
     setBusy(true); setError(null); setSaved(null);
     setGenerationProgress({ stage: 'generate', startedAt: Date.now() });
     const provider = useAiSettings.getState().provider;
@@ -244,6 +252,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   };
   const saveDraft = async () => {
     if (!draft) return;
+    setFeedbackAt('draft');
     setBusy(true); setError(null); setSaved(null);
     try {
       current();
@@ -255,10 +264,13 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   };
   const approve = async () => {
     if (!draft) return;
+    setFeedbackAt('draft');
     setBusy(true); setError(null); setSaved(null);
     try {
       current();
-      if (stale) throw new Error(t('stg.stale'));
+      const now = checkOverviewDraft(draft, raw, useOverview.getState().value, lang, ctx);
+      if (now.status === 'conflict') throw new Error(t('stg.stale'));
+      if (now.status === 'changed' && !reviewed) throw new Error(t('stg.check.reviewFirst'));
       const proposal = validateOverviewProposal(draft.proposal, ctx, draft.step, draft.audience);
       const entities = proposalEntities(proposal, ctx);
       await commitPackChanges(entities.map((entity) => ({ op: 'upsert' as const, entity })), scope, raw.pack);
@@ -275,6 +287,30 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
     } catch (e) { fail(e); }
     finally { if (alive.current) setBusy(false); }
   };
+  const discard = () => set((v) => {
+    if (isStepDraft) {
+      const { [draftKey]: _draft, ...rest } = v.stepDrafts ?? {};
+      return { ...v, stepDrafts: rest };
+    }
+    const { draft: _draft, ...rest } = v;
+    return rest;
+  });
+  const list = (xs: string[]) => xs.join(lang === 'ja' ? '、' : ', ');
+  const conflictText = (c: DraftConflict) => {
+    if (c.kind === 'target') return t('stg.conflict.target', { item: names.get(c.id)?.(lang) ?? c.id, fields: list(c.fields.map((f) => t(`stg.field.${f}`))) });
+    if (c.kind === 'invalid') return t('stg.conflict.invalid', { message: c.message });
+    return t(`stg.conflict.${c.kind}`);
+  };
+  /** Shown above and below the long draft so the decision never needs a scroll back. */
+  const draftActions = (suffix: '' | '-end') => (
+    <div className="strategy-controls strategy-draft-actions" role="group" aria-label={t('stg.actions')}>
+      <Button disabled={busy} onClick={() => void saveDraft()} data-testid={`strategy-save${suffix}`}>{t('stg.saveDraft')}</Button>
+      <Button appearance="primary" icon={<Checkmark20Regular />} disabled={busy || stale || (!!changedAreas && !reviewed)}
+        onClick={() => void approve()} data-testid={`strategy-confirm${suffix}`}>{t('stg.confirm')}</Button>
+      {stale && <Button icon={<Sparkle20Regular />} disabled={busy || !map.nodes.length}       onClick={() => void generate('draft')} data-testid={`strategy-regenerate${suffix}`}>{t('stg.regenerate')}</Button>}
+      <Button icon={<Dismiss20Regular />} disabled={busy} onClick={discard} data-testid={`strategy-discard${suffix}`}>{t('stg.discard')}</Button>
+    </div>
+  );
   const d = useMemo(() => stepDashboard(step, ctx), [step, ctx]);
   const [objectiveBusy, setObjectiveBusy] = useState(false);
   const [objectiveProgress, setObjectiveProgress] = useState<{ stage: AiStage; activity: ObjectiveProgress; startedAt: number } | null>(null);
@@ -309,6 +345,13 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   const linked = new Set(map.links.flatMap((l) => [l.source, l.target]));
   const confirmed = map.nodes.filter((n) => n.draft !== 'new');
   const draftCount = map.nodes.length - confirmed.length;
+  const feedbackIn: 'map' | 'draft' | 'approved' = feedbackAt === 'draft' ? draft ? 'draft' : approved && saved === 'approved' ? 'approved' : 'map' : 'map';
+  const progress = generationProgress && <AiProgress stage={generationProgress.stage} startedAt={generationProgress.startedAt} elapsedKind="stage"
+    limitMs={STEP_DRAFT_TIMEOUT_MS} testId="strategy-optimize-progress" />;
+  const outcome = <>
+    {error && <MessageBar intent="error" data-testid="strategy-error"><MessageBarBody>{t('stg.error', { message: error })}</MessageBarBody></MessageBar>}
+    {saved && <p role="status" data-testid="strategy-saved">{t(saved === 'draft' ? 'stg.draftSaved' : 'stg.saved')}</p>}
+  </>;
   return (
     <>
       <Panel title={t('stg.next')} testId="strategy-next" className="span-full strategy-next">
@@ -325,8 +368,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
           <Button icon={busy ? <Spinner size="tiny" aria-hidden /> : <Sparkle20Regular />} appearance="primary" onClick={() => void generate()} disabled={busy || !map.nodes.length} data-testid="strategy-optimize">{t('stg.optimize')}</Button>
           {internal && company && <Button icon={objectiveBusy ? <Spinner size="tiny" aria-hidden /> : <Sparkle20Regular />} onClick={() => void fetchObjectives()} disabled={objectiveBusy} data-testid="strategy-objectives-fetch">{t('stg.objFetch')}</Button>}
         </div>
-        {generationProgress && <AiProgress stage={generationProgress.stage} startedAt={generationProgress.startedAt} elapsedKind="stage"
-          limitMs={STEP_DRAFT_TIMEOUT_MS} testId="strategy-optimize-progress" />}
+        {feedbackIn === 'map' && progress}
         {objectiveProgress && <AiProgress stage={objectiveProgress.stage} activity={objectiveProgress.activity} startedAt={objectiveProgress.startedAt}
           elapsedKind="stage" limitMs={objectiveProgress.activity === 'workiq' ? undefined : STEP_DRAFT_TIMEOUT_MS} testId="strategy-objectives-progress" />}
         {objectiveBusy && objectiveSearch && <p role="status" data-testid="strategy-objectives-search-status">
@@ -360,8 +402,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
           </ScrollRegion>
         </details>
         <p className="muted">{t('stg.liveHint')} <Link inline className="text-action" onClick={openAiSettings}>{t('ai.nav.settings')}</Link></p>
-        {error && <MessageBar intent="error" data-testid="strategy-error"><MessageBarBody>{t('stg.error', { message: error })}</MessageBarBody></MessageBar>}
-        {saved && <p role="status" data-testid="strategy-saved">{t(saved === 'draft' ? 'stg.draftSaved' : 'stg.saved')}</p>}
+        {feedbackIn === 'map' && outcome}
         {objectiveDialog && company && <ObjectiveDialog key={objectiveDialog.draftId ?? ''} company={company} draft={objectiveDraft} note={storedDraft} onClose={closeObjective} />}
       </Panel>
       <Panel title={t('stg.issues')} testId="strategy-ranking" className="span-full">
@@ -379,22 +420,22 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
         {stepDraft && sharedDraft && <Button size="small" onClick={() => setShowShared(isStepDraft)}>{t(isStepDraft ? 'stg.showShared' : 'stg.showStep')}</Button>}
         <p>{t('stg.at', { at: stamp(draft.at, fmt), provider: t(`ai.provider.${draft.provider}`) })}</p>
         {draft.inputTokens !== undefined && <TokensInline usage={{ inputTokens: draft.inputTokens, outputTokens: draft.outputTokens ?? null }} testId="strategy-draft-tokens" />}
-        {stale && <p role="alert" data-testid="strategy-stale">{t('stg.stale')}</p>}
+        {stale && <div role="alert" data-testid="strategy-stale" className="strategy-draft-check">
+          <p>{t('stg.conflict.lead')}</p>
+          {check?.status === 'conflict' && <ul>{check.conflicts.map((c, i) => <li key={i}>{conflictText(c)}</li>)}</ul>}
+        </div>}
+        {changedAreas && <div data-testid="strategy-changed" className="strategy-draft-check">
+          <p>{t('stg.check.changed', { areas: changedAreas.length ? list(changedAreas.map((a) => t(`stg.area.${a}`))) : t('stg.area.other') })}</p>
+          <Checkbox checked={reviewed} onChange={(_, data) => setReviewed(data.checked === true)} label={t('stg.check.reviewed')} data-testid="strategy-reviewed" />
+        </div>}
+        {draftActions('')}
+        {feedbackIn === 'draft' && progress}
+        {feedbackIn === 'draft' && outcome}
         <DraftDiff draft={draft} ctx={ctx} stale={stale} />
-        <div className="strategy-controls">
-          <Button disabled={busy} onClick={() => void saveDraft()} data-testid="strategy-save">{t('stg.saveDraft')}</Button>
-          <Button appearance="primary" icon={<Checkmark20Regular />} disabled={busy || stale} onClick={() => void approve()} data-testid="strategy-confirm">{t('stg.confirm')}</Button>
-          <Button icon={<Dismiss20Regular />} disabled={busy} onClick={() => set((v) => {
-            if (isStepDraft) {
-              const { [draftKey]: _draft, ...rest } = v.stepDrafts ?? {};
-              return { ...v, stepDrafts: rest };
-            }
-            const { draft: _draft, ...rest } = v;
-            return rest;
-          })}>{t('stg.discard')}</Button>
-        </div>
+        {draftActions('-end')}
       </Panel>}
       {approved && <Panel title={t('stg.approved')} testId="strategy-approved" className="span-full">
+        {feedbackIn === 'approved' && outcome}
         {approved.baseline !== baseline && <p>{t('stg.stale')}</p>}
         <p>{t('stg.at', { at: stamp(approved.at, fmt), provider: t(`ai.provider.${approved.provider}`) })}</p>
         <ProposalBody proposal={approved.proposal} ctx={ctx} />

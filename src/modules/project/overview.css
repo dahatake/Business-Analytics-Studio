@@ -1,5 +1,8 @@
 .strategy-controls { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
 .strategy-controls label { display: flex; flex-direction: column; gap: 6px; }
+.strategy-draft-check { border-inline-start: 4px solid var(--colorPaletteMarigoldBorder2); padding: 4px 12px; margin: 8px 0; }
+.strategy-draft-check p { margin: 4px 0; }
+.strategy-draft-actions { margin-block: 12px; }
 .strategy-map { width: 100%; min-width: 1250px; display: block; }
 .strategy-lane { fill: var(--colorNeutralForeground1); font-size: 16px; font-weight: 600; }
 .strategy-empty, .strategy-score { fill: var(--colorNeutralForeground2); font-size: 12px; }

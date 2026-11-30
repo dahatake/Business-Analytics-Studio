@@ -14,12 +14,14 @@ import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { useAiSettings } from '../ai/settingsStore.ts';
 import { batchIntervalMs, batchJobId, batchSourceStamp, createBatchPlan, runBatchJob, saveBatchResult, waitForBatchInterval, type BatchJob, type BatchJobProgress } from './batchDraft.ts';
 import { useCheckContext } from './deliverablesUi.tsx';
+import type { DraftMode } from './deliverableDraft.ts';
+import { DraftModeChoice } from './DraftModeChoice.tsx';
 import { PAYBACK_MAX_YEARS, todoKey } from './deliverables.ts';
 import type { ObjectiveSearch } from './objectiveDraft.ts';
 import { useOverview } from './overviewModel.ts';
 import { useProjTransient, useProjUi } from './stores.ts';
 
-type JobStatus = 'pending' | 'working' | 'waiting' | 'done' | 'failed';
+type JobStatus = 'pending' | 'working' | 'waiting' | 'done' | 'failed' | 'skipped';
 type JobStatuses = Record<string, JobStatus>;
 type ActiveProgress = BatchJobProgress & { job: BatchJob; stage: AiStage; startedAt: number };
 
@@ -32,8 +34,13 @@ export function BatchDraftDialog() {
   const openTaskReview = useProjTransient((s) => s.openTaskReview);
   const [scope] = useState(currentScope);
   const [provider] = useState(() => useAiSettings.getState().provider);
-  const [jobs] = useState(() => createBatchPlan(ctx, lang, audience, scope, useOverview.getState().value));
-  const [statuses, setStatuses] = useState<JobStatuses>(() => Object.fromEntries(jobs.map((job) => [batchJobId(job), 'pending'])));
+  // D-68: a diff update by default; the mode can be changed until the first job has run.
+  const plan = (value: DraftMode) => createBatchPlan(ctx, lang, audience, scope, useOverview.getState().value, value);
+  const initialStatuses = (list: BatchJob[]): JobStatuses => Object.fromEntries(list.map((job) => [batchJobId(job), job.skipped ? 'skipped' : 'pending']));
+  const [mode, setMode] = useState<DraftMode>('diff');
+  const [jobs, setJobs] = useState(() => plan('diff'));
+  const [statuses, setStatuses] = useState<JobStatuses>(() => initialStatuses(jobs));
+  const [started, setStarted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,9 +132,18 @@ export function BatchDraftDialog() {
     return checks;
   };
 
+  const changeMode = (value: DraftMode) => {
+    if (started || running.current) return;
+    const next = plan(value);
+    setMode(value);
+    setJobs(next);
+    setStatuses(initialStatuses(next));
+  };
+
   const run = async () => {
     if (running.current || invalid) return;
     running.current = true;
+    setStarted(true);
     setBusy(true);
     setError(null);
     setFailures([]);
@@ -139,7 +155,7 @@ export function BatchDraftDialog() {
     const failed: { id: string; name: string; message: string }[] = [];
     try {
       assertCurrent();
-      const pending = jobs.filter((job) => !completed.current.has(batchJobId(job)));
+      const pending = jobs.filter((job) => !job.skipped && !completed.current.has(batchJobId(job)));
       prepare(pending);
       assertCurrent();
       for (const job of pending) {
@@ -201,7 +217,8 @@ export function BatchDraftDialog() {
     }
   };
 
-  const done = Object.values(statuses).filter((status) => status === 'done').length;
+  const skipped = jobs.filter((job) => job.skipped).length;
+  const done = Object.values(statuses).filter((status) => status === 'done' || status === 'skipped').length;
   const strategySkipped = !jobs.some((job) => job.kind === 'strategy');
   const review = (job: BatchJob) => {
     if (job.kind !== 'fields') return;
@@ -216,6 +233,9 @@ export function BatchDraftDialog() {
             <DialogTitle>{t('dlv.batch.title')}</DialogTitle>
             <DialogContent tabIndex={0}>
               <p>{t('dlv.batch.intro', { n: jobs.length })}</p>
+              <DraftModeChoice mode={mode} onChange={changeMode} disabled={busy || started} testId="dlv-batch-mode" />
+              <p className="muted">{t(mode === 'diff' ? 'dlv.mode.diffHint' : 'dlv.mode.fullHint')}</p>
+              <p role="status" data-testid="dlv-batch-plan">{t('dlv.batch.plan', { n: jobs.length - skipped, m: skipped })}</p>
               <p>{t('dlv.batch.note')}</p>
               <p className="muted">{t('dlv.batch.limits')}</p>
               {strategySkipped && <p role="status">{t('dlv.batch.strategySkipped')}</p>}
@@ -240,33 +260,34 @@ export function BatchDraftDialog() {
                 </div>
               )}
               {interrupted && <p role="status">{t('dlv.batch.interrupted')}</p>}
-              {done === jobs.length && !strategySkipped && <p role="status">{t('dlv.batch.complete')}</p>}
+              {started && done === jobs.length && !strategySkipped && <p role="status">{t('dlv.batch.complete')}</p>}
               {tokens && <TokenTable summary={tokens} testId="dlv-batch-tokens" caption={t('ai.tokens.job')} lineLabel={tokenNameOf} />}
               <ol className="dlv-batch-list">
                 {jobs.map((job) => {
                   const id = batchJobId(job);
                   const status = statuses[id] ?? 'pending';
                   const statusKey = `dlv.batch.${status}` as MessageKey;
+                  const ready = status === 'done' || status === 'skipped';
                   return (
                     <li key={id} data-testid={`dlv-batch-${id}`} data-status={status}>
                       <strong>{nameOf(job)}</strong>{' — '}{t(statusKey)}
                       {(status === 'working' || status === 'waiting') && <Spinner size="tiny" aria-hidden />}
                       {job.kind === 'objectives' && objectiveNotice && <p role="status" data-testid="dlv-batch-objectives-note">{objectiveNotice}</p>}
-                      {!busy && status === 'done' && job.kind === 'fields' && <Button size="small" onClick={() => review(job)}>{t('dlv.batch.review')}</Button>}
-                      {!busy && status === 'done' && job.kind === 'brief' && <a href={hrefFor('/step', { step: job.step })} onClick={close}>{t('dlv.batch.briefLink')}</a>}
-                      {!busy && status === 'done' && job.kind === 'workflow' && <a href={hrefFor('/process')} onClick={close}>{t('bp.title')}</a>}
-                      {!busy && status === 'done' && job.kind === 'diagnosis' && <a href={hrefFor('/step', { step: 'asis', view: 'details', target: 'step-diagnosis' })} onClick={close}>{t('dlv.batch.diagnosisLink')}</a>}
-                      {!busy && status === 'done' && job.kind === 'strategy' && <a href={hrefFor('/', { draft: 'shared' })} onClick={close}>{t('dlv.batch.strategyLink')}</a>}
-                      {!busy && status === 'done' && job.kind === 'objectives' && <a href={hrefFor('/')} onClick={close}>{t('dlv.batch.objectivesLink')}</a>}
-                      {!busy && status === 'done' && job.kind === 'kpiOkr' && <a href={hrefFor('/analysis', { tab: 'kpi' })} onClick={close}>{t('dlv.batch.kpiOkrLink')}</a>}
-                      {!busy && status === 'done' && job.kind === 'solution' && <a href={`${hrefFor('/deliverables', { step: 'deliverable' })}`} onClick={close}>{t('dlv.batch.solutionLink')}</a>}
+                      {!busy && ready && job.kind === 'fields' && <Button size="small" onClick={() => review(job)}>{t('dlv.batch.review')}</Button>}
+                      {!busy && ready && job.kind === 'brief' && <a href={hrefFor('/step', { step: job.step })} onClick={close}>{t('dlv.batch.briefLink')}</a>}
+                      {!busy && ready && job.kind === 'workflow' && <a href={hrefFor('/process')} onClick={close}>{t('bp.title')}</a>}
+                      {!busy && ready && job.kind === 'diagnosis' && <a href={hrefFor('/step', { step: 'asis', view: 'details', target: 'step-diagnosis' })} onClick={close}>{t('dlv.batch.diagnosisLink')}</a>}
+                      {!busy && ready && job.kind === 'strategy' && <a href={hrefFor('/', { draft: 'shared' })} onClick={close}>{t('dlv.batch.strategyLink')}</a>}
+                      {!busy && ready && job.kind === 'objectives' && <a href={hrefFor('/')} onClick={close}>{t('dlv.batch.objectivesLink')}</a>}
+                      {!busy && ready && job.kind === 'kpiOkr' && <a href={hrefFor('/analysis', { tab: 'kpi' })} onClick={close}>{t('dlv.batch.kpiOkrLink')}</a>}
+                      {!busy && ready && job.kind === 'solution' && <a href={`${hrefFor('/deliverables', { step: 'deliverable' })}`} onClick={close}>{t('dlv.batch.solutionLink')}</a>}
                       {job.kind === 'tasks' && taskSummary && (
                         <div role="status" data-testid="dlv-batch-tasks-summary">
                           <p>{t('dlv.batch.tasksSummary', { n: taskSummary.drafts })}</p>
                           {taskSummary.failed.length > 0 && <ul>{taskSummary.failed.map((f) => <li key={f}>{f}</li>)}</ul>}
                         </div>
                       )}
-                      {!busy && status === 'done' && job.kind === 'tasks' && <Button size="small" onClick={() => { close(); openTaskReview(); }} data-testid="dlv-batch-tasks-review">{t('dlv.batch.tasksLink')}</Button>}
+                      {!busy && ready && job.kind === 'tasks' && <Button size="small" onClick={() => { close(); openTaskReview(); }} data-testid="dlv-batch-tasks-review">{t('dlv.batch.tasksLink')}</Button>}
                     </li>
                   );
                 })}
@@ -276,7 +297,7 @@ export function BatchDraftDialog() {
               {busy
                 ? <Button onClick={() => controller.current?.abort()} data-testid="dlv-batch-stop">{t('dlv.batch.stop')}</Button>
                 : <Button appearance="primary" disabled={invalid || done === jobs.length} onClick={() => void run()} data-testid="dlv-batch-generate">
-                  {t(done || error || interrupted ? 'dlv.batch.retry' : 'dlv.batch.start')}
+                  {t(started ? 'dlv.batch.retry' : 'dlv.batch.start')}
                 </Button>}
               <Button disabled={busy} onClick={close}>{t('dlv.batch.close')}</Button>
             </DialogActions>

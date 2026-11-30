@@ -62,21 +62,33 @@ test.describe('Strategic overview optimization', () => {
       expect((await deviceSnapshot(page)).records['bas.scope.demo.pack.edits']).toEqual(before);
       await page.reload();
       await expect(page.getByTestId('strategy-draft')).toBeVisible();
+      // D-67: a draft in another language conflicts; it can still be saved, regenerated or discarded from the panel.
+      const overviewKey = 'bas.scope.demo.proj.overview';
+      const overviewRecord = (await deviceSnapshot(page)).records[overviewKey]!.value!;
+      const otherLang = JSON.parse(overviewRecord);
+      for (const d of Object.values(otherLang.stepDrafts) as { lang: string }[]) d.lang = 'ja';
+      await seedDeviceData(page, { [overviewKey]: JSON.stringify(otherLang) });
+      await page.reload();
+      await expect(page.getByTestId('strategy-stale')).toContainText('different language');
+      await expect(page.getByTestId('strategy-confirm')).toBeDisabled();
+      await expect(page.getByTestId('strategy-regenerate')).toBeEnabled();
+      await seedDeviceData(page, { [overviewKey]: overviewRecord });
       const originalKpis = JSON.stringify(kpiData);
       const changedKpis = JSON.parse(originalKpis);
       changedKpis.kpis[0].current += 1;
       await seedDeviceData(page, { 'bas.scope.demo.proj.kpi': JSON.stringify(changedKpis) });
       await page.reload();
-      await expect(page.getByTestId('strategy-stale')).toBeVisible();
+      // Data the draft does not overwrite changed: approval waits for an explicit review, then uses the current data.
+      await expect(page.getByTestId('strategy-changed')).toContainText('KPIs/OKRs');
+      await expect(page.getByTestId('strategy-stale')).toHaveCount(0);
       await expect(page.getByTestId('strategy-confirm')).toBeDisabled();
-      await page.getByTestId('strategy-save').click();
-      await expect(page.getByTestId('strategy-saved')).toContainText('Draft saved');
-      await expect(page.getByTestId('strategy-confirm')).toBeDisabled();
-      await seedDeviceData(page, { 'bas.scope.demo.proj.kpi': originalKpis });
-      await page.reload();
+      await expect(page.getByTestId('strategy-confirm-end')).toBeDisabled();
+      await page.getByTestId('strategy-save-end').click();
+      await expect(page.getByTestId('strategy-draft').getByTestId('strategy-saved')).toContainText('Draft saved');
+      await page.getByTestId('strategy-reviewed').check();
       await expect(page.getByTestId('strategy-confirm')).toBeEnabled();
-      await page.getByTestId('strategy-confirm').click();
-      await expect(page.getByTestId('strategy-saved')).toBeVisible();
+      await page.getByTestId('strategy-confirm-end').click();
+      await expect(page.getByTestId('strategy-approved').getByTestId('strategy-saved')).toBeVisible();
       await expect(page.getByTestId('strategy-draft')).toHaveCount(0);
       await expect(page.getByTestId('strategy-ranking')).toContainText('Validate the operational bottleneck hypothesis.');
       await page.reload();
@@ -151,6 +163,91 @@ test.describe('Strategic overview optimization', () => {
     await expect(page.getByTestId('strategy-draft')).toContainText('Strategy for deliverable');
     await page.getByRole('button', { name: 'Show shared batch draft' }).click();
     await expect(page.getByTestId('strategy-draft')).toContainText('Shared batch strategy');
+  });
+
+  test('FR-396: Step 4/5 Solution saves and confirms the batch shared draft from its draft panel after other data changed', async ({ page }) => {
+    let kpiData: { kpis: { current: number }[] } | null = null;
+    let issueId = '';
+    await page.route('**/relay/status', (route) => route.fulfill({ json: {
+      secrets: { foundryKey: true }, connection: { endpoint: 'https://test.invalid', deployment: 'fixture', apiVersion: '2024-10-21' },
+      connectionVerifiedAt: '2026-01-01T00:00:00Z', copilot: { model: 'fixture-model' },
+    } }));
+    await page.route('**/relay/ai', async (route) => {
+      const request = route.request().postDataJSON() as { prompt: string };
+      const input = JSON.parse(request.prompt.slice(request.prompt.lastIndexOf('\n') + 1));
+      kpiData = input.kpiOkr;
+      issueId = input.items.find((item: { kind: string }) => item.kind === 'issue').id;
+      await route.fulfill({ json: { text: JSON.stringify({
+        answer: '一括作成の戦略案：運用ボトルネックを先に検証する。',
+        findings: [{ text: '施策は測定済みの成果につなげる。', refs: [issueId] }],
+        actions: [{ text: '出典で原因を確認する。', refs: [issueId] }],
+        caveats: ['因果は仮説である。'], axis: 'impact', axisReason: '記録済みの影響度を使う。',
+        objectiveIssues: [], patches: [{
+          id: issueId, description: { ja: '運用ボトルネックの仮説を検証する。', en: 'Validate the operational bottleneck hypothesis.' },
+          impact: 5, reason: '出典に紐づくボトルネックを優先する。', refs: [issueId],
+        }],
+      }), inputTokens: 100, outputTokens: 100 } });
+    });
+    await open(page, '/', { lang: 'ja' });
+    await seedDeviceData(page, {
+      'bas.ai.settings': JSON.stringify({ state: { provider: 'foundry', liveEnabled: true, sendConsent: true, authMethod: 'apiKey' }, version: 1 }),
+    });
+    await page.goto('/#/step?step=solution&view=details');
+    await page.reload();
+    await page.getByTestId('strategy-optimize').click();
+    await expect(page.getByTestId('strategy-draft')).toBeVisible();
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    // Recreate what the batch run leaves behind: one shared draft (no step) and no step draft.
+    const key = 'bas.scope.demo.proj.overview';
+    const overview = JSON.parse((await deviceSnapshot(page)).records[key]!.value!);
+    const { step: _step, ...shared } = overview.stepDrafts['internal:solution'];
+    const batch = (draft: object) => JSON.stringify({ ...overview, stepDrafts: {}, draft });
+    const before = (await deviceSnapshot(page)).records['bas.scope.demo.pack.edits'];
+
+    // A field the draft overwrites was different when it was written: confirming is blocked, saving and regenerating stay available.
+    const snapshot = JSON.parse(shared.baseline);
+    const target = snapshot.pack.entities.find((e: { id: string }) => e.id === issueId);
+    target.impact = target.impact === 1 ? 2 : 1;
+    await seedDeviceData(page, { [key]: batch({ ...shared, baseline: JSON.stringify(snapshot) }) });
+    await page.reload();
+    const panel = page.getByTestId('strategy-draft');
+    await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'solution');
+    await expect(panel).toContainText('全ステップ共通の戦略ドラフト（一括作成）');
+    await expect(page.getByTestId('strategy-stale')).toContainText('影響度（1〜5）');
+    await expect(page.getByTestId('strategy-confirm')).toBeDisabled();
+    await expect(page.getByTestId('strategy-confirm-end')).toBeDisabled();
+    await expect(page.getByTestId('strategy-regenerate')).toBeEnabled();
+    await expect(page.getByTestId('strategy-save')).toBeEnabled();
+
+    // The screenshot's case: other data (here KPIs) changed after the batch, but nothing the draft overwrites.
+    const changedKpis = structuredClone(kpiData!);
+    changedKpis.kpis[0]!.current += 1;
+    await seedDeviceData(page, { [key]: batch(shared), 'bas.scope.demo.proj.kpi': JSON.stringify(changedKpis) });
+    await page.reload();
+    await expect(panel).toContainText('全ステップ共通の戦略ドラフト（一括作成）');
+    await expect(page.getByTestId('strategy-stale')).toHaveCount(0);
+    await expect(page.getByTestId('strategy-changed')).toContainText('KPI/OKR');
+    await expect(page.getByTestId('strategy-confirm')).toBeDisabled();
+    await panel.getByTestId('strategy-save').click();
+    await expect(panel.getByTestId('strategy-saved')).toContainText('ドラフトをこのPCに保存しました');
+    expect((await deviceSnapshot(page)).records['bas.scope.demo.pack.edits']).toEqual(before);
+    await page.reload();
+    await expect(panel).toContainText('一括作成の戦略案');
+    await page.getByTestId('strategy-reviewed').check();
+    await page.getByTestId('strategy-confirm').click();
+    await expect(page.getByTestId('strategy-approved').getByTestId('strategy-saved')).toContainText('確定内容をこのPCに保存しました');
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByTestId('strategy-ranking')).toContainText('運用ボトルネックの仮説を検証する。');
+    const after = await deviceSnapshot(page);
+    expect(after.records['bas.scope.demo.pack.edits']).not.toEqual(before);
+    expect(after.records['bas.scope.demo.pack.edits']!.value).toContain(issueId);
+    expect(JSON.parse(after.records['bas.scope.demo.proj.kpi']!.value!)).toEqual(changedKpis);
+    await page.reload();
+    await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'solution');
+    await expect(page.getByTestId('strategy-approved')).toBeVisible();
+    await expect(page.getByTestId('strategy-draft')).toHaveCount(0);
+    await expect(page.getByTestId('strategy-ranking')).toContainText('運用ボトルネックの仮説を検証する。');
+    expect(await scan(page)).toEqual([]);
   });
 });
 

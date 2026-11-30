@@ -1292,6 +1292,55 @@ test.describe('step deliverables and to-do band', () => {
     await expect(page.getByTestId('dlv-task-approved-asis-field')).toBeVisible();
   });
 
+  test('D-68: a diff update drafts only what is missing and keeps human input; a full update redrafts every section', async ({ page }) => {
+    await go(page, '/home');
+    await fakeAi(page);
+    await seedDeviceData(page, { 'bas.scope.demo.proj.deliverables': JSON.stringify(setField(qualifiedDemo(), 'asis', 'problem', { text: '人が入力した成果物', author: 'human', updatedAt: '2026-11-09T00:00:00Z' })) });
+    await page.reload();
+    await expect(page.locator('main#main')).toBeVisible();
+    const prompts: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().endsWith('/relay/ai')) prompts.push((request.postDataJSON() as { prompt: string }).prompt);
+    });
+    const deliverablePrompts = () => prompts.filter((prompt) => prompt.startsWith('[bas-proj:deliverable:asis]'));
+    const plan = async () => {
+      const [, n, m] = /(\d+) 項目・既存のため省略 (\d+) 項目/.exec(await page.getByTestId('dlv-draft-plan').innerText())!;
+      return { n: Number(n), m: Number(m) };
+    };
+    await openStepDraft(page);
+    const dialog = page.getByTestId('dlv-draft-dialog');
+    await expect(dialog.getByTestId('dlv-draft-mode-choice-diff')).toBeChecked();
+    const diffPlan = await plan();
+    expect(diffPlan.m).toBeGreaterThanOrEqual(1);
+    await dialog.getByTestId('dlv-draft-mode-choice-full').check();
+    expect(await plan()).toEqual({ n: diffPlan.n + diffPlan.m, m: 0 });
+    await dialog.getByTestId('dlv-draft-mode-choice-diff').check();
+    expect(await scan(page)).toEqual([]);
+
+    await generateDraft(page);
+    // The person's text is sent only as context and is not drafted again.
+    expect(deliverablePrompts().some((prompt) => prompt.includes('人が入力した成果物'))).toBe(true);
+    await expect(dialog.getByTestId('dlv-draft-field-problem')).toContainText('—');
+    await dialog.getByTestId('dlv-draft-apply').click();
+    await page.goto('/#/deliverables?step=asis');
+    await expect(page.getByTestId('dlv-field-problem')).toHaveValue('人が入力した成果物');
+
+    // Nothing is missing any more: a diff update sends nothing; a full update redrafts the human field too.
+    await page.getByTestId('dlv-screen-draft').click();
+    await expect(dialog.getByTestId('dlv-draft-none-missing')).toBeVisible();
+    await expect(dialog.getByTestId('dlv-draft-generate')).toBeDisabled();
+    const sent = deliverablePrompts().length;
+    await dialog.getByTestId('dlv-draft-mode-choice-full').check();
+    await expect(dialog.getByTestId('dlv-draft-none-missing')).toHaveCount(0);
+    await dialog.getByTestId('dlv-draft-generate').click();
+    await expect(dialog.getByTestId('dlv-draft-field-problem')).toContainText('受注から出荷までが長い');
+    expect(deliverablePrompts().length).toBeGreaterThan(sent);
+    expect(deliverablePrompts().slice(sent).some((prompt) => prompt.includes('人が入力した成果物'))).toBe(false);
+    // Applying never overwrites entered text, and every field already has a value.
+    await expect(dialog.getByTestId('dlv-draft-apply')).toBeDisabled();
+    await expect(page.getByTestId('dlv-field-problem')).toHaveValue('人が入力した成果物');
+  });
+
   test('saved settings consent sends immediately and relay failure does not create a mock draft', async ({ page }) => {
     await go(page, '/home');
     await fakeAi(page);

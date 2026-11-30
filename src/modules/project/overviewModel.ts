@@ -230,6 +230,56 @@ export function overviewBaseline(ctx: CheckContext, state: Pick<OverviewState, '
   });
 }
 
+export const BASELINE_AREAS = ['pack', 'kpi', 'objectives', 'strategy', 'discussion', 'analysis', 'useCases', 'deliverables'] as const;
+export type BaselineArea = (typeof BASELINE_AREAS)[number];
+const AREA_KEYS: Record<BaselineArea, string[]> = {
+  pack: ['pack'], kpi: ['kpi'], objectives: ['objectives', 'projectObjectiveIds'], strategy: ['strategy'],
+  discussion: ['discussion'], analysis: ['analysis'], useCases: ['useCases'], deliverables: ['deliverables'],
+};
+export const PATCHED_FIELDS = ['description', 'kpiIds', 'issueIds', 'impact', 'feasibility'] as const;
+export type DraftConflict =
+  | { kind: 'lang' }
+  | { kind: 'unreadable' }
+  | { kind: 'target'; id: string; fields: (typeof PATCHED_FIELDS)[number][] }
+  | { kind: 'links' }
+  | { kind: 'invalid'; message: string };
+export type DraftCheck =
+  | { status: 'current' }
+  | { status: 'changed'; areas: BaselineArea[] }
+  | { status: 'conflict'; conflicts: DraftConflict[]; areas: BaselineArea[] };
+
+/**
+ * D-67: three-way check of a strategy draft against the data it was written from (its baseline snapshot) and the data now.
+ * Only what confirming would overwrite or can no longer ground blocks it: a patched field or the objective→issue links
+ * changed since, a target or reference gone, figures no longer in the data, or another language. Any other change is
+ * reported by area so the user reviews it before confirming. `ctx` is the audience-filtered context used for validation.
+ */
+export function checkOverviewDraft(
+  draft: OverviewDraft, raw: CheckContext, state: Pick<OverviewState, 'objectiveIssues'>, lang: Lang, ctx: CheckContext = raw,
+): DraftCheck {
+  if (draft.lang !== lang) return { status: 'conflict', conflicts: [{ kind: 'lang' }], areas: [] };
+  const now = overviewBaseline(raw, state);
+  if (draft.baseline === now) return { status: 'current' };
+  let before: Record<string, unknown> | null = null;
+  try { before = JSON.parse(draft.baseline) as Record<string, unknown>; } catch { /* reported below */ }
+  if (!before || typeof before !== 'object') return { status: 'conflict', conflicts: [{ kind: 'unreadable' }], areas: [] };
+  const after = JSON.parse(now) as Record<string, unknown>;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const areas = BASELINE_AREAS.filter((area) => AREA_KEYS[area].some((key) => !same(before[key], after[key])));
+  const conflicts: DraftConflict[] = [];
+  const old = new Map(((before.pack as { entities?: Entity[] } | undefined)?.entities ?? []).map((e) => [e.id, e as Record<string, unknown>]));
+  for (const patch of draft.proposal.patches) {
+    const was = old.get(patch.id), is = raw.pack.byId.get(patch.id) as Record<string, unknown> | undefined;
+    const fields = PATCHED_FIELDS.filter((k) => patch[k] !== undefined && (!was || !is || !same(was[k], is[k])));
+    if (fields.length) conflicts.push({ kind: 'target', id: patch.id, fields });
+  }
+  if (!same(before.objectiveIssues, after.objectiveIssues)) conflicts.push({ kind: 'links' });
+  try { validateOverviewProposal(draft.proposal, ctx, draft.step, draft.audience); } catch (e) {
+    conflicts.push({ kind: 'invalid', message: e instanceof Error ? e.message : String(e) });
+  }
+  return conflicts.length ? { status: 'conflict', conflicts, areas } : { status: 'changed', areas };
+}
+
 const isKind = (ctx: CheckContext, id: string, kind: 'kpi' | 'issue') => ctx.pack.byId.get(id)?.kind === kind;
 
 /**

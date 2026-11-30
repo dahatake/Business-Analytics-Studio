@@ -302,6 +302,20 @@ describe('FR-376: drafts that resolve every open task', () => {
     for (const id of openBefore) expect(after.has(id)).toBe(true);
   });
 
+  it('D-68: kept drafts are not drafted again and the new drafts build on them', async () => {
+    const ctx = demo();
+    const all = (await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined }, null)).drafts;
+    const keep = all.slice(0, 2);
+    const { drafts, failed } = await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined, keep }, null);
+    expect(failed).toEqual([]);
+    const kept = new Set(keep.map((d) => d.todoId));
+    expect(drafts.some((d) => kept.has(d.todoId))).toBe(false);
+    expect(drafts.map((d) => d.todoId).sort()).toEqual(all.filter((d) => !kept.has(d.todoId)).map((d) => d.todoId).sort());
+    // Together they still complete every open task.
+    const after = doneIds(allResults(replay(ctx, [...keep, ...drafts])));
+    for (const [id, r] of allResults(ctx)) if (!r.done) expect(after.has(id)).toBe(true);
+  });
+
   it('a later task is completed by an earlier draft and the dependent draft is approved with it', async () => {
     const ctx = bare();
     const { drafts } = await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined }, null);

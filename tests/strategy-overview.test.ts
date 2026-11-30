@@ -9,8 +9,8 @@ import { emptyDeliverables, type AppCheckContext } from '../src/modules/project/
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import {
-  availableAxes, humanizeProposal, overviewBaseline, overviewContext, overviewPrompt, proposalEntities, recommendedAxis, relationshipIds,
-  requestLiveOverview, storableRelationships, strategyMap, validateOverviewProposal, type OverviewProposal,
+  availableAxes, checkOverviewDraft, humanizeProposal, overviewBaseline, overviewContext, overviewPrompt, proposalEntities, recommendedAxis, relationshipIds,
+  requestLiveOverview, storableRelationships, strategyMap, validateOverviewProposal, type OverviewDraft, type OverviewProposal,
 } from '../src/modules/project/overviewModel.ts';
 
 vi.mock('../src/ai/client.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/ai/client.ts')>()), aiLive: vi.fn() }));
@@ -179,6 +179,41 @@ describe('validated draft and approval updates', () => {
     ], currentScope(), loaded)).rejects.toThrow('invalid data');
     expect(loaded).toBe(before);
     expect(usePackEdits.getState().value.upserts).toEqual([]);
+  });
+});
+
+describe('D-67: confirming a draft after the data changed', () => {
+  const draftOf = (ctx: AppCheckContext, p = proposal(ctx)): OverviewDraft => ({
+    proposal: p, baseline: overviewBaseline(ctx, state), lang: 'en', audience: 'internal', at: '2026-11-26T10:00:00Z', provider: 'foundry',
+  });
+  const clone = (ctx: AppCheckContext): AppCheckContext => ({ ...ctx, pack: loadPack(structuredClone(ctx.pack.pack)), kpi: structuredClone(ctx.kpi), deliverables: structuredClone(ctx.deliverables) });
+
+  it('allows a review-gated approval when only data the draft does not overwrite changed', () => {
+    const ctx = context(), draft = draftOf(ctx);
+    expect(checkOverviewDraft(draft, ctx, state, 'en')).toEqual({ status: 'current' });
+    const later = clone(ctx);
+    later.kpi.kpis[0]!.current += 1;
+    later.deliverables.docs.asis = { problem: { text: 'Reviewed', author: 'human', updatedAt: '2026-11-27' } };
+    const other = entitiesOf('issue', later.pack).find((i) => i.id !== draft.proposal.patches[0]!.id)!;
+    other.impact = other.impact === 5 ? 4 : 5;
+    const patched = later.pack.byId.get(draft.proposal.patches[0]!.id)! as { name: { ja: string; en: string } };
+    patched.name = { ja: '名前だけ変更', en: 'Renamed only' };
+    expect(checkOverviewDraft(draft, later, state, 'en')).toEqual({ status: 'changed', areas: ['pack', 'kpi', 'deliverables'] });
+  });
+
+  it('blocks approval when a patched field, the objective links, a reference or the language changed', () => {
+    const ctx = context(), draft = draftOf(ctx), id = draft.proposal.patches[0]!.id;
+    const edited = clone(ctx);
+    const issue = edited.pack.byId.get(id)! as { impact: number };
+    issue.impact = issue.impact === 1 ? 2 : 1;
+    expect(checkOverviewDraft(draft, edited, state, 'en')).toMatchObject({ status: 'conflict', conflicts: [{ kind: 'target', id, fields: ['impact'] }] });
+    const linked = { objectiveIssues: [{ objectiveId: 'obj-growth', issueId: id, reason: 'Set by a person.', refs: [id] }] };
+    expect(checkOverviewDraft(draft, ctx, linked, 'en')).toMatchObject({ status: 'conflict', conflicts: [{ kind: 'links' }] });
+    const removed = clone(ctx);
+    removed.objectives = [];
+    expect(checkOverviewDraft(draft, removed, state, 'en')).toMatchObject({ status: 'conflict', conflicts: [{ kind: 'invalid' }] });
+    expect(checkOverviewDraft(draft, ctx, state, 'ja')).toEqual({ status: 'conflict', conflicts: [{ kind: 'lang' }], areas: [] });
+    expect(checkOverviewDraft({ ...draft, baseline: 'not json', lang: 'en' }, ctx, state, 'en')).toMatchObject({ status: 'conflict', conflicts: [{ kind: 'unreadable' }] });
   });
 });
 

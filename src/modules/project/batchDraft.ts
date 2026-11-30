@@ -3,13 +3,13 @@ import { PER_USE_LIMITS, STEP_DRAFT_TIMEOUT_MS, type AiUse, type Provider } from
 import { appStorage } from '../../data/deviceStorage.ts';
 import { loaded } from '../../data/pack.ts';
 import type { Lang } from '../../i18n/core.ts';
-import { companyAnchorKey } from '../../state/companyAnchors.ts';
+import { companyAnchorKey, latestCompanyAnchor } from '../../state/companyAnchors.ts';
 import { usePackVersion } from '../../state/packEdits.ts';
 import { currentScope, IMPROVEMENT_STEPS, useProjects, type ImprovementStep } from '../../state/projects.ts';
 import { useSettings, type Audience } from '../../state/settings.ts';
 import { useUseCases } from '../usecases/store.ts';
 import { useAiSettings } from '../ai/settingsStore.ts';
-import { draftRequest, requestDeliverableDraft, type DraftInput } from './deliverableDraft.ts';
+import { draftDiff, draftRequest, requestDeliverableDraft, type DraftInput, type DraftMode } from './deliverableDraft.ts';
 import { normalizeDeliverables, type AppCheckContext } from './deliverables.ts';
 import {
   overviewBaseline, overviewContext, overviewPrompt, recommendedAxis, requestLiveOverview, stepBriefContext, strategyMap, useOverview,
@@ -21,7 +21,7 @@ import {
   draftableSolutions, requestLiveSolutionDraft, solutionBaseline, solutionDraftKey, solutionDraftRequest,
   type SavedSolutionDraft, type SolutionDraft, type SolutionDraftInput,
 } from './solutionDraft.ts';
-import { collectObjectives, objectivePlanRequest, storeObjectives, type ObjectiveCollection, type ObjectiveSearch } from './objectiveDraft.ts';
+import { collectObjectives, objectivePlanRequest, objectiveTarget, storeObjectives, type ObjectiveCollection, type ObjectiveSearch } from './objectiveDraft.ts';
 import { normalizeStrategy } from './strategy.ts';
 import { kpiOkrPlanRequest, kpiOkrTarget, runKpiOkrDraft, type KpiOkrRun } from './kpiAutoDraft.ts';
 import { loc } from '../../state/text.ts';
@@ -31,7 +31,7 @@ import { draftAllTasks, normalizeTaskDrafts, resolutionTransport, taskDraftKey, 
 import { useAnalyses, useDeliverables, useDiscussion, useFieldDrafts, useKpiDrafts, useKpis, useObjectiveDrafts, useProjUi, useSolutionDrafts, useStrategy } from './stores.ts';
 import type { WorkflowExtension } from '../../data/extensionSchemas.ts';
 import { generateProcess, processDraftRequest } from '../process/generate.ts';
-import { saveWorkflow, useProcessEdits } from '../process/store.ts';
+import { effectiveWorkflow, saveWorkflow, useProcessEdits } from '../process/store.ts';
 import {
   diagnosisBaseline, diagnosisContext, diagnosisRequest, diagnosisRules, requestLiveDiagnosis, useDiagnosisDrafts,
   type DiagnosisContext, type DiagnosisRules, type DiagnosisRun, type SavedDiagnosis,
@@ -44,13 +44,14 @@ type SolutionJob = { kind: 'solution'; solutionId: string; name: string; input: 
 /** FR-367: the company and unit objectives (Work IQ is searched when the job runs; the request here is for the checks). */
 type ObjectivesJob = { kind: 'objectives'; request: AiRequest };
 /** D-46: the project's KPI/OKR drafts from the internal candidates, every empty field estimated (the request is the first call, for the checks). */
-type KpiOkrJob = { kind: 'kpiOkr'; request: AiRequest; today: string };
+type KpiOkrJob = { kind: 'kpiOkr'; request: AiRequest; today: string; fresh?: boolean };
 /** FR-376: the last phase, a draft for every open task built on the data as it is when the job runs (the request is for the checks). */
-type TasksJob = { kind: 'tasks'; request: AiRequest; ctx: AppCheckContext; audience: Audience };
+type TasksJob = { kind: 'tasks'; request: AiRequest; ctx: AppCheckContext; audience: Audience; mode?: DraftMode };
 type WorkflowJob = { kind: 'workflow'; request: AiRequest };
 /** FR-385: the issue diagnosis (situation, crux, each issue's question and frame), drafted for a person to approve. */
 type DiagnosisJob = { kind: 'diagnosis'; request: AiRequest; context: DiagnosisContext; rules: DiagnosisRules };
-export type BatchJob = FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob;
+/** D-68: a diff update sends nothing for a skipped job, because everything it writes is already entered, approved or drafted. */
+export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob) & { skipped?: true };
 export type BatchResult =
   | { kind: 'fields'; fields: Record<string, string>; tasks: Record<string, string> }
   | { kind: 'brief'; brief: GeneratedBrief }
@@ -75,43 +76,75 @@ export function batchJobId(job: BatchJob): string {
   return job.kind === 'strategy' ? 'strategy' : `${job.kind}-${job.step}`;
 }
 
-export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audience, scope: string, overview: OverviewState): BatchJob[] {
+/**
+ * D-68: the jobs of the batch. "full" (re)writes every draft. "diff" writes only what is missing: a job whose output is
+ * already entered, approved or drafted in the current language on the current data is returned with `skipped`, and a
+ * deliverable step drafts only its missing sections.
+ */
+export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audience, scope: string, overview: OverviewState, mode: DraftMode = 'full'): BatchJob[] {
+  const diff = mode === 'diff';
   const jobs: BatchJob[] = [];
+  const add = (job: BatchJob, present: boolean) => jobs.push(diff && present ? { ...job, skipped: true } : job);
   // First, so the objectives are in place before the rest is reviewed. Internal only: they are the customer's own goals.
   const objectives = audience === 'internal' ? objectivePlanRequest(ctx.pack.pack, lang, scope) : null;
-  if (objectives) jobs.push({ kind: 'objectives', request: objectives });
+  if (objectives) add({ kind: 'objectives', request: objectives }, objectivesPresent());
   // After the objectives, so the OKRs can be linked to them. Internal only: the candidates are the customer's internal KPIs.
+  // A diff update picks only the open candidates and fills only the empty fields; a full update starts from no drafts.
   const kpiTarget = audience === 'internal' ? kpiOkrTarget(scope) : null;
   const today = new Date().toISOString().slice(0, 10);
-  const kpiOkr = kpiTarget ? kpiOkrPlanRequest(kpiTarget, ctx.pack.pack, lang, today) : null;
-  if (kpiOkr) jobs.push({ kind: 'kpiOkr', request: kpiOkr, today });
-  if (audience === 'internal') jobs.push({ kind: 'workflow', request: processDraftRequest(lang, scope) });
+  const kpiOkr = kpiTarget ? kpiOkrPlanRequest(kpiTarget, ctx.pack.pack, lang, today, !diff) : null;
+  if (kpiOkr) jobs.push({ kind: 'kpiOkr', request: kpiOkr, today, ...(diff ? {} : { fresh: true }) });
+  // The pack's process is source material; only the project's own edited process counts as present.
+  if (audience === 'internal') add({ kind: 'workflow', request: processDraftRequest(lang, scope) }, effectiveWorkflow(useProcessEdits.getState().value).origin === 'edited');
   const briefCtx = stepBriefContext(ctx, audience);
+  const fieldDrafts = useFieldDrafts.getState().value;
+  const briefs = useStepBriefs.getState().value;
   for (const step of IMPROVEMENT_STEPS) {
-    const input: DraftInput = { step, ctx, lang, audience };
+    const plain: DraftInput = { step, ctx, lang, audience };
+    const input: DraftInput = diff ? { ...plain, diff: draftDiff(plain, fieldDrafts[`${audience}:${step}`]) } : plain;
     const brief = buildStepBrief(stepDashboard(step, briefCtx), briefCtx, lang, audience);
-    jobs.push({ kind: 'fields', step, input, request: { ...draftRequest(input), scope } });
-    jobs.push({ kind: 'brief', step, brief, request: stepBriefRequest(brief, briefCtx, lang, scope) });
+    const savedBrief = briefs[`${audience}:${step}`];
+    add({ kind: 'fields', step, input, request: { ...draftRequest(input), scope } }, !!input.diff && input.diff.units.length === 0);
+    add({ kind: 'brief', step, brief, request: stepBriefRequest(brief, briefCtx, lang, scope) }, savedBrief?.lang === lang && savedBrief.hash === brief.hash);
   }
   const context = overviewContext(ctx, audience);
   const state = audience === 'internal' ? overview : { ...overview, objectiveIssues: [] };
   if (strategyMap(context, state, recommendedAxis(context), lang).nodes.length) {
-    jobs.push({ kind: 'strategy', context, request: { use: 'strategyOverview', lang, prompt: overviewPrompt(context, state, lang, audience), scope, timeoutMs: STEP_DRAFT_TIMEOUT_MS } });
+    const draft = overview.draft;
+    const present = !!overview.approved || (!!draft && draft.lang === lang && draft.audience === audience && draft.baseline === overviewBaseline(ctx, overview));
+    add({ kind: 'strategy', context, request: { use: 'strategyOverview', lang, prompt: overviewPrompt(context, state, lang, audience), scope, timeoutMs: STEP_DRAFT_TIMEOUT_MS } }, present);
   }
   // The last phase: each solution's type and every open section of its requirements definition, specification or plan.
+  const solutionDrafts = useSolutionDrafts.getState().value;
+  const strategy = normalizeStrategy(useStrategy.getState().value);
   for (const solution of draftableSolutions(ctx, audience)) {
     const input: SolutionDraftInput = { solutionId: solution.id, ctx, lang, audience };
     const request = solutionDraftRequest(input);
-    if (request) jobs.push({ kind: 'solution', solutionId: solution.id, name: loc(solution.name, lang), input, request: { ...request, scope } });
+    const saved = solutionDrafts[solutionDraftKey(audience, solution.id)];
+    if (request) add({ kind: 'solution', solutionId: solution.id, name: loc(solution.name, lang), input, request: { ...request, scope } }, saved?.lang === lang && saved.baseline === solutionBaseline(strategy, solution.id));
   }
   // FR-385: internal only (the issues may be internal); after the drafts above, before the tasks.
   if (audience === 'internal') {
     const context = diagnosisContext(ctx, lang, 'internal');
-    if (context.issues.length) jobs.push({ kind: 'diagnosis', context, rules: diagnosisRules(ctx, context), request: diagnosisRequest(context, scope) });
+    const saved = useDiagnosisDrafts.getState().value[audience];
+    if (context.issues.length) add({ kind: 'diagnosis', context, rules: diagnosisRules(ctx, context), request: diagnosisRequest(context, scope) }, saved?.lang === lang && saved.baseline === diagnosisBaseline(context));
   }
   // FR-376: last, so each task is drafted after the deliverable drafts its sign-off records and fields come from.
-  jobs.push({ kind: 'tasks', ctx, audience, request: { use: 'deliverableDraft', lang, prompt: '[bas-proj:task:all]', scope, timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS } });
+  // A diff update keeps the task drafts in the current language and drafts the other open tasks on top of them.
+  jobs.push({ kind: 'tasks', ctx, audience, mode, request: { use: 'deliverableDraft', lang, prompt: '[bas-proj:task:all]', scope, timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS } });
   return jobs;
+}
+
+/** The company's stated objectives or the project's objective drafts already exist. */
+function objectivesPresent(): boolean {
+  if (useObjectiveDrafts.getState().value.length) return true;
+  const target = objectiveTarget();
+  if (!target) return false;
+  try {
+    return (latestCompanyAnchor(target.companyId)?.anchor.statedObjectives.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress?: (progress: BatchJobProgress) => void): Promise<BatchResult> {
@@ -140,7 +173,7 @@ export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress
     const target = kpiOkrTarget(job.request.scope ?? '');
     if (!target) throw new Error('The Project pack of this project is no longer active');
     onProgress?.({ activity: 'generate' });
-    return { kind: 'kpiOkr', run: await runKpiOkrDraft(target, loaded.pack, request.lang, job.today, signal, (step) => onProgress?.({ activity: 'generate', part: { current: step === 'pick' ? 1 : 2, total: 2 } })) };
+    return { kind: 'kpiOkr', run: await runKpiOkrDraft(target, loaded.pack, request.lang, job.today, signal, (step) => onProgress?.({ activity: 'generate', part: { current: step === 'pick' ? 1 : 2, total: 2 } }), job.fresh) };
   }
   if (job.kind === 'tasks') {
     const lang = request.lang;
@@ -149,11 +182,15 @@ export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress
     let current = '';
     const transport = resolutionTransport(job.request.scope ?? '', signal, (reasons) => reasons.join(' '), () => translate(lang, 'dlv.draft.tooLarge'), () => `tasks:${current}`);
     const fieldDrafts = useFieldDrafts.getState().value;
+    const keep = job.mode === 'diff'
+      ? Object.entries(normalizeTaskDrafts(useTaskDrafts.getState().value)).filter(([key, draft]) => key.startsWith(`${job.audience}:`) && draft.lang === lang).map(([, draft]) => draft)
+      : [];
     const result = await draftAllTasks(
       { ctx, lang, audience: job.audience, editor: useProjUi.getState().editor },
       {
         recommendation: (todoId) => deliverables.recommendations?.[`${job.audience}:${todoId}`]?.draft?.text,
         fieldDraft: (step) => fieldDrafts[`${job.audience}:${step}`]?.fields,
+        keep,
       },
       { transport, aborted: () => signal.aborted },
       (progress) => {
@@ -239,7 +276,13 @@ export function saveBatchResult(
       }
       return { ...data, recommendations };
     });
-    useFieldDrafts.getState().set((value) => ({ ...value, [`${audience}:${job.step}`]: { fields: result.fields, lang: job.request.lang, at } }));
+    useFieldDrafts.getState().set((value) => {
+      const key = `${audience}:${job.step}`;
+      const saved = value[key];
+      // D-68: a diff update adds the missing sections to the draft in the current language; a full update replaces it.
+      const keep = job.input.diff && saved?.lang === job.request.lang ? saved : undefined;
+      return { ...value, [key]: { ...(keep?.fills ? { fills: keep.fills } : {}), fields: { ...keep?.fields, ...result.fields }, lang: job.request.lang, at } };
+    });
   } else if (job.kind === 'brief' && result.kind === 'brief') {
     setStepBrief(`${audience}:${job.step}`, result.brief);
   } else if (job.kind === 'strategy' && result.kind === 'strategy') {
@@ -260,9 +303,9 @@ export function saveBatchResult(
   } else if (job.kind === 'kpiOkr' && result.kind === 'kpiOkr') {
     useKpiDrafts.getState().set(result.run.drafts);
   } else if (job.kind === 'tasks' && result.kind === 'tasks') {
-    // A new batch replaces this audience's task drafts; the other audience's stay.
+    // A full update replaces this audience's task drafts; a diff update adds to them. The other audience's stay.
     useTaskDrafts.getState().set((value) => ({
-      ...Object.fromEntries(Object.entries(normalizeTaskDrafts(value)).filter(([key]) => !key.startsWith(`${audience}:`))),
+      ...Object.fromEntries(Object.entries(normalizeTaskDrafts(value)).filter(([key]) => job.mode === 'diff' || !key.startsWith(`${audience}:`))),
       ...Object.fromEntries(result.drafts.map((draft) => [taskDraftKey(audience, draft.todoId), draft])),
     }));
   } else {

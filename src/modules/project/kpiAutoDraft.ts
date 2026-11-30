@@ -7,7 +7,7 @@ import type { Lang } from '../../i18n/core.ts';
 import { latestCompanyAnchor } from '../../state/companyAnchors.ts';
 import { useProjects } from '../../state/projects.ts';
 import {
-  applyCopilotPick, applyKpiFill, applyMissingKpiDraftResponse, emptyKpiFields, kpiDraftPrompt, kpiFillPrompt, missingKpiDraftPrompt, missingKpiDrafts,
+  applyCopilotPick, applyKpiFill, applyMissingKpiDraftResponse, emptyDrafts, emptyKpiFields, kpiDraftPrompt, kpiFillPrompt, missingKpiDraftPrompt, missingKpiDrafts,
   openCandidates, parseKpiDraftResponse, provisionalFill, MAX_FILL_ROUNDS,
   type AddResult, type DraftPromptInput, type FillObjective, type FillResult, type KpiDrafts,
 } from './kpiAdopt.ts';
@@ -57,10 +57,11 @@ export function kpiOkrTarget(scope: string): KpiOkrTarget | null {
   return { scope, companyId: project.companyId ?? '', purpose: project.brief?.purpose ?? '' };
 }
 
-const latestInput = (target: KpiOkrTarget, ext: KpiOkrExt, lang: Lang): DraftPromptInput => ({
+/** D-68: a full update (`fresh`) starts from no drafts, so the existing unsaved KPI/OKR drafts are picked and filled again. */
+const latestInput = (target: KpiOkrTarget, ext: KpiOkrExt, lang: Lang, fresh = false): DraftPromptInput => ({
   purpose: target.purpose, ext, lang,
   data: kpisForScope(useKpis.getState().value, target.scope),
-  drafts: useKpiDrafts.getState().value,
+  drafts: fresh ? emptyDrafts() : useKpiDrafts.getState().value,
 });
 
 export const kpiOkrRequest = (prompt: string, lang: Lang, scope: string): AiRequest => ({
@@ -68,9 +69,9 @@ export const kpiOkrRequest = (prompt: string, lang: Lang, scope: string): AiRequ
 });
 
 /** What the pick step would send now, or null when there is nothing to choose, propose or fill. */
-export function kpiOkrPlanRequest(target: KpiOkrTarget, pack: CustomerPack, lang: Lang, today: string): AiRequest | null {
+export function kpiOkrPlanRequest(target: KpiOkrTarget, pack: CustomerPack, lang: Lang, today: string, fresh = false): AiRequest | null {
   const ext = packOkrExt(pack);
-  const input = latestInput(target, ext, lang);
+  const input = latestInput(target, ext, lang, fresh);
   const open = openCandidates(ext, input.data, input.drafts);
   if (open.kpis.length + open.objectives.length > 0) return kpiOkrRequest(kpiDraftPrompt(input), lang, target.scope);
   const missing = missingKpiDrafts(input);
@@ -161,10 +162,10 @@ export interface KpiOkrRun {
 
 /** The all-step batch job: pick (or propose missing), then fill. Returns the drafts to save; nothing is stored here. */
 export async function runKpiOkrDraft(
-  target: KpiOkrTarget, pack: CustomerPack, lang: Lang, today: string, signal: AbortSignal, onStep?: (step: 'pick' | 'fill') => void,
+  target: KpiOkrTarget, pack: CustomerPack, lang: Lang, today: string, signal: AbortSignal, onStep?: (step: 'pick' | 'fill') => void, fresh = false,
 ): Promise<KpiOkrRun> {
   const ext = packOkrExt(pack);
-  const before = latestInput(target, ext, lang);
+  const before = latestInput(target, ext, lang, fresh);
   const open = openCandidates(ext, before.data, before.drafts);
   const missing = missingKpiDrafts(before);
   let drafts = before.drafts;
@@ -175,7 +176,7 @@ export async function runKpiOkrDraft(
     onStep?.('pick');
     const prompt = proposeMissing ? missingKpiDraftPrompt(before, pack) : kpiDraftPrompt(before);
     const result = await once(() => aiLive({ ...kpiOkrRequest(prompt, lang, target.scope), stage: 'kpiOkr:pick' }, signal), signal);
-    const latest = latestInput(target, ext, lang);
+    const latest = latestInput(target, ext, lang, fresh);
     try {
       if (proposeMissing) pick = applyMissingKpiDraftResponse(result.text, latest, pack);
       else {

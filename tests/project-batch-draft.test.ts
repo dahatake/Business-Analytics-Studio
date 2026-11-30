@@ -71,6 +71,7 @@ afterEach(() => {
   useOverview.getState().reset();
   useProcessEdits.getState().reset();
   useDiagnosisDrafts.getState().reset();
+  useTaskDrafts.getState().reset();
 });
 
 describe('all-step drafts', () => {
@@ -191,6 +192,97 @@ describe('all-step drafts', () => {
       const safe = stepBriefContext(ctx, 'external');
       expect(job.brief.hash).toBe(buildStepBrief(stepDashboard(job.step, safe), safe, 'ja', 'external').hash);
     }
+  });
+
+  it('D-68: a diff update sends only the missing sections and keeps every existing input, approval and draft', async () => {
+    const [human, drafted, ...open] = STEP_DEFS.asis.fields.map((f) => f.id);
+    const [approvedTodo, draftedTodo, ...openTodos] = STEP_DEFS.asis.todos.map((todo) => todo.id);
+    const at = '2026-11-09T00:00:00Z';
+    const data = setField(emptyDeliverables(), 'asis', human!, { text: '人が入力した成果物', author: 'human', updatedAt: at });
+    data.recommendations = {
+      [`internal:${approvedTodo}`]: { approved: { text: '承認済み', mock: false, at, by: '担当者' } },
+      [`internal:${draftedTodo}`]: { draft: { text: '既存のタスク案', mock: false, at } },
+      // A tobe step fully drafted in Japanese: nothing is missing, so its job is skipped.
+      ...Object.fromEntries(STEP_DEFS.tobe.todos.map((todo) => [`internal:${todo.id}`, { draft: { text: '案', mock: false, at } }])),
+    };
+    useDeliverables.getState().set(data);
+    useFieldDrafts.getState().set({
+      'internal:asis': { fields: { [drafted!]: '既存のドラフト' }, lang: 'ja', at, fills: [] },
+      'internal:tobe': { fields: Object.fromEntries(STEP_DEFS.tobe.fields.map((f) => [f.id, '既存'])), lang: 'ja', at },
+      // A draft in another language is missing: the kpi step is written again in full.
+      'internal:kpi': { fields: Object.fromEntries(STEP_DEFS.kpi.fields.map((f) => [f.id, 'old'])), lang: 'en', at },
+    });
+    const ctx = context();
+    const full = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value, 'full');
+    expect(full.some((job) => job.skipped)).toBe(false);
+    const diff = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value, 'diff');
+    expect(diff.map((job) => job.kind)).toEqual(full.map((job) => job.kind));
+    const fieldsJob = (step: ImprovementStep) => diff.find((job) => job.kind === 'fields' && job.step === step)!;
+    expect(fieldsJob('tobe').skipped).toBe(true);
+    expect(fieldsJob('kpi').skipped).toBeUndefined();
+    const kpi = fieldsJob('kpi');
+    if (kpi.kind !== 'fields') throw new Error('kpi job');
+    expect(kpi.input.diff?.units).toHaveLength(STEP_DEFS.kpi.fields.length + STEP_DEFS.kpi.todos.length);
+    const asis = fieldsJob('asis');
+    if (asis.kind !== 'fields') throw new Error('asis job');
+    expect(asis.input.diff?.units).toEqual([...open, ...openTodos.map((id) => `task-${id}`)]);
+
+    setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
+    const calls: LiveCall[] = [];
+    setLiveTransport(async (call) => {
+      calls.push(call);
+      return { text: response(call, ctx), inputTokens: 10, outputTokens: 10 };
+    });
+    const result = await runBatchJob(asis, new AbortController().signal);
+    saveBatchResult(asis, result, ctx, 'internal', 'foundry');
+    // 22 sections minus 4 present: still over the split size, so fields and tasks are separate calls, each with the present text.
+    expect(calls.map((call) => call.stage)).toEqual(['fields-asis:fields', 'fields-asis:tasks']);
+    for (const call of calls) {
+      expect(call.prompt).toContain('Existing sections');
+      expect(call.prompt).toContain('既存のドラフト');
+      expect(call.prompt).toContain('既存のタスク案');
+      expect(call.prompt).not.toContain(`### ${human}\n`);
+      expect(call.prompt).not.toContain(`### ${drafted}\n`);
+    }
+    const saved = useFieldDrafts.getState().value['internal:asis']!;
+    expect(saved.fields[drafted!]).toBe('既存のドラフト');
+    expect(saved.fields[human!]).toBeUndefined();
+    expect(Object.keys(saved.fields).sort()).toEqual([drafted!, ...open].sort());
+    const recs = useDeliverables.getState().value.recommendations!;
+    expect(recs[`internal:${approvedTodo}`]).toEqual({ approved: { text: '承認済み', mock: false, at, by: '担当者' } });
+    expect(recs[`internal:${draftedTodo}`]?.draft?.text).toBe('既存のタスク案');
+    for (const id of openTodos) expect(recs[`internal:${id}`]?.draft?.text).toContain('推奨: 検証');
+    expect(useDeliverables.getState().value.docs.asis?.[human!]?.text).toBe('人が入力した成果物');
+
+    // Nothing is missing any more: a new diff plan skips the step; a full update writes all of it again.
+    const after = { ...ctx, deliverables: useDeliverables.getState().value };
+    expect(createBatchPlan(after, 'ja', 'internal', 'demo', useOverview.getState().value, 'diff').find((job) => job.kind === 'fields' && job.step === 'asis')?.skipped).toBe(true);
+    const again = createBatchPlan(after, 'ja', 'internal', 'demo', useOverview.getState().value, 'full').find((job) => job.kind === 'fields' && job.step === 'asis')!;
+    expect(again.kind === 'fields' && again.input.diff).toBeUndefined();
+  });
+
+  it('D-68: a diff update skips a brief drafted on the current data and keeps the other audience task drafts', async () => {
+    const ctx = context();
+    setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
+    setLiveTransport(async (call) => ({ text: response(call, ctx), inputTokens: 10, outputTokens: 10 }));
+    const brief = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value).find((job) => job.kind === 'brief' && job.step === 'tobe')!;
+    saveBatchResult(brief, await runBatchJob(brief, new AbortController().signal), ctx, 'internal', 'foundry');
+    const briefs = (mode: 'diff' | 'full', lang: 'ja' | 'en' = 'ja') => createBatchPlan(ctx, lang, 'internal', 'demo', useOverview.getState().value, mode)
+      .filter((job) => job.kind === 'brief' && job.skipped).map((job) => job.kind === 'brief' && job.step);
+    expect(briefs('diff')).toEqual(['tobe']);
+    expect(briefs('full')).toEqual([]);
+    expect(briefs('diff', 'en')).toEqual([]); // a brief in another language is missing
+
+    // The task phase: a full update replaces this audience's drafts, a diff update adds to them.
+    const tasks = (mode: 'diff' | 'full') => createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value, mode).find((job) => job.kind === 'tasks')!;
+    const kept = { todoId: 'define-agree', step: 'asis' as const, lang: 'ja' as const, at: '2026-11-09T00:00:00Z', ops: [{ op: 'signOff' as const, todoId: 'define-agree', text: 'ok' }], states: {}, rationale: 'r' };
+    const result = { kind: 'tasks' as const, drafts: [{ ...kept, todoId: 'asis-field' }], failed: [] };
+    useTaskDrafts.getState().set({ 'internal:define-agree': kept });
+    saveBatchResult(tasks('diff'), result as never, ctx, 'internal', 'foundry');
+    expect(Object.keys(useTaskDrafts.getState().value).sort()).toEqual(['internal:asis-field', 'internal:define-agree']);
+    useTaskDrafts.getState().set({ 'internal:define-agree': kept });
+    saveBatchResult(tasks('full'), result as never, ctx, 'internal', 'foundry');
+    expect(Object.keys(useTaskDrafts.getState().value)).toEqual(['internal:asis-field']);
   });
 
   it('omits strategy only when no relevant source data exists', () => {

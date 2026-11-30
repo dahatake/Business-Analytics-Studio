@@ -1192,15 +1192,28 @@ export interface TaskBatchProgress { current: number; total: number; todoId: str
  */
 export async function draftAllTasks(
   base: Omit<TaskDraftInput, 'step' | 'todoId' | 'recommendation' | 'fieldDraft'>,
-  extras: { recommendation: (todoId: string) => string | undefined; fieldDraft: (step: ImprovementStep) => Record<string, string> | undefined },
+  extras: {
+    recommendation: (todoId: string) => string | undefined;
+    fieldDraft: (step: ImprovementStep) => Record<string, string> | undefined;
+    /** D-68 diff update: drafts that stay as they are; applied first so the new drafts build on them, and not drafted again. */
+    keep?: readonly TaskDraft[];
+  },
   ai: TaskAi | null,
   onProgress?: (progress: TaskBatchProgress) => void,
 ): Promise<{ drafts: TaskDraft[]; failed: { todoId: string; message: string }[] }> {
-  const open = TASK_ORDER.filter(({ step, todoId }) => {
-    const result = evaluateStep(step, base.ctx).find((r) => r.todo.id === todoId);
-    return DRAFTABLE_TASKS.has(todoId) && !!result && !criterionMet(result);
-  });
   let sim = base.ctx;
+  for (const draft of extras.keep ?? []) {
+    try {
+      sim = applyTaskOps(sim, draft.ops).ctx;
+    } catch {
+      // A kept draft that no longer applies is left for its own review; the others still build on the data.
+    }
+  }
+  const kept = new Set((extras.keep ?? []).map((draft) => draft.todoId));
+  const open = TASK_ORDER.filter(({ step, todoId }) => {
+    const result = evaluateStep(step, sim).find((r) => r.todo.id === todoId);
+    return DRAFTABLE_TASKS.has(todoId) && !kept.has(todoId) && !!result && !criterionMet(result);
+  });
   const drafts: TaskDraft[] = [];
   const failed: { todoId: string; message: string }[] = [];
   for (const [index, { step, todoId }] of open.entries()) {

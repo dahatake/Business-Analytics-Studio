@@ -118,7 +118,13 @@ test.describe('all-step live drafts', () => {
           .exclude('[data-tabster-dummy]').analyze();
         expect(scan.violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) }))).toEqual([]);
       }
+      // D-68: a diff update is the default; nothing is drafted yet, so no job is skipped. copilotSdk checks the full update.
+      const diff = provider === 'foundry';
+      await expect(page.getByTestId('dlv-batch-mode-diff')).toBeChecked();
+      await expect(page.getByTestId('dlv-batch-plan')).toHaveText('作成 19 項目・作成済みのため省略 0 項目');
+      if (!diff) await page.getByTestId('dlv-batch-mode-full').check();
       await confirmBatch(page);
+      await expect(page.getByTestId('dlv-batch-mode-full')).toBeDisabled();
       await expect(page.getByRole('dialog', { name: '全ステップのドラフトを一括作成' })).toBeVisible();
       await expect(page.getByTestId('dlv-batch-progress')).toContainText('19/19', { timeout: 110_000 });
       // D-44: the As-Is deliverable (22 sections) is drafted as a fields call and a tasks call.
@@ -141,8 +147,29 @@ test.describe('all-step live drafts', () => {
       expect(deliverables.signOffs['asis-field'].by).toBe('担当者');
       expect(deliverables.recommendations[`internal:${STEP_DEFS.asis.todos[0]!.id}`].approved.text).toBe('承認済みの提案');
       for (const step of steps) {
-        expect(Object.keys(drafts[`internal:${step}`].fields)).toHaveLength(STEP_DEFS[step].fields.length);
+        // A diff update does not draft the field a person entered; a full update drafts it (and keeps the person's text).
+        const entered = diff && step === 'asis' ? 1 : 0;
+        expect(Object.keys(drafts[`internal:${step}`].fields)).toHaveLength(STEP_DEFS[step].fields.length - entered);
         expect(briefs[`internal:${step}`].mode).toBe('live');
+      }
+      const asisFields = requests.find((request) => request.stage === 'fields-asis:fields')!;
+      expect(asisFields.prompt.includes('人が入力した成果物')).toBe(diff);
+      expect(drafts['internal:asis'].fields.problem).toBe(diff ? undefined : '提案');
+
+      if (diff) {
+        // Run again: everything drafted on the current data is skipped, and no deliverable section is sent again.
+        await page.getByTestId('dlv-batch-dialog').getByRole('button', { name: '閉じる', exact: true }).click();
+        await openBatch(page);
+        for (const step of steps) await expect(page.getByTestId(`dlv-batch-fields-${step}`)).toHaveAttribute('data-status', 'skipped');
+        await expect(page.getByTestId('dlv-batch-fields-asis')).toContainText('作成済みのため省略');
+        const sent = requests.length;
+        await confirmBatch(page);
+        await expect(page.getByTestId('dlv-batch-tasks')).toHaveAttribute('data-status', 'done', { timeout: 110_000 });
+        const again = requests.slice(sent);
+        expect(again.filter((request) => request.use === 'deliverableDraft' && request.prompt.includes('[bas-proj:deliverable:'))).toEqual([]);
+        expect(again.filter((request) => request.use === 'solutionDraft')).toEqual([]);
+        const after = JSON.parse((await deviceSnapshot(page)).records['bas.scope.demo.proj.fieldDrafts']!.value!);
+        expect(after).toEqual(drafts);
       }
 
       const strategyLink = page.getByTestId('dlv-batch-strategy').getByRole('link');
@@ -161,7 +188,7 @@ test.describe('all-step live drafts', () => {
       await expect(page.getByTestId('dlv-field-problem')).toHaveValue('人が入力した成果物');
       await page.getByTestId('dlv-screen-draft').click();
       await expect(page.getByTestId('dlv-draft-mode')).toHaveAttribute('data-mode', 'live');
-      await expect(page.getByTestId('dlv-draft-field-problem')).toContainText('提案');
+      await expect(page.getByTestId('dlv-draft-field-problem')).toContainText(diff ? '—' : '提案');
       await page.getByTestId('dlv-draft-apply').click();
       await expect(page.getByTestId('dlv-field-problem')).toHaveValue('人が入力した成果物');
     });

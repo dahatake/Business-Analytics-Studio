@@ -23,7 +23,8 @@ import { AiProgress, type AiActivity, type AiStage } from '../ai/AiProgress.tsx'
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { aiRequestFits } from '../../ai/client.ts';
 import { MockBadge } from './common.tsx';
-import { draftEntities, draftParts, draftRequest, requestDeliverableDraft } from './deliverableDraft.ts';
+import { draftDiff, draftEntities, draftParts, draftRequest, draftUnits, requestDeliverableDraft, type DraftMode } from './deliverableDraft.ts';
+import { DraftModeChoice } from './DraftModeChoice.tsx';
 import { fillChanges, fillRequest, findGaps, mergeFills, previewFillContext, requestFill, savedProposals, type FillProposal } from './dataFill.ts';
 import { FillProposalList } from './DataFillPanel.tsx';
 import {
@@ -36,7 +37,7 @@ import { TaskDraftLine, useTaskStatuses } from './taskDraftsUi.tsx';
 import { latestCompanyAnchor } from '../../state/companyAnchors.ts';
 import './project.css';
 import { generateProcess, processDraftRequest } from '../process/generate.ts';
-import { saveWorkflow, useProcessEdits } from '../process/store.ts';
+import { effectiveWorkflow, saveWorkflow, useProcessEdits } from '../process/store.ts';
 import { simulationHref } from './simulationHref.ts';
 
 /** YYYY-MM-DD in the app's time zone. The demo is judged on the sample's "as of" date so it stays deterministic. */
@@ -541,7 +542,10 @@ export function DraftDialog() {
   const [state, setState] = useState<DraftState>({ status: 'idle' });
   const [overwrite, setOverwrite] = useState(false);
   const [fillOn, setFillOn] = useState(true);
+  // D-68: a diff update drafts only the sections that are neither entered, drafted in this language nor approved.
+  const [mode, setMode] = useState<DraftMode>('diff');
   const [applying, setApplying] = useState(false);
+  const processOrigin = useProcessEdits((s) => effectiveWorkflow(s.value).origin);
   const [applyError, setApplyError] = useState<string | null>(null);
   const missing = useMemo(() => findGaps(ctx, audience).length, [ctx, audience]);
   const abortRef = useRef<AbortController | null>(null);
@@ -588,7 +592,9 @@ export function DraftDialog() {
       && useSettings.getState().lang === lang;
     const gaps = fillOn ? findGaps(ctx, audience) : [];
     const fillReq = gaps.length ? fillRequest(ctx, lang, audience, gaps) : null;
-    const firstInput = { step, ctx, lang, audience };
+    const diff = mode === 'diff' ? draftDiff({ step, ctx, lang, audience }, saved) : undefined;
+    const firstInput = { step, ctx, lang, audience, ...(diff ? { diff } : {}) };
+    const units = diff?.units;
     const request = draftRequest(firstInput);
     const pf = preflight(request);
     const fillPf = fillReq ? preflight(fillReq) : null;
@@ -602,8 +608,15 @@ export function DraftDialog() {
     }
     // The work in the order it runs: missing data, the business process (As-Is/To-Be, FR-380), then the deliverable
     // in the calls draftParts asks for. The user sees which of them is running, not a count of calls (D-60).
-    const runProcess = audience === 'internal' && (step === 'asis' || step === 'tobe');
-    const phases: AiActivity[] = [...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...draftParts(step).map((p) => p ?? 'generate')];
+    // A diff update keeps the project's own edited process; the pack's process is only source material.
+    const runProcess = audience === 'internal' && (step === 'asis' || step === 'tobe')
+      && !(diff && effectiveWorkflow(originalProcess).origin === 'edited');
+    const parts = units?.length === 0 ? [] : draftParts(step, units);
+    if (!fillReq && !runProcess && !parts.length) {
+      setState({ status: 'error', message: t('dlv.draft.noneMissing') });
+      return;
+    }
+    const phases: AiActivity[] = [...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...parts.map((p) => p ?? 'generate')];
     const working = (activity: AiActivity, index: number, retry?: boolean) => setState({
       status: 'working', stage: 'generate', activity, startedAt: Date.now(), ...(phases.length > 1 ? { phase: { current: index + 1, total: phases.length } } : {}), ...(retry ? { retry } : {}),
     });
@@ -642,7 +655,7 @@ export function DraftDialog() {
         if (!targetCurrent() || useProcessEdits.getState().value !== originalProcess) throw new Error(t('bp.ai.changed'));
         saveWorkflow(process);
       }
-      const first = phases.length - draftParts(step).length;
+      const first = phases.length - parts.length;
       const r = await requestDeliverableDraft(input, input.ctx === ctx && !process ? request : draftRequest(input), controller.signal, (progress) => {
         // A repair round (D-51) belongs to the last phase; an outputLimit split (D-44) may add a call beyond the plan.
         const index = progress.retry && progress.total === 1 ? phases.length - 1 : Math.min(phases.length - 1, first + progress.current - 1);
@@ -663,8 +676,12 @@ export function DraftDialog() {
           }
           return { ...data, recommendations };
         });
-        useFieldDrafts.getState().set((value) => ({ ...value, [`${audience}:${step}`]: { fields: r.fields, lang, at, ...(proposals.length ? { fills: proposals } : {}) } }));
-        setState({ status: 'ready', ...r, at, fills: proposals, ...(fillError ? { fillError } : {}) });
+        // D-68: a diff update adds the new sections to the draft in this language; a full update replaces it.
+        const kept = diff && saved?.lang === lang ? saved : undefined;
+        const fields = { ...kept?.fields, ...r.fields };
+        const fills = proposals.length ? proposals : savedProposals(kept?.fills);
+        useFieldDrafts.getState().set((value) => ({ ...value, [`${audience}:${step}`]: { fields, lang, at, ...(fills.length ? { fills } : {}) } }));
+        setState({ status: 'ready', ...r, fields, at, fills, ...(fillError ? { fillError } : {}) });
       }
     } catch (error) {
       if (controller.signal.aborted) {
@@ -693,6 +710,10 @@ export function DraftDialog() {
     deliverables: applyDraft(ctx.deliverables, step, ready.fields, { overwrite, mock: ready.response.mode === 'mock', at: new Date().toISOString() }).data,
   }) : [];
   const before = evaluateStep(step, ctx);
+  const planned = mode === 'diff' ? draftDiff({ step, ctx, lang, audience }, savedDraft).units.length : draftUnits(step).length;
+  const total = draftUnits(step).length;
+  const processSends = audience === 'internal' && (step === 'asis' || step === 'tobe') && !(mode === 'diff' && processOrigin === 'edited');
+  const noneMissing = planned === 0 && !(fillOn && missing > 0) && !processSends;
   const changes = simulation.filter((after, i) => after.todo.kind === 'auto' && !!before[i] && criterionMet(after) !== criterionMet(before[i]!));
 
   const apply = async () => {
@@ -764,6 +785,14 @@ export function DraftDialog() {
             {state.status === 'cancelled' && <p role="status" data-testid="dlv-draft-cancelled">{t('ai.progress.cancelled')}</p>}
             {state.status === 'error' && <p role="alert">{t('dlv.draft.failed')} {state.message}</p>}
             {state.status !== 'working' && (
+              <div className="dlv-mode-option">
+                <DraftModeChoice mode={mode} onChange={setMode} testId="dlv-draft-mode-choice" />
+                <Caption1 className="muted">{t(mode === 'diff' ? 'dlv.mode.diffHint' : 'dlv.mode.fullHint')}</Caption1>
+                <p role="status" data-testid="dlv-draft-plan">{t('dlv.draft.plan', { n: planned, m: total - planned })}</p>
+                {noneMissing && <p role="status" data-testid="dlv-draft-none-missing">{t('dlv.draft.noneMissing')}</p>}
+              </div>
+            )}
+            {state.status !== 'working' && (
               <div className="dlv-fill-option">
                 <Checkbox
                   checked={fillOn && missing > 0}
@@ -775,7 +804,7 @@ export function DraftDialog() {
                 <Caption1 className="muted">{t('dlv.fill.optionHint')}</Caption1>
               </div>
             )}
-            {(state.status === 'idle' || state.status === 'error' || state.status === 'cancelled') && <Button appearance="primary" onClick={() => void generate()} data-testid="dlv-draft-generate">{t('dlv.draft.generate')}</Button>}
+            {(state.status === 'idle' || state.status === 'error' || state.status === 'cancelled') && <Button appearance="primary" disabled={noneMissing} onClick={() => void generate()} data-testid="dlv-draft-generate">{t('dlv.draft.generate')}</Button>}
             {ready && (
               <>
                 <p className="dlv-draft-note" data-testid="dlv-draft-mode" data-mode={ready.response.mode}>
@@ -785,7 +814,7 @@ export function DraftDialog() {
                 <p className="muted">{t('dlv.draft.savedNote')}</p>
                 <p className="muted">{t('dlv.draft.savedAt', { at: ready.at })}</p>
                 {draftChanged && <p role="alert" data-testid="dlv-draft-changed">{t('dlv.draft.changed')}</p>}
-                <Button onClick={() => void generate()} data-testid="dlv-draft-regenerate">{t('dlv.draft.regenerate')}</Button>
+                <Button disabled={noneMissing} onClick={() => void generate()} data-testid="dlv-draft-regenerate">{t('dlv.draft.regenerate')}</Button>
                 <Caption1>{t('dlv.draft.grounding', { entities: draftEntities(ctx, audience).length })}</Caption1>
                 {ready.fillError && <p role="alert" data-testid="dlv-fill-failed">{ready.fillError}</p>}
                 {ready.fills.length > 0 && <FillProposalList proposals={ready.fills} />}

@@ -80,6 +80,8 @@ $env:BAS_PORT=<port>; $env:BAS_OUT='dist-<module>'; npx playwright test e2e/<mod
 
 `BAS_PORT` and `BAS_OUT` let several modules run E2E in parallel without sharing a build folder. E2E servers always use their own relay folder (`.bas-local/e2e-<out>`), never the user's vault.
 
+`npm run clean:e2e` deletes these leftovers (`dist-<x>`, `test-results-dist-<x>`, `.bas-local/e2e-dist-<x>`) as one group per `BAS_OUT`. It keeps a group that a running process names, that changed in the last 60 minutes (`--min-age <minutes>`), that holds failure traces (`--include-failed` deletes them) or whose folder the OS cannot rename. `-- --dry-run` only lists. `dist`, `test-results` and the vault are never touched; the next E2E run rebuilds what it needs.
+
 - Live AI tests against a local stub provider run only with `$env:BAS_RELAY_TEST_OUTBOUND='1'` (relay settings: [relay-config.md](relay-config.md)).
 - Timing-sensitive tests are tagged `@perf` and run alone, serially (`playwright test --project=perf --workers=1`). Measurement tools are tagged `@measure` and are not part of `verify`.
 - Generative AI: one-time send consent in AI settings covers data included in AI requests; `preflight()` checks shared send gates and technical limits, and `aiComplete()` sends; `registerMock(use, fn, when?)` takes an optional matcher so modules can share a use.

@@ -18,6 +18,7 @@
     "measure": "playwright test --project=measure --workers=1",
     "kpi1": "node scripts/kpi1.ts",
     "package:portable": "node scripts/portable.ts",
+    "clean:e2e": "node scripts/clean-e2e.ts",
     "guide:screenshots": "node scripts/guide-screenshots.ts",
     "guide:screenshots:locked-down": "node scripts/guide-screenshots-locked-down.ts"
   },

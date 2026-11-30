@@ -27,6 +27,8 @@
 .uc-draft-content > p { margin: 0; }
 .uc-draft-preview { border: 1px solid var(--colorNeutralStroke2); border-radius: 8px; padding: 16px; }
 .uc-draft-preview > h3 { margin-top: 0; }
+.uc-batch-list { margin: 0; padding-left: 24px; display: flex; flex-direction: column; gap: 6px; }
+.uc-batch-list > li > p { margin: 2px 0 0; }
 .uc-overview { display: flex; flex-direction: column; gap: 18px; }
 .uc-overview h3 { margin: 0 0 8px; }
 .uc-overview-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }

@@ -28,6 +28,8 @@ export const UseCasePresentationSchema = z.object({
   illustration: UseCaseIllustrationSchema,
   processStages: z.array(z.object({ id: z.string(), name: LocalizableSchema })).max(40),
   inputEntityIds: z.array(z.string().min(1)).max(80).optional(),
+  /** The listed use case this draft was written from (all-list generation); confirming it replaces that use case. */
+  basedOnId: z.string().min(1).optional(),
 });
 
 export type UseCaseIllustration = z.infer<typeof UseCaseIllustrationSchema>;

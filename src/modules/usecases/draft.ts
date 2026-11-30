@@ -60,10 +60,23 @@ interface DraftStage {
   next: string[];
 }
 
+/** An existing use case of the list that the draft is written from. */
+interface DraftBase {
+  id: string;
+  name: string;
+  summary: string;
+  persona: UseCase['persona'];
+  effect: string;
+  steps: { title: string; description: string }[];
+  relatedIds: string[];
+  derivedFrom?: string;
+}
+
 export interface UseCaseDraftContext {
   lang: Lang;
   audience: Audience;
   sourceId: string;
+  base?: DraftBase;
   company: string;
   project: string;
   purpose: string;
@@ -84,6 +97,8 @@ export interface UseCaseContextInput {
   purpose: string;
   focus: string;
   useCases: UseCase[];
+  /** A listed use case (registered or candidate) to write the draft from; sourceId must then be ''. */
+  base?: UseCase;
 }
 
 function available(pack: LoadedPack, audience: Audience): Entity[] {
@@ -103,7 +118,9 @@ export function useCaseDraftContext(input: UseCaseContextInput): UseCaseDraftCon
   const byId = new Map(entities.map((e) => [e.id, e] as const));
   const roots = entities.filter((e) => e.kind === 'issue' || e.kind === 'solution');
   if (sourceId && !roots.some((e) => e.id === sourceId)) throw new Error('unavailableSource');
-  const queue = sourceId ? [sourceId] : roots.slice(0, 24).map((e) => e.id);
+  const { base } = input;
+  const baseSeeds = base ? [...new Set([...(base.derivedFrom ? [base.derivedFrom] : []), ...base.relatedIds])].filter((id) => byId.has(id)) : [];
+  const queue = sourceId ? [sourceId] : baseSeeds.length ? [...baseSeeds] : roots.slice(0, 24).map((e) => e.id);
   if (sourceId && byId.get(sourceId)?.kind === 'issue') {
     queue.push(...entities.filter((e) => e.kind === 'solution' && e.issueIds.includes(sourceId)).map((e) => e.id));
   }
@@ -132,25 +149,57 @@ export function useCaseDraftContext(input: UseCaseContextInput): UseCaseDraftCon
     activities: s.activities.map((a) => loc(a, lang)), next: s.next,
   })) : [];
   return {
-    lang, audience, sourceId, company: input.company, project: input.project,
+    lang, audience, sourceId,
+    ...(base ? { base: {
+      id: base.id, name: loc(base.name, lang), summary: loc(base.summary, lang), persona: base.persona,
+      effect: base.effect ? loc(base.effect, lang) : '',
+      steps: base.steps.map((s) => ({ title: loc(s.title, lang), description: loc(s.description, lang) })),
+      relatedIds: base.relatedIds.filter((id) => selected.has(id)),
+      ...(base.derivedFrom ? { derivedFrom: base.derivedFrom } : {}),
+    } } : {}),
+    company: input.company, project: input.project,
     purpose: audience === 'internal' ? input.purpose : '',
     focus: audience === 'internal' ? input.focus : '',
     facts, process,
-    existingNames: input.useCases.filter((u) => useCaseVisible(u, audience, pack.byId) && (audience === 'internal' || u.classification === 'shareable'))
+    existingNames: input.useCases.filter((u) => u.id !== base?.id && useCaseVisible(u, audience, pack.byId) && (audience === 'internal' || u.classification === 'shareable'))
       .slice(0, 20).map((u) => loc(u.name, lang)),
   };
 }
 
+export type UseCaseBatchSkip = 'alreadyDraft' | 'hasDraft';
+export interface UseCaseBatchTarget {
+  uc: UseCase;
+  skip?: UseCaseBatchSkip;
+}
+
+/**
+ * The all-list generation plan: one job per listed use case. A Copilot draft is not drafted again, and a use case
+ * that already has a draft written from it is skipped, so running the plan again never duplicates drafts.
+ */
+export function useCaseBatchTargets(listed: readonly UseCase[], all: readonly UseCase[]): UseCaseBatchTarget[] {
+  const drafted = new Set(all.filter((u) => u.status === 'draft').map((u) => u.presentation?.basedOnId).filter(Boolean));
+  return listed.map((uc) => {
+    if (uc.status === 'draft') return { uc, skip: 'alreadyDraft' };
+    if (drafted.has(uc.id)) return { uc, skip: 'hasDraft' };
+    return { uc };
+  });
+}
+
 export function useCaseDraftRequest(context: UseCaseDraftContext, scope: string): AiRequest {
+  const base = context.base ? [
+    'BASE USE CASE in the project data is an existing use case of the list. Write the complete draft of that use case: keep its intent, actor, scope and persona, and refine its steps into the workflow steps below. Do not merge it with other use cases.',
+    'relatedIds must keep the base use case relatedIds that are in facts, and may add other relevant facts.',
+  ] : [];
   return {
     use: 'deliverableDraft',
     lang: context.lang,
     scope,
-    stage: 'usecase-draft',
+    stage: context.base ? `usecase-draft:${context.base.id}` : 'usecase-draft',
     timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS,
     prompt: [
       MARK,
       `Create one business-improvement use case in ${context.lang === 'ja' ? 'Japanese' : 'English'}, using the supplied project data.`,
+      ...base,
       'Return one JSON object with name, summary, executiveSummary, narrative, persona, effect, steps, relatedIds, processStageIds and illustration.',
       `persona must be one of ${ALL_PERSONAS.join(', ')}. steps must contain 3 to 8 objects with nonempty title and description, in workflow order.`,
       'Write an executive summary for decision makers and a concrete narrative about the actor, situation, actions and outcome. Identify hypotheses and missing evidence explicitly; do not invent facts, numbers, people or sources.',
@@ -186,7 +235,7 @@ export function parseUseCaseDraft(answer: string, context: UseCaseDraftContext):
   const stages = new Map(context.process.map((s) => [s.id, s] as const));
   const invalid = [...draft.relatedIds.filter((id) => !factIds.has(id)), ...draft.processStageIds.filter((id) => !stages.has(id))];
   if (invalid.length) throw new UseCaseDraftError('invalidReferences', `Unknown IDs: ${invalid.join(', ')}`);
-  const relatedIds = [...new Set([...(context.sourceId ? [context.sourceId] : []), ...draft.relatedIds])];
+  const relatedIds = [...new Set([...(context.sourceId ? [context.sourceId] : []), ...(context.base?.relatedIds ?? []), ...draft.relatedIds])];
   if (context.facts.some((fact) => ['issue', 'solution', 'kpi'].includes(fact.kind))
     && !relatedIds.some((id) => context.facts.some((fact) => fact.id === id && ['issue', 'solution', 'kpi'].includes(fact.kind)))) {
     throw new UseCaseDraftError('invalidReferences', 'At least one supplied issue, solution or KPI must be linked.');
@@ -195,7 +244,7 @@ export function parseUseCaseDraft(answer: string, context: UseCaseDraftContext):
     id: newUseCaseId(),
     name: draft.name,
     summary: draft.summary,
-    persona: draft.persona,
+    persona: context.base?.persona ?? draft.persona,
     effect: draft.effect,
     steps: draft.steps,
     relatedIds,
@@ -203,12 +252,14 @@ export function parseUseCaseDraft(answer: string, context: UseCaseDraftContext):
     status: 'draft',
     classification: context.audience === 'internal' ? 'internal' : 'shareable',
     updatedAt: new Date().toISOString(),
+    ...(context.base?.derivedFrom ? { derivedFrom: context.base.derivedFrom } : {}),
     presentation: {
       executiveSummary: draft.executiveSummary,
       narrative: draft.narrative,
       illustration: draft.illustration,
       processStages: [...new Set(draft.processStageIds)].map((id) => ({ id, name: stages.get(id)!.name })),
       inputEntityIds: context.facts.map((fact) => fact.id),
+      ...(context.base ? { basedOnId: context.base.id } : {}),
     },
   };
 }
@@ -223,7 +274,7 @@ export async function requestUseCaseDraft(context: UseCaseDraftContext, scope: s
     if (!(error instanceof UseCaseDraftError) || signal.aborted) throw error;
     const repair = await aiLive({
       ...request,
-      stage: 'usecase-draft-repair',
+      stage: `${request.stage}-repair`,
       prompt: `${request.prompt}\nThe previous answer was invalid: ${error.message}\nCorrect it and return the entire JSON object only. Previous answer:\n${answer.text.slice(0, 60_000)}`,
     }, signal);
     return parseUseCaseDraft(repair.text, context);

@@ -3,6 +3,7 @@ import { readLedger, setLiveTransport, setRuntimeSettingsProvider, writeLedger, 
 import { loaded, loadPack } from '../src/data/pack.ts';
 import { samplePack } from '../src/data/sample.ts';
 import { useProjects } from '../src/state/projects.ts';
+import { loc } from '../src/state/text.ts';
 import { demoWorkflow } from '../src/modules/process/demo.ts';
 import { emptyDeliverables, evaluateStep, type CheckContext } from '../src/modules/project/deliverables.ts';
 import { stepItems } from '../src/modules/project/handoff.ts';
@@ -11,7 +12,7 @@ import { draftTask, TaskOpSchema } from '../src/modules/project/taskDrafts.ts';
 import { inputCount, stepDashboard } from '../src/modules/project/stepDashboard.ts';
 import { buildStory } from '../src/modules/show/model.ts';
 import {
-  draftSources, parseUseCaseDraft, requestUseCaseDraft, useCaseDraftContext, useCaseDraftRequest, UseCaseDraftError,
+  draftSources, parseUseCaseDraft, requestUseCaseDraft, useCaseBatchTargets, useCaseDraftContext, useCaseDraftRequest, UseCaseDraftError,
   type UseCaseContextInput,
 } from '../src/modules/usecases/draft.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
@@ -85,6 +86,43 @@ describe('Copilot use-case drafts', () => {
     reclassified.delete(original.id);
     expect(useCaseVisible(draft, 'external', reclassified)).toBe(false);
     expect(useCaseVisible(draft, 'internal', reclassified)).toBe(true);
+  });
+
+  it('drafts a listed use case from its own content and links, keeping its persona and recording what it was based on', () => {
+    const base = demoUseCases().find((u) => u.id === 'uc-demo-exec-cash')!;
+    const context = useCaseDraftContext(input({ sourceId: '', base, useCases: demoUseCases() }));
+    const ids = context.facts.map((fact) => fact.id);
+    expect(ids).toEqual(expect.arrayContaining(['issue-cash', 'sol-e-invoice', 'kpi-dso']));
+    expect(ids).not.toContain('issue-lead-time');
+    expect(context.base).toMatchObject({ id: base.id, persona: 'executive', relatedIds: ['issue-cash', 'sol-e-invoice', 'kpi-dso'] });
+    expect(context.existingNames).not.toContain(loc(base.name, 'en'));
+    const request = useCaseDraftRequest(context, 'project-1');
+    expect(request.stage).toBe(`usecase-draft:${base.id}`);
+    expect(request.prompt).toContain('BASE USE CASE');
+
+    const answer = { ...useCaseDraftAnswer(context), persona: 'business', relatedIds: ['sol-e-invoice'] };
+    const draft = parseUseCaseDraft(JSON.stringify(answer), context);
+    expect(draft).toMatchObject({ status: 'draft', origin: 'registered', persona: 'executive' });
+    expect(draft.id).not.toBe(base.id);
+    expect(draft.relatedIds).toEqual(expect.arrayContaining(['issue-cash', 'sol-e-invoice', 'kpi-dso']));
+    expect(draft.presentation?.basedOnId).toBe(base.id);
+
+    const candidate: UseCase = { ...base, id: 'derived-sol-e-invoice', origin: 'derived', derivedFrom: 'sol-e-invoice', relatedIds: [] };
+    const fromCandidate = useCaseDraftContext(input({ sourceId: '', base: candidate }));
+    expect(fromCandidate.facts.map((fact) => fact.id)).toContain('sol-e-invoice');
+    const candidateDraft = parseUseCaseDraft(JSON.stringify(useCaseDraftAnswer(fromCandidate)), fromCandidate);
+    expect(candidateDraft).toMatchObject({ derivedFrom: 'sol-e-invoice', presentation: { basedOnId: candidate.id } });
+  });
+
+  it('plans one job per listed use case and skips drafts and use cases that already have one', () => {
+    const [a, b, c] = demoUseCases();
+    const draftOfB: UseCase = { ...makeDraft(), id: 'uc-draft-b', presentation: { ...makeDraft().presentation!, basedOnId: b!.id } };
+    const all = [a!, b!, c!, draftOfB];
+    expect(useCaseBatchTargets([draftOfB, a!, b!, c!], all).map((target) => [target.uc.id, target.skip])).toEqual([
+      ['uc-draft-b', 'alreadyDraft'], [a!.id, undefined], [b!.id, 'hasDraft'], [c!.id, undefined],
+    ]);
+    // Once the draft of b is confirmed (no longer a draft), b can be drafted again.
+    expect(useCaseBatchTargets([b!], [b!, { ...draftOfB, status: undefined }])[0]!.skip).toBeUndefined();
   });
 
   it('rejects unknown references, missing links and unsafe or inaccessible images', () => {

@@ -26,7 +26,7 @@ import { generateMockApp } from './mockapp.ts';
 import { buildAnimation, buildStoryboard, SCENE_MS } from './scenes.ts';
 import { speechSupported, useReadAloud } from './speech.ts';
 import {
-  madeState, newUseCaseId, STORY_STYLES, useAnimations, useCaseVisible, useStoryboards, useUseCases, type StoryStyle, type UseCase,
+  isConfirmedUseCase, madeState, newUseCaseId, STORY_STYLES, useAnimations, useCaseVisible, useStoryboards, useUseCases, type StoryStyle, type UseCase,
 } from './store.ts';
 import './usecases.css';
 
@@ -34,6 +34,12 @@ type TabKey = 'overview' | 'edit' | 'animation' | 'storyboard' | 'mock';
 const TABS: TabKey[] = ['overview', 'edit', 'animation', 'storyboard', 'mock'];
 
 const stacks = new Map<string, UndoStack<UseCase[]>>();
+
+/** The registered use case a draft was written from, which confirming the draft replaces. */
+function basedOnOriginal(uc: UseCase, list: readonly UseCase[]): UseCase | undefined {
+  const id = uc.presentation?.basedOnId;
+  return id ? list.find((u) => u.id === id && u.id !== uc.id && isConfirmedUseCase(u)) : undefined;
+}
 
 function MadeBadge({ state }: { state: 'none' | 'latest' | 'stale' }) {
   const { t } = useI18n();
@@ -196,18 +202,37 @@ export function UseCasesScreen() {
   const save = (uc: UseCase) => {
     const exists = list.some((u) => u.id === uc.id);
     const confirmed = list.some((u) => u.id === uc.id && u.status === 'draft') && uc.status !== 'draft';
+    const original = confirmed ? basedOnOriginal(uc, visibleList) : undefined;
+    if (original && uc.presentation) {
+      // A draft written from a registered use case takes its place (and id) once a person confirms it.
+      const { basedOnId: _, ...presentation } = uc.presentation;
+      const merged: UseCase = { ...uc, id: original.id, presentation, ...(original.derivedFrom ? { derivedFrom: original.derivedFrom } : {}) };
+      commit(list.filter((u) => u.id !== uc.id).map((u) => (u.id === original.id ? merged : u)), t('uc.status.replaced', { name: loc(original.name, lang) }));
+      replaceQuery({ uc: original.id });
+      return;
+    }
     commit(exists ? list.map((u) => (u.id === uc.id ? uc : u)) : [...list, uc], t(confirmed ? 'uc.status.confirmed' : 'uc.status.saved', { name: loc(uc.name, lang) }));
     replaceQuery({ uc: uc.id });
   };
-  const saveDraft = (uc: UseCase) => {
+  const appendDraft = (uc: UseCase, message: (name: string) => string): UseCase => {
     const current = useUseCases.getState();
     if (current.scope !== scope) throw new Error(t('uc.ai.stale'));
     if (!Object.is(history.value, current.value)) history.reset(current.value);
     let draft = uc;
     while (current.value.some((u) => u.id === draft.id)) draft = { ...draft, id: newUseCaseId() };
-    commit([...current.value, draft], t('uc.status.draftSaved', { name: loc(draft.name, lang) }));
+    commit([...current.value, draft], message(loc(draft.name, lang)));
+    return draft;
+  };
+  const saveDraft = (uc: UseCase) => {
+    const draft = appendDraft(uc, (name) => t('uc.status.draftSaved', { name }));
     setPersonaFilter('all');
     replaceQuery({ uc: draft.id, tab: 'overview' });
+  };
+  const saveListedDraft = (uc: UseCase) => appendDraft(uc, (name) => t('uc.status.draftSaved', { name })).id;
+  const openDraft = (id: string) => {
+    setDraftOpen(false);
+    setPersonaFilter('all');
+    replaceQuery({ uc: id, tab: 'overview' });
   };
   const registerAsIs = (c: UseCase) => {
     const uc: UseCase = { ...c, id: newUseCaseId(), origin: 'registered', updatedAt: new Date().toISOString() };
@@ -229,6 +254,7 @@ export function UseCasesScreen() {
   const visibleDrafts = visible.filter((u) => u.status === 'draft');
   const visibleRegistered = visible.filter((u) => u.status !== 'draft');
   const visibleCandidates = candidates.filter((u) => personaFilter === 'all' || u.persona === personaFilter);
+  const basedOn = selected?.status === 'draft' ? basedOnOriginal(selected, visibleList) : undefined;
   const initialSource = selected?.derivedFrom ?? selected?.relatedIds.find((id) => {
     const e = getEntity(id);
     return e && !isHidden(e, audience) && (e.kind === 'issue' || e.kind === 'solution');
@@ -262,7 +288,8 @@ export function UseCasesScreen() {
           </>
         }
       />
-      <UseCaseDraftDialog open={draftOpen} initialSource={initialSource} onClose={() => setDraftOpen(false)} onSave={saveDraft} />
+      <UseCaseDraftDialog open={draftOpen} initialSource={initialSource} listed={[...visibleDrafts, ...visibleRegistered, ...visibleCandidates]}
+        onClose={() => setDraftOpen(false)} onSave={saveDraft} onSaveListed={saveListedDraft} onOpen={openDraft} />
       <p role="status" className="uc-status" data-testid="uc-status">{status}</p>
       <div className="uc-layout">
         <Panel title={t('uc.list.title')} rationale="uc.list.rationale" testId="uc-list" id="uc-list">
@@ -295,6 +322,7 @@ export function UseCasesScreen() {
                 <Badge appearance="outline" color={selected.status === 'draft' ? 'warning' : 'informative'}>{t(selected.status === 'draft' ? 'uc.origin.draft' : selected.origin === 'derived' ? 'uc.origin.derived' : 'uc.origin.registered')}</Badge>
                 {selected.origin === 'derived' && <Button size="small" appearance="primary" onClick={() => registerAsIs(selected)}>{t('uc.registerAsIs')}</Button>}
               </div>
+              {basedOn && <p className="muted" data-testid="uc-based-on">{t('uc.ai.basedOn', { name: loc(basedOn.name, lang) })}</p>}
               {selected.relatedIds.some((id) => getEntity(id)) && (
                 <div className="uc-related">
                   <span className="muted">{t('uc.related')}</span>

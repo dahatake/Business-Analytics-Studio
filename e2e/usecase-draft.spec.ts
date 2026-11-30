@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { UseCaseDraftContext } from '../src/modules/usecases/draft.ts';
+import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import type { UseCase } from '../src/modules/usecases/store.ts';
 import { useCaseDraftAnswer } from '../tests/fixtures/usecaseDraft.ts';
 import { deviceSnapshot, open, scan, seedDeviceData, type Lang } from './helpers.ts';
@@ -238,6 +239,121 @@ test.describe('Copilot use-case draft', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('uc-ai-dialog')).toHaveCount(0);
     expect((await savedUseCases(page)).some((item) => item.name === '納期回答の可視化')).toBe(false);
+  });
+
+  test('drafts every listed use case, continues past a failure, retries only the rest and replaces the original on confirmation', async ({ page }) => {
+    test.setTimeout(180_000);
+    const stages: string[] = [];
+    const contexts = new Map<string, UseCaseDraftContext>();
+    let failCash = true;
+    await page.route('**/relay/ai', async (route) => {
+      const request = route.request().postDataJSON() as { prompt: string; stage: string };
+      stages.push(request.stage);
+      const context = contextOf(request.prompt);
+      contexts.set(context.base!.id, context);
+      if (failCash && context.base!.id === 'uc-demo-exec-cash') {
+        failCash = false;
+        await route.fulfill({ status: 502, json: { error: 'fixtureFailure' } });
+        return;
+      }
+      await route.fulfill({ json: { text: JSON.stringify(useCaseDraftAnswer(context)), inputTokens: 1, outputTokens: 1 } });
+    });
+    await prepare(page);
+    const list = page.getByTestId('uc-list');
+    await expect(list.locator('button[data-uc-id]').first()).toBeVisible();
+    const listed = await list.locator('button[data-uc-id]').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('data-uc-id')!));
+    expect(listed).toContain('uc-demo-exec-cash');
+    expect(listed.some((id) => id.startsWith('derived-'))).toBe(true);
+
+
+    await page.getByTestId('uc-ai-open').click();
+    await expect(page.getByTestId('uc-ai-source').locator('option[value="__all-listed__"]')).toHaveText(`一覧のすべてのユースケース（${listed.length} 件）`);
+    await page.getByTestId('uc-ai-source').selectOption('__all-listed__');
+    await expect(page.getByTestId('uc-ai-generate')).toHaveText(`${listed.length} 件のドラフトを生成`);
+    expect(await scan(page, '[data-testid="uc-ai-dialog"]')).toEqual([]);
+    await page.getByTestId('uc-ai-generate').click();
+    await expect(page.getByTestId('uc-ai-batch-failed')).toContainText('1 件のドラフトを作成できませんでした');
+    await expect(page.getByTestId('uc-ai-batch-progress')).toHaveText(`${listed.length} 件中 ${listed.length - 1} 件のドラフトを保存しました`);
+    await expect(page.getByTestId('uc-ai-batch-uc-demo-exec-cash')).toHaveAttribute('data-status', 'failed');
+    expect(stages).toEqual(listed.map((id) => `usecase-draft:${id}`));
+    const cash = contexts.get('uc-demo-exec-cash')!;
+    expect(cash.facts.map((fact) => fact.id)).toEqual(expect.arrayContaining(['issue-cash', 'sol-e-invoice', 'kpi-dso']));
+    expect(cash.facts.map((fact) => fact.id)).not.toContain('issue-lead-time');
+    expect(cash.base).toMatchObject({ persona: 'executive' });
+    expect(await scan(page, '[data-testid="uc-ai-dialog"]')).toEqual([]);
+
+    await expect(page.getByTestId('uc-ai-generate')).toHaveText('残りの 1 件を生成');
+    await page.getByTestId('uc-ai-generate').click();
+    await expect(page.getByTestId('uc-ai-batch-complete')).toBeVisible();
+    expect(stages).toHaveLength(listed.length + 1);
+    expect(stages.at(-1)).toBe('usecase-draft:uc-demo-exec-cash');
+    await expect(page.getByTestId('uc-ai-generate')).toBeDisabled();
+
+    let records = await savedUseCases(page);
+    const drafts = records.filter((u) => u.status === 'draft');
+    expect(drafts.map((u) => u.presentation?.basedOnId).sort()).toEqual([...listed].sort());
+    expect(records.filter((u) => u.status !== 'draft')).toEqual(demoUseCases());
+    const cashDraft = drafts.find((u) => u.presentation?.basedOnId === 'uc-demo-exec-cash')!;
+    expect(cashDraft).toMatchObject({ persona: 'executive', relatedIds: expect.arrayContaining(['issue-cash', 'sol-e-invoice', 'kpi-dso']) });
+    const candidateDraft = drafts.find((u) => u.presentation?.basedOnId?.startsWith('derived-'))!;
+    expect(candidateDraft.derivedFrom).toBe(candidateDraft.presentation!.basedOnId!.slice('derived-'.length));
+
+    await page.getByRole('button', { name: '閉じる' }).click();
+    await page.getByTestId('uc-ai-open').click();
+    await page.getByTestId('uc-ai-source').selectOption('__all-listed__');
+    await expect(page.getByTestId('uc-ai-batch-none')).toBeVisible();
+    await expect(page.getByTestId('uc-ai-batch-uc-demo-exec-cash')).toContainText('このユースケースのドラフトがあります');
+    await expect(page.getByTestId('uc-ai-generate')).toBeDisabled();
+    await page.getByRole('button', { name: '閉じる' }).click();
+    expect(stages).toHaveLength(listed.length + 1);
+
+    await page.goto(`/#/usecases?uc=${encodeURIComponent(cashDraft.id)}&tab=overview`);
+    await expect(page.getByTestId('uc-based-on')).toBeVisible();
+    await page.getByRole('tab', { name: '編集' }).click();
+    await page.getByTestId('uc-confirm-draft').click();
+    await expect(page.getByTestId('uc-status')).toContainText('更新しました');
+    await expect(page).toHaveURL(/uc=uc-demo-exec-cash/);
+    records = await savedUseCases(page);
+    expect(records.some((u) => u.id === cashDraft.id)).toBe(false);
+    const replaced = records.find((u) => u.id === 'uc-demo-exec-cash')!;
+    expect(replaced).toMatchObject({ name: cashDraft.name, persona: 'executive', presentation: { narrative: cashDraft.presentation!.narrative } });
+    expect(replaced.status).toBeUndefined();
+    expect(replaced.presentation?.basedOnId).toBeUndefined();
+    expect(records.filter((u) => u.id === 'uc-demo-exec-cash')).toHaveLength(1);
+  });
+
+  test('stops an all-list run without losing saved drafts and resumes with only the rest', async ({ page }) => {
+    let calls = 0;
+    let started!: () => void;
+    const secondStarted = new Promise<void>((resolve) => { started = resolve; });
+    await page.route('**/relay/ai', async (route) => {
+      calls += 1;
+      const context = contextOf((route.request().postDataJSON() as { prompt: string }).prompt);
+      if (calls === 2) {
+        started();
+        return; // Never answered: the run is stopped while this request is in flight.
+      }
+      await route.fulfill({ json: { text: JSON.stringify(useCaseDraftAnswer(context)), inputTokens: 1, outputTokens: 1 } });
+    });
+    await prepare(page, 'en');
+    const list = page.getByTestId('uc-list');
+    await expect(list.locator('button[data-uc-id]').first()).toBeVisible();
+    const total = await list.locator('button[data-uc-id]').count();
+    await page.getByTestId('uc-ai-open').click();
+    await page.getByTestId('uc-ai-source').selectOption('__all-listed__');
+    await page.getByTestId('uc-ai-generate').click();
+    await secondStarted;
+    await expect(page.getByTestId('uc-ai-batch-current')).toBeVisible();
+    await expect(page.getByTestId('uc-ai-batch-stop')).toBeFocused();
+    await page.getByTestId('uc-ai-batch-stop').click();
+    await expect(page.getByText('Stopped. Drafts already saved are kept.')).toBeVisible();
+    await expect(page.getByTestId('uc-ai-batch-progress')).toHaveText(`Saved 1 of ${total} drafts`);
+    expect((await savedUseCases(page)).filter((u) => u.status === 'draft')).toHaveLength(1);
+    await expect(page.getByTestId('uc-ai-generate')).toHaveText(`Generate the remaining ${total - 1}`);
+    await page.getByTestId('uc-ai-generate').click();
+    await expect(page.getByTestId('uc-ai-batch-complete')).toBeVisible();
+    expect(calls).toBe(total + 1);
+    expect((await savedUseCases(page)).filter((u) => u.status === 'draft')).toHaveLength(total);
   });
 
   test('keeps focus in the dialog and cancels an in-flight request', async ({ page }) => {

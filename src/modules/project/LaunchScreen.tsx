@@ -1,20 +1,35 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { reloadAfterDeviceSave } from '../../data/deviceStorage.ts';
 import { Badge, Button, Checkbox, Field, Input, MessageBar, MessageBarBody } from '@fluentui/react-components';
 import { Add20Regular, BotSparkle20Regular, Delete20Regular, Edit20Regular, Open20Regular, Settings20Regular, Sparkle20Regular } from '@fluentui/react-icons';
 import { basePack } from '../../data/pack.ts';
-import { importedPacks } from '../../data/packStore.ts';
+import { importedPacks, loadImportedPack } from '../../data/packStore.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { useLaunch } from '../../state/launch.ts';
 import { useProjects, MAX_PROJECTS_PER_COMPANY, type WorkTarget } from '../../state/projects.ts';
 import { hrefFor, navigate } from '../../state/router.ts';
 import { LanguageToggle } from '../../ui/LanguageToggle.tsx';
 import { openSettings } from '../ai/uiStore.ts';
+import { parseBrand, type LogoUsage } from '../ops/brand.ts';
+import { CompanyLogo } from './CompanyLogo.tsx';
 import { generatePrefillFor, PackGenerateDialog, type PackGenTarget } from './PackGenerateDialog.tsx';
 import type { PackGenInput } from './packGenerate.ts';
 import { useProjectManagement } from './useProjectManagement.tsx';
 import { AUTO_GENERATE_KEY } from './packAutoGenerate.ts';
 import './project.css';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function companyLogoFromPack(value: unknown): LogoUsage | undefined {
+  if (!isRecord(value)) return undefined;
+  const parsed = parseBrand(isRecord(value.extensions) ? value.extensions : undefined);
+  if (!parsed.ok) {
+    console.warn('Project company brand is invalid; company logo was skipped', parsed.issues);
+    return undefined;
+  }
+  return parsed.profile?.logo;
+}
 
 /**
  * Start-up step 2: choose the company and project to work on. The sample company with its demo project is always
@@ -32,8 +47,36 @@ export function LaunchScreen() {
   const [error, setError] = useState<string | null>(null);
   const management = useProjectManagement();
   const [gen, setGen] = useState<{ target: PackGenTarget; prefill: Partial<PackGenInput> | null } | null>(null);
+  const [companyLogos, setCompanyLogos] = useState<Record<string, LogoUsage>>({});
   // Re-read when the generate dialog closes, so a pack saved there shows at once.
   const packs = useMemo(() => importedPacks(), [gen]);
+  useEffect(() => {
+    let cancelled = false;
+    setCompanyLogos({});
+    void (async () => {
+      const entries = await Promise.all(companies.map(async (company) => {
+        const companyProjects = projects.filter((project) => project.companyId === company.id);
+        for (const project of companyProjects) {
+          if (!packs[project.id]) continue;
+          try {
+            const pack = await loadImportedPack(project.id);
+            if (!pack) {
+              console.warn('Project company logo source pack could not be loaded', project.id);
+              continue;
+            }
+            const logo = companyLogoFromPack(pack);
+            if (logo) return [company.id, logo] as const;
+          } catch (cause) {
+            console.warn('Project company logo could not be read', project.id, cause);
+          }
+        }
+        return null;
+      }));
+      if (!cancelled) setCompanyLogos(Object.fromEntries(entries.filter((entry) => entry !== null)));
+    })();
+    return () => { cancelled = true; };
+  }, [companies, projects, packs]);
+
   const generate = async (projectId: string) => setGen({ target: { kind: 'project', projectId }, prefill: await generatePrefillFor(projectId) });
 
   const open = (target: WorkTarget, path = '/') => {
@@ -120,9 +163,11 @@ export function LaunchScreen() {
             <ul className="launch-list">
               {companies.map((c) => {
                 const list = projects.filter((p) => p.companyId === c.id);
+                const logo = companyLogos[c.id];
                 return (
                   <li key={c.id} className="launch-company" data-testid={`launch-company-${c.name}`}>
                     <div className="launch-company-head">
+                      {logo && <CompanyLogo key={`${c.id}:${logo.image ?? logo.src}`} logo={logo} />}
                       <span className="launch-company-name">{c.name}</span>
                       <div className="proj-row launch-company-actions">
                         <Button icon={<Edit20Regular />} onClick={() => management.renameCompany(c)} aria-label={t('proj.projects.renameNamed', { name: c.name })}>{t('proj.rename')}</Button>

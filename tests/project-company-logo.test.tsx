@@ -1,10 +1,12 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activatePack } from '../src/data/pack.ts';
 import { samplePack } from '../src/data/sample.ts';
+import { saveImportedPack, setMemoryPackStore } from '../src/data/packStore.ts';
 import type { LogoUsage } from '../src/modules/ops/brand.ts';
 import { TopBarSlot } from '../src/modules/project/global.tsx';
 import { HomeScreen } from '../src/modules/project/HomeScreen.tsx';
+import { LaunchScreen } from '../src/modules/project/LaunchScreen.tsx';
 import { useProjects } from '../src/state/projects.ts';
 import { useSettings } from '../src/state/settings.ts';
 
@@ -43,9 +45,35 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   activatePack(samplePack, { kind: 'sample' });
+  localStorage.removeItem('bas.packs.index');
+  setMemoryPackStore();
 });
 
 describe('company logo in the shared project header', () => {
+  it('shows the saved company logo beside its name on the launch screen', async () => {
+    setMemoryPackStore();
+    await saveImportedPack({
+      projectId: 'pa',
+      packId: 'acme-pack',
+      company: samplePack.company,
+      isSample: false,
+      entities: samplePack.entities.length,
+      importedAt: '2026-11-30T00:00:00Z',
+      files: [],
+    }, {
+      ...samplePack,
+      isSample: false,
+      extensions: { brand: { primary: '#1267B4', logo } },
+    });
+
+    render(<LaunchScreen />);
+    const company = screen.getByTestId('launch-company-Acme');
+    await waitFor(() => expect(company.querySelector('[data-testid="proj-company-logo"]')).not.toBeNull());
+    expect(company.querySelector('[data-testid="proj-company-logo"]')?.getAttribute('alt')).toBe('Company logo');
+    expect(screen.getByTestId('launch-company-Other').querySelector('[data-testid="proj-company-logo"]')).toBeNull();
+    expect(screen.getByTestId('launch-sample').querySelector('[data-testid="proj-company-logo"]')).toBeNull();
+  });
+
   it('shows the current project logo before the company and project name on the main screen', () => {
     render(<HomeScreen />);
     const heading = screen.getByRole('heading', { level: 1 });

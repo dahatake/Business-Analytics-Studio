@@ -1,7 +1,8 @@
 import { getEntity, loaded, type LoadedPack } from '../../data/pack.ts';
+import type { Audience } from '../../state/settings.ts';
 import type { Localizable } from '../../state/text.ts';
 import { both } from './bitext.ts';
-import type { UseCase } from './store.ts';
+import { entityIdsShareable, type UseCase } from './store.ts';
 
 /** PARAM-022: screens of a mini mock app. */
 export const MOCK_MIN_SCREENS = 1;
@@ -31,11 +32,13 @@ export function mockScreenCount(uc: UseCase): number {
 }
 
 /** FR-043: generate a mini mock app (PARAM-022: 1–3 screens) from a use case. No AI; deterministic. */
-export function generateMockApp(uc: UseCase, data: LoadedPack = loaded): MockScreen[] {
+export function generateMockApp(uc: UseCase, data: LoadedPack = loaded, audience: Audience = 'internal'): MockScreen[] {
   const count = mockScreenCount(uc);
   const fields: MockField[] = uc.steps.slice(0, MAX_FIELDS).map((s, i) => ({ label: s.title, input: i % 3 === 1 ? 'number' : i % 3 === 2 ? 'date' : 'text' }));
   if (fields.length === 0) fields.push({ label: uc.name, input: 'text' });
-  const names: Localizable[] = uc.relatedIds.map((id) => getEntity(id, data)?.name).filter((n): n is NonNullable<typeof n> => Boolean(n));
+  const names: Localizable[] = uc.relatedIds
+    .filter((id) => audience === 'internal' || entityIdsShareable([id], data.byId))
+    .map((id) => getEntity(id, data)?.name).filter((n): n is NonNullable<typeof n> => Boolean(n));
   const rowNames = (names.length > 0 ? names : uc.steps.map((s) => s.title)).slice(0, 4);
   const rows = (rowNames.length > 0 ? rowNames : [uc.name]).map((name, i) => ({ name, amount: (i + 1) * 12 }));
   const form: MockScreen = { id: 'form', kind: 'form', title: both('uc.mock.formTitle', { name: uc.name }), fields, rows: [] };

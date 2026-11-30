@@ -7,7 +7,7 @@ import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
 import { UseCaseIllustrationSchema, type UseCaseIllustration } from './illustration.ts';
 import type { UseCase } from './store.ts';
 
-function Illustration({ illustration }: { illustration: UseCaseIllustration }) {
+export function Illustration({ illustration }: { illustration: UseCaseIllustration }) {
   const { lang } = useI18n();
   return (
     <svg viewBox="0 0 640 360" role="img" aria-label={loc(illustration.alt, lang)} className="uc-illustration" data-testid="uc-illustration">

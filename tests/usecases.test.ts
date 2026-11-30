@@ -8,8 +8,7 @@ import { charLength, normalizeName, truncateChars } from '../src/modules/usecase
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import { deriveCandidates, openCandidates } from '../src/modules/usecases/derive.ts';
 import {
-  ANIMATION_READY_MS, buildAnimation, buildStoryboard, fitDurations, MAX_TELOP_CHARS, SCENE_MS, sceneIndexAt,
-  STORYBOARD_TARGET_MS, STORYBOARD_TOLERANCE_MS,
+  buildStoryboard, fitDurations, MAX_TELOP_CHARS, sceneIndexAt, STORYBOARD_TARGET_MS, STORYBOARD_TOLERANCE_MS,
 } from '../src/modules/usecases/scenes.ts';
 import { generateMockApp, MOCK_MAX_SCREENS, MOCK_MIN_SCREENS } from '../src/modules/usecases/mockapp.ts';
 import { madeState, MAX_USECASE_STEPS, STORY_STYLES, useUseCases, type UseCase } from '../src/modules/usecases/store.ts';
@@ -125,45 +124,31 @@ describe('derived candidates (FR-158)', () => {
   });
 });
 
-describe('animation scene builder (FR-155, PARAM-047/048)', () => {
-  it('builds intro → one scene per step → effect at 5 s each', () => {
-    const tl = buildAnimation(uc(3));
-    expect(tl.scenes.map((s) => s.kind)).toEqual(['intro', 'step', 'step', 'step', 'effect']);
-    expect(tl.scenes.every((s) => s.durationMs === SCENE_MS)).toBe(true);
-    expect(SCENE_MS).toBe(5000);
-    expect(tl.totalMs).toBe(5 * SCENE_MS);
-    expect(tl.scenes[2]!.stepNo).toBe(2);
-    expect(sceneIndexAt(tl.scenes, 0)).toBe(0);
-    expect(sceneIndexAt(tl.scenes, 5000)).toBe(1);
-    expect(sceneIndexAt(tl.scenes, 24_999)).toBe(4);
-  });
-
-  it('omits the effect scene when there is no effect', () => {
-    expect(buildAnimation(uc(1, { effect: undefined })).scenes.map((s) => s.kind)).toEqual(['intro', 'step']);
-  });
-
-  it('is fast enough to be playable within PARAM-048 even at 20 steps', () => {
-    const t0 = performance.now();
-    for (let i = 0; i < 100; i++) buildAnimation(uc(MAX_USECASE_STEPS));
-    expect((performance.now() - t0) / 100).toBeLessThan(ANIMATION_READY_MS / 100);
-  });
-
+describe('storyboard (FR-155〜157, FR-163〜166, PARAM-052/053/054)', () => {
   it('tracks staleness after the use case is edited', () => {
     const u = uc(1);
     expect(madeState(u, undefined)).toBe('none');
     expect(madeState(u, { createdAt: '2026-11-02T00:00:00.000Z' })).toBe('latest');
     expect(madeState({ ...u, updatedAt: '2026-11-03T00:00:00.000Z' }, { createdAt: '2026-11-02T00:00:00.000Z' })).toBe('stale');
   });
-});
+  it('selects the correct scene at timeline boundaries', () => {
+    const timeline = buildStoryboard(uc(2), 'cinematic', { includeSteps: true });
+    expect(sceneIndexAt([], 0)).toBe(-1);
+    for (const [i, scene] of timeline.scenes.entries()) {
+      expect(sceneIndexAt(timeline.scenes, scene.startMs)).toBe(i);
+      expect(sceneIndexAt(timeline.scenes, scene.startMs + scene.durationMs - 1)).toBe(i);
+    }
+  });
 
-describe('storyboard (FR-163〜166, PARAM-052/053/054)', () => {
   it('fits the total to about 30 s for any number of steps and every style', () => {
     for (const style of STORY_STYLES) {
       for (const n of [0, 1, 3, 8, MAX_USECASE_STEPS]) {
-        const tl = buildStoryboard(uc(n), style);
-        expect(Math.abs(tl.totalMs - STORYBOARD_TARGET_MS), `${style} ${n}`).toBeLessThanOrEqual(STORYBOARD_TOLERANCE_MS);
-        expect(tl.scenes.reduce((a, s) => a + s.durationMs, 0)).toBe(tl.totalMs);
-        expect(tl.scenes.every((s) => s.durationMs > 0)).toBe(true);
+        for (const includeSteps of [false, true]) {
+          const tl = buildStoryboard(uc(n), style, { includeSteps });
+          expect(Math.abs(tl.totalMs - STORYBOARD_TARGET_MS), `${style} ${n}`).toBeLessThanOrEqual(STORYBOARD_TOLERANCE_MS);
+          expect(tl.scenes.reduce((a, s) => a + s.durationMs, 0)).toBe(tl.totalMs);
+          expect(tl.scenes.every((s) => s.durationMs > 0)).toBe(true);
+        }
       }
     }
   });
@@ -176,14 +161,15 @@ describe('storyboard (FR-163〜166, PARAM-052/053/054)', () => {
     expect(fitDurations([0, Number.NaN, -1]).reduce((a, b) => a + b, 0)).toBe(30_000);
   });
 
-  it('is centred on the user story and keeps every telop within 20 characters', () => {
+  it('explains the audience and keeps every telop within 20 characters', () => {
     const long = uc(4, { name: 'あ'.repeat(50), effect: 'Effect text that is definitely longer than twenty characters' });
-    const tl = buildStoryboard(long, 'bold');
+    const tl = buildStoryboard(long, 'bold', { includeSteps: true });
     expect(tl.scenes.map((s) => s.kind)).toEqual(['hook', 'story', 'step', 'step', 'step', 'step', 'payoff']);
     for (const s of tl.scenes) for (const t of locAll(s.telop)) expect(charLength(t)).toBeLessThanOrEqual(MAX_TELOP_CHARS);
     for (const s of tl.scenes) expect(s.elements.length).toBeGreaterThan(0);
     const story = tl.scenes[1]!.subtitle;
-    expect(typeof story === 'object' && story.en.startsWith('As ')).toBe(true);
+    expect(typeof story === 'object' && story.en.includes('Answer delivery dates at once')).toBe(true);
+    expect(typeof story === 'object' && story.en.includes('No issue has been linked')).toBe(true);
     for (const seed of demoUseCases()) {
       const sb = buildStoryboard(seed, 'cinematic');
       for (const s of sb.scenes) {
@@ -197,6 +183,46 @@ describe('storyboard (FR-163〜166, PARAM-052/053/054)', () => {
     const a = buildStoryboard(uc(3), 'minimal').scenes.reduce((n, s) => n + s.elements.length, 0);
     const b = buildStoryboard(uc(3), 'bold').scenes.reduce((n, s) => n + s.elements.length, 0);
     expect(a).toBeLessThan(b);
+  });
+
+  it('builds a concise executive presentation with both created mock apps and an optional detailed workflow', () => {
+    const long = uc(MAX_USECASE_STEPS, {
+      presentation: {
+        executiveSummary: 'A decision-maker summary',
+        narrative: 'A workflow narrative',
+        illustration: {
+          alt: 'A delivery illustration', background: '#ffffff',
+          shapes: Array.from({ length: 4 }, () => ({ type: 'rect' as const, x: 0, y: 0, width: 10, height: 10, fill: '#000000' })),
+        },
+        processStages: [],
+      },
+    });
+    const compact = buildStoryboard(long, 'cinematic', { issue: 'Slow delivery', includeSteps: false, hasMock: true, hasUiMock: true });
+    expect(buildStoryboard(long, 'cinematic').scenes.map((s) => s.kind)).toEqual(['hook', 'story', 'workflow', 'payoff']);
+    expect(compact.scenes.map((s) => s.kind)).toEqual(['hook', 'story', 'workflow', 'uiMock', 'mock', 'payoff']);
+    expect(compact.scenes[0]!.subtitle).toBe('A decision-maker summary');
+    expect(compact.scenes[1]!.subtitle).toMatchObject({ en: expect.stringContaining('Slow delivery') });
+    expect(compact.scenes[2]!.subtitle).toMatchObject({ en: expect.stringContaining('17 more steps') });
+    expect(compact.scenes.at(-1)!.subtitle).toMatchObject({ en: expect.stringContaining('expected benefit, not a measured result') });
+    expect(compact.totalMs).toBe(30_000);
+    const detailed = buildStoryboard(long, 'cinematic', { includeSteps: true });
+    expect(detailed.scenes.filter((s) => s.kind === 'step')).toHaveLength(MAX_USECASE_STEPS);
+  });
+
+  it('does not present a missing summary, issue or benefit as a measured result', () => {
+    const missing = buildStoryboard(uc(0, { summary: '', effect: undefined }), 'minimal', { includeSteps: false });
+    expect(missing.scenes[0]!.subtitle).toMatchObject({ en: expect.stringContaining('No summary') });
+    expect(missing.scenes[1]!.subtitle).toMatchObject({ en: expect.stringContaining('No issue') });
+    expect(missing.scenes[2]!.subtitle).toMatchObject({ en: expect.stringContaining('No steps') });
+    expect(missing.scenes.at(-1)!.heading).toMatchObject({ en: 'Expected benefit not specified' });
+    expect(missing.scenes.at(-1)!.subtitle).toMatchObject({ en: expect.stringContaining('No benefit') });
+  });
+
+  it('keeps the complete expected benefit in the presentation and text alternative', () => {
+    const benefit = 'Lead time decreases from sixteen days to ten days';
+    const payoff = buildStoryboard(uc(4, { effect: benefit }), 'cinematic', { includeSteps: false }).scenes.at(-1)!;
+    expect(payoff.subtitle).toMatchObject({ en: expect.stringContaining(benefit), ja: expect.stringContaining(benefit) });
+    expect(charLength(locAll(payoff.telop)[0]!)).toBeLessThanOrEqual(MAX_TELOP_CHARS);
   });
 });
 
@@ -212,6 +238,12 @@ describe('mini mock app (FR-043, PARAM-022)', () => {
     expect(generateMockApp(uc(1)).length).toBe(1);
     expect(generateMockApp(uc(4)).map((s) => s.kind)).toEqual(['list', 'form']);
     expect(generateMockApp(uc(8)).map((s) => s.kind)).toEqual(['list', 'form', 'summary']);
+  });
+
+  it('does not place internal related entities in an external mock', () => {
+    const input = uc(4, { relatedIds: ['issue-skills'] });
+    expect(generateMockApp(input, loaded, 'internal')[0]!.rows[0]!.name).toMatchObject({ en: 'Transferring expert skills' });
+    expect(generateMockApp(input, loaded, 'external')[0]!.rows[0]!.name).toBe(input.steps[0]!.title);
   });
 });
 

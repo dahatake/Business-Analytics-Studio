@@ -64,10 +64,12 @@ export type StoryStyle = (typeof STORY_STYLES)[number];
 export interface MadeRecord {
   createdAt: string;
   style?: StoryStyle;
+  includeSteps?: boolean;
 }
 
 export const useAnimations = createScopedStore<Record<string, MadeRecord>>('usecases.animations', () => ({}));
 export const useStoryboards = createScopedStore<Record<string, MadeRecord>>('usecases.storyboards', () => ({}));
+export const useMockApps = createScopedStore<Record<string, MadeRecord>>('usecases.mockapps', () => ({}));
 
 export type MadeState = 'none' | 'latest' | 'stale';
 

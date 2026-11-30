@@ -104,6 +104,12 @@ export function UseCaseEditor({ initial, onSave, onCancel, onDelete }: {
         save();
       }}
     >
+      <div className="toolbar uc-action-area">
+        <Button appearance="primary" type="submit">{initial?.origin === 'registered' ? t('uc.editor.save') : t('uc.editor.register')}</Button>
+        {initial?.status === 'draft' && <Button type="button" onClick={() => save(true)} data-testid="uc-confirm-draft">{t('uc.ai.confirm')}</Button>}
+        <Button type="button" onClick={onCancel}>{t('uc.editor.cancel')}</Button>
+        {onDelete && <Button type="button" icon={<Delete16Regular />} onClick={onDelete}>{t('uc.editor.delete')}</Button>}
+      </div>
       <FormDraftReview
         kind="usecase"
         testId="uc-draft"
@@ -184,12 +190,6 @@ export function UseCaseEditor({ initial, onSave, onCancel, onDelete }: {
           </Field>
         </>
       )}
-      <div className="toolbar">
-        <Button appearance="primary" type="submit">{initial?.origin === 'registered' ? t('uc.editor.save') : t('uc.editor.register')}</Button>
-        {initial?.status === 'draft' && <Button type="button" onClick={() => save(true)} data-testid="uc-confirm-draft">{t('uc.ai.confirm')}</Button>}
-        <Button onClick={onCancel}>{t('uc.editor.cancel')}</Button>
-        {onDelete && <Button icon={<Delete16Regular />} onClick={onDelete}>{t('uc.editor.delete')}</Button>}
-      </div>
     </form>
   );
 }

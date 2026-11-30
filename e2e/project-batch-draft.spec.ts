@@ -5,6 +5,7 @@ import { emptyDeliverables, setField, setSignOff, STEP_DEFS } from '../src/modul
 import type { ImprovementStep } from '../src/state/projects.ts';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
 import { DIAGNOSIS_MARK, diagnosisMockAnswer } from '../src/modules/project/issueDiagnosis.ts';
+import { mockSolutionDraft } from '../src/modules/project/solutionDraft.ts';
 
 type Provider = 'foundry' | 'copilotSdk';
 type RelayRequest = { use: string; provider: Provider; lang: 'ja' | 'en'; prompt: string; context: string; stage?: string };
@@ -23,9 +24,9 @@ function answer(request: RelayRequest): string {
   // FR-385: the issue diagnosis gets a complete answer (the app's own deterministic mock).
   if (request.prompt.startsWith(DIAGNOSIS_MARK)) return diagnosisMockAnswer(request.prompt);
   if (request.prompt.startsWith('[bas-proj:solution:')) {
-    const context = JSON.parse(request.prompt.slice(request.prompt.indexOf('CONTEXT: ') + 9)) as { types: Record<string, { open: string[] }> };
-    const type = Object.keys(context.types)[0]!;
-    return JSON.stringify({ type, reason: '仮説', sections: Object.fromEntries(context.types[type]!.open.map((id) => [id, '提案（仮説）'])) });
+    // FR-395: the app's own mock answers with a ladder that holds (eliminate first), so no repair call is needed.
+    const context = JSON.parse(request.prompt.slice(request.prompt.indexOf('CONTEXT: ') + 9).split('\nREPAIR')[0]!) as Record<string, unknown>;
+    return JSON.stringify(mockSolutionDraft(context, request.lang));
   }
   // FR-376: the task phase (and the resolution it reuses) gets no usable answer here, so every task draft is BAS's labelled rule.
   if (request.prompt.startsWith('[bas-proj:task:') || request.prompt.startsWith('[bas-proj:resolve')) return '{}';

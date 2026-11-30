@@ -53,6 +53,13 @@ test.describe('solution drafts and the software hand-off', () => {
     await expect(review).toHaveAttribute('data-mode', 'mock');
     await expect(page.getByTestId(`sol-draft-type-${SOL}`)).toHaveAttribute('data-type', 'prompt');
     await expect(page.getByTestId(`sol-draft-section-${SOL}-copilotPrompt`)).toContainText('添付ファイル');
+    // FR-395: the means is chosen by the selection order, eliminate first; earlier rungs carry why they fall short.
+    const ladder = page.getByTestId(`sol-draft-ladder-${SOL}`);
+    await expect(ladder).toHaveAttribute('data-primary', 'buy');
+    await expect(page.getByTestId(`sol-draft-ladder-${SOL}-eliminate`)).toHaveAttribute('data-verdict', 'partial');
+    await expect(page.getByTestId(`sol-draft-ladder-${SOL}-simplify`)).toHaveAttribute('data-verdict', 'reject');
+    await expect(page.getByTestId(`sol-draft-ladder-remove-${SOL}`)).toBeVisible();
+    await expect(page.getByTestId(`sol-draft-ladder-${SOL}-lowcode`)).toHaveCount(0);
     // Nothing is written before approval.
     await expect(page.getByTestId(`sol-doc-state-${SOL}`)).toContainText('未記入');
     expect(await scan(page)).toEqual([]);
@@ -61,6 +68,7 @@ test.describe('solution drafts and the software hand-off', () => {
     await expect(review).toHaveCount(0);
     await expect(page.getByTestId(`sol-doc-state-${SOL}`)).toHaveText('記入済み');
     await expect(page.getByTestId(`sol-doc-${SOL}-copilotAttachments`)).toHaveValue(/kpi\.csv/);
+    await expect(page.getByTestId(`sol-doc-${SOL}-ladder`)).toHaveValue(/業務をなくす/);
 
     const instruction = page.waitForEvent('download');
     await page.getByTestId(`sol-doc-instruction-${SOL}`).click();

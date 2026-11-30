@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { aiLive } from '../src/ai/client.ts';
+import { translate } from '../src/i18n/core.ts';
 import { activatePack, entitiesOf, loaded, loadPack } from '../src/data/pack.ts';
 import { samplePack } from '../src/data/sample.ts';
 import { commitPackChanges, setBasePackRaw, usePackEdits } from '../src/state/packEdits.ts';
@@ -7,9 +9,11 @@ import { emptyDeliverables, type AppCheckContext } from '../src/modules/project/
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import {
-  availableAxes, humanizeProposal, overviewBaseline, overviewContext, overviewPrompt, proposalEntities, recommendedAxis, strategyMap,
-  validateOverviewProposal, type OverviewProposal,
+  availableAxes, humanizeProposal, overviewBaseline, overviewContext, overviewPrompt, proposalEntities, recommendedAxis, relationshipIds,
+  requestLiveOverview, storableRelationships, strategyMap, validateOverviewProposal, type OverviewProposal,
 } from '../src/modules/project/overviewModel.ts';
+
+vi.mock('../src/ai/client.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/ai/client.ts')>()), aiLive: vi.fn() }));
 import {
   appendObjective, emptyDestination, laneHref, nodeDestination, nodeDetails, packObjectiveDrafts, readinessDraftHref, type ObjectiveInput,
 } from '../src/modules/project/strategyPortal.ts';
@@ -175,6 +179,75 @@ describe('validated draft and approval updates', () => {
     ], currentScope(), loaded)).rejects.toThrow('invalid data');
     expect(loaded).toBe(before);
     expect(usePackEdits.getState().value.upserts).toEqual([]);
+  });
+});
+
+describe('Copilot optimization with project-only KPIs (Invalid relationship target)', () => {
+  beforeEach(() => { vi.mocked(aiLive).mockReset(); });
+  // A project KPI that is not a pack KPI entity: visible to the model in kpiOkr and the map, but not linkable.
+  const withProjectKpi = () => {
+    const ctx = context();
+    ctx.kpi.kpis.push({ ...ctx.kpi.kpis[0]!, id: 'kpi-project-only' });
+    return ctx;
+  };
+  const answer = (p: OverviewProposal) => ({ text: JSON.stringify(p), inputTokens: 1, outputTokens: 1 });
+  const request = (ctx: AppCheckContext) => ({ use: 'strategyOverview' as const, lang: 'en' as const, prompt: overviewPrompt(ctx, state, 'en') });
+
+  it('tells the model which IDs it may link, excluding project KPIs, OKRs and key results', () => {
+    const ctx = withProjectKpi(), rel = relationshipIds(ctx), prompt = overviewPrompt(ctx, state, 'en');
+    const line = prompt.split('\n').find((l) => l.startsWith('Relationship IDs'))!;
+    expect(rel.kpis).toEqual(entitiesOf('kpi', ctx.pack).map((k) => k.id));
+    expect(line).toContain(`only these pack KPI IDs: ${rel.kpis.join(', ')}.`);
+    expect(line).not.toContain('kpi-project-only');
+    expect(line).not.toContain(ctx.kpi.okrs[0]!.id);
+    expect(prompt).toContain('kpi-project-only');
+  });
+
+  it('names the rejected patch and IDs so the repair round can correct them', () => {
+    const ctx = withProjectKpi(), p = proposal(ctx), id = p.patches[0]!.id;
+    expect(() => validateOverviewProposal({ ...p, patches: [{ ...p.patches[0]!, kpiIds: ['kpi-project-only'] }] }, ctx))
+      .toThrow(`Invalid relationship target in patch ${id}: kpiIds kpi-project-only are not pack KPI IDs`);
+  });
+
+  it('completes when the repaired answer still links a project KPI: only unstorable links are dropped and disclosed', async () => {
+    const ctx = withProjectKpi(), p = proposal(ctx);
+    const [k1, k2] = entitiesOf('kpi', ctx.pack);
+    const okr = ctx.kpi.okrs[0]!;
+    const bad: OverviewProposal = {
+      ...p,
+      objectiveIssues: [...p.objectiveIssues, { ...p.objectiveIssues[0]!, objectiveId: okr.id }],
+      patches: [{ ...p.patches[0]!, kpiIds: [k1!.id, 'kpi-project-only', `kpi:${k2!.id}`] }],
+    };
+    vi.mocked(aiLive).mockResolvedValue(answer(bad));
+    const r = await requestLiveOverview(request(ctx), ctx, 'en');
+    expect(aiLive).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(aiLive).mock.calls[1]![0].prompt).toContain('REPAIR: your previous answer was rejected (Invalid relationship target in patch');
+    expect(vi.mocked(aiLive).mock.calls[1]![0].prompt).toContain('kpi-project-only');
+    expect(r.proposal.patches[0]!.kpiIds).toEqual([k1!.id, k2!.id]);
+    expect(r.proposal.patches[0]!.impact).toBe(5);
+    expect(r.proposal.objectiveIssues).toEqual([p.objectiveIssues[0]]);
+    expect(r.proposal.caveats.at(-1)).toBe(translate('en', 'stg.unlinkableDropped'));
+    // The stored draft passes the strict check again at approval and can be saved to the pack.
+    expect(() => validateOverviewProposal(r.proposal, ctx)).not.toThrow();
+    expect(proposalEntities(r.proposal, ctx)[0]).toMatchObject({ kpiIds: [k1!.id, k2!.id] });
+  });
+
+  it('keeps the strict first answer and adds no caveat when the repair round fixes the links itself', async () => {
+    const ctx = withProjectKpi(), p = proposal(ctx);
+    vi.mocked(aiLive)
+      .mockResolvedValueOnce(answer({ ...p, patches: [{ ...p.patches[0]!, kpiIds: ['kpi-project-only'] }] }))
+      .mockResolvedValueOnce(answer(p));
+    const r = await requestLiveOverview(request(ctx), ctx, 'en');
+    expect(r.proposal.caveats).toEqual(p.caveats);
+    expect(r.proposal.patches).toEqual(p.patches);
+  });
+
+  it('drops a patch whose only change was an unstorable link instead of erasing the existing links', () => {
+    const ctx = withProjectKpi(), p = proposal(ctx);
+    const { description: _d, impact: _i, ...rest } = p.patches[0]!;
+    const fixed = storableRelationships({ ...p, patches: [{ ...rest, kpiIds: ['kpi-project-only'] }] }, ctx);
+    expect(fixed).toMatchObject({ dropped: true, proposal: { patches: [] } });
+    expect(storableRelationships(p, ctx)).toEqual({ dropped: false, proposal: p });
   });
 });
 

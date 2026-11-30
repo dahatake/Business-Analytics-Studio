@@ -9,7 +9,7 @@ export const isEditableKind = (k: string): k is EditableKind => (EDITABLE_KINDS 
 interface Option { value: string; label: MessageKey }
 
 export type FieldSpec =
-  | { key: string; type: 'ltext'; label: MessageKey; required?: boolean }
+  | { key: string; type: 'ltext'; label: MessageKey; required?: boolean; optional?: boolean; multiline?: boolean }
   | { key: string; type: 'number'; label: MessageKey; min?: number; max?: number; step?: number }
   | { key: string; type: 'date'; label: MessageKey }
   | { key: string; type: 'enum'; label: MessageKey; options: Option[]; numeric?: boolean }
@@ -49,6 +49,7 @@ export const FIELDS: Record<EditableKind, FieldSpec[]> = {
     { key: 'issueIds', type: 'refs', label: 'field.issues', kind: 'issue', min: 1 },
     { key: 'kpiIds', type: 'refs', label: 'entry.field.kpis', kind: 'kpi' },
     { key: 'msProducts', type: 'list', label: 'field.msProducts' },
+    { key: 'msProductReason', type: 'ltext', label: 'field.msProductReason', optional: true, multiline: true },
     { key: 'costJpy', type: 'number', label: 'field.cost', min: 1 },
     { key: 'annualBenefitJpy', type: 'number', label: 'field.annualBenefit', min: 1 },
   ],
@@ -196,7 +197,8 @@ export function fromForm(kind: EditableKind, base: Record<string, unknown>, form
     switch (f.type) {
       case 'ltext':
         if (f.required && !v) errors[f.key] = 'required';
-        raw[f.key] = setLText(base[f.key], v, lang);
+        if (f.optional && !v) delete raw[f.key];
+        else raw[f.key] = setLText(base[f.key], v, lang);
         break;
       case 'number': {
         const n = Number(v);

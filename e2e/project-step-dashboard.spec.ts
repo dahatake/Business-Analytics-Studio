@@ -47,6 +47,28 @@ test.describe('step dashboard', () => {
     expect(await scan(page)).toEqual([]);
   });
 
+  test('use-case references show names and open the selected use case in every dashboard section', async ({ page }) => {
+    await go(page, '/step?step=tobe&view=details');
+    const topIssueRefs = page.getByTestId('step-dash-top-issues').locator('[data-usecase-ref]');
+    await expect(topIssueRefs.first()).toBeVisible();
+    await expect(topIssueRefs.first()).toHaveText(/\S/);
+
+    await page.goto('/#/step?step=solution&view=details');
+    const issueSolutionRefs = page.getByTestId('step-dash-issue-solutions').locator('[data-usecase-ref]');
+    await expect(issueSolutionRefs.first()).toBeVisible();
+    await expect(issueSolutionRefs.first()).toHaveText(/\S/);
+
+    await page.goto('/#/step?step=deliverable&view=details');
+    const traceRefs = page.getByTestId('step-dash-trace').locator('[data-usecase-ref]');
+    await expect(traceRefs.first()).toBeVisible();
+    await expect(traceRefs.first()).toHaveText(/\S/);
+
+    const useCaseId = await traceRefs.first().getAttribute('data-usecase-ref');
+    await traceRefs.first().click();
+    await expect(page).toHaveURL(new RegExp(`#\\/usecases\\?uc=${useCaseId}`));
+    await expect(page.locator(`.uc-list-item[data-uc-id="${useCaseId}"]`)).toHaveAttribute('aria-current', 'true');
+  });
+
   test('a tile reflects a change to the underlying data and links to where the work is done', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
     const doc = page.getByTestId('step-dash-tile-doc');

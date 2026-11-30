@@ -24,6 +24,7 @@ import { AnalysisSchema, KpiDefSchema, OkrSchema, type Analysis } from './model.
 import { categoriesOf } from './analysis.ts';
 import { ContributionSchema, SOLUTION_TYPES, emptyStrategy, upsertContribution, setSection, setSolutionType } from './strategy.ts';
 import { validRange } from './simulate.ts';
+import { canonicalProduct, productCatalog, productReasonText, ruleProducts, withoutProductNames, type ProductPick } from './msProducts.ts';
 import { isConfirmedUseCase, type UseCase } from '../usecases/store.ts';
 import { UseCasePresentationSchema } from '../usecases/illustration.ts';
 import type { ObjectiveInput } from './strategyPortal.ts';
@@ -696,17 +697,20 @@ async function solutionsDraft(input: TaskDraftInput, ai: TaskAi | null, result: 
   const issues = ids.map((id) => input.ctx.pack.byId.get(id)).filter((e): e is EntityOf<'issue'> => e?.kind === 'issue' && entityVisible(input.ctx, input.audience)(e));
   if (!issues.length) return null;
   const evidence = JSON.stringify(facts(input.ctx, input.audience, input.lang));
-  const answers = new Map<string, { name: Localizable; description: Localizable }>();
+  const answers = new Map<string, { name: Localizable; description: Localizable; products: ProductPick[] }>();
   let notice: string | undefined;
   try {
     const raw = await askJson(ai, request(input, [
       'For each issue in "Issues" propose one solution that addresses it, as a hypothesis grounded in Facts: "name" and "description" in both Japanese and English; the description starts with 【仮説】 / [Hypothesis] and says which cause it acts on.',
-    ], { items: [{ issueId: 'issue id', name: { ja: '名前', en: 'Name' }, description: { ja: '【仮説】説明', en: '[Hypothesis] Description' } }] }, { Issues: issues.map((i) => i.id), Facts: JSON.parse(evidence) }));
+      'FR-395: choose the means in the selection order: first eliminate the work (who uses its output, what happens if it stops, whether law or contract requires it, how much of it is failure demand or duplication), then simplify and standardise, then change the environment or a mechanism, and only then buy, build with low-code or AI, build custom or source out. The description names the rung chosen and why the earlier rungs (above all eliminating the work) do not solve the issue. Dialogue or training alone is never the solution.',
+      'FR-394: also give "products": 1-3 Microsoft products, each "name" written exactly as in "Microsoft products" (current official names; never any other product), and a "reason" in both languages that says which capability of that product acts on which issue, cause or KPI of Facts and why that changes it. Choose by the mechanism of the cause, not by popularity.',
+    ], { items: [{ issueId: 'issue id', name: { ja: '名前', en: 'Name' }, description: { ja: '【仮説】説明', en: '[Hypothesis] Description' }, products: [{ name: 'catalog name', reason: { ja: '機能 → 課題・原因・KPI への作用と理由', en: 'capability → effect on the issue, cause or KPI, and why' } }] }] },
+    { Issues: issues.map((i) => i.id), 'Microsoft products': productCatalog(input.lang), Facts: JSON.parse(evidence) }));
     for (const item of parseModelOutputOrThrow(z.object({ items: z.array(z.unknown()) }), raw).items) {
-      const parsed = parseModelOutput(z.object({ issueId: z.string(), name: BiText, description: BiLong }), item);
+      const parsed = parseModelOutput(z.object({ issueId: z.string(), name: BiText, description: BiLong, products: z.array(z.unknown()).max(6).optional() }), item);
       if (!parsed.success || !issues.some((i) => i.id === parsed.data.issueId)) continue;
       if (!grounded(`${parsed.data.name.ja}\n${parsed.data.name.en}\n${parsed.data.description.ja}\n${parsed.data.description.en}`, evidence)) continue;
-      answers.set(parsed.data.issueId, parsed.data);
+      answers.set(parsed.data.issueId, { name: parsed.data.name, description: parsed.data.description, products: copilotProducts(parsed.data.products ?? [], evidence) });
     }
   } catch (value) {
     if (ai?.aborted()) throw value;
@@ -720,17 +724,41 @@ async function solutionsDraft(input: TaskDraftInput, ai: TaskAi | null, result: 
     const answer = answers.get(issue.id);
     const id = freshId('sol', issue.id, taken);
     reserved.add(id);
-    states[ops.length] = answer ? 'estimate' : 'provisional';
+    const k = ops.length;
+    states[k] = answer ? 'estimate' : 'provisional';
+    const products = answer?.products.length ? answer.products : ruleProducts(issueWording(input.ctx, issue), { subject: issue.name });
+    states[`${k}.products`] = answer?.products.length ? 'estimate' : 'provisional';
     ops.push({ op: 'create', entity: Entity.parse({
       id, kind: 'solution', world: 'digital', type: 'system', classification: issue.classification, author: 'ai', sourceIds: sourcesOf(input.ctx, issue.sourceIds),
       name: answer?.name ?? both((l) => tr(l, 'dlv.td.ruleSolutionName', { issue: issue.name[l] })),
       description: answer?.description ?? both((l) => tr(l, 'dlv.td.ruleSolutionDesc', { issue: issue.name[l] })),
-      issueIds: [issue.id], kpiIds: issue.kpiIds.filter((k) => input.ctx.pack.byId.get(k)?.kind === 'kpi'), msProducts: [],
+      issueIds: [issue.id], kpiIds: issue.kpiIds.filter((k) => input.ctx.pack.byId.get(k)?.kind === 'kpi'),
+      msProducts: products.map((p) => p.name), msProductReason: productReasonText(products),
     }) });
   }
   return { ops, states, rationale: tr(input.lang, 'dlv.td.solutionsWhy'), ...(notice ? { notice } : answers.size < issues.length && ai ? { notice: tr(input.lang, 'dlv.td.ruleFilled', { n: issues.length - answers.size }) } : {}) };
 }
 
+/** The issue in its own words with its causes and KPIs: what a rule product pick reads (both languages). */
+function issueWording(ctx: CheckContext, issue: EntityOf<'issue'>): string {
+  const related = [...issue.causeIds, ...issue.kpiIds].map((id) => ctx.pack.byId.get(id)).filter((e): e is Entity => !!e);
+  return [issue, ...related].flatMap((e) => [e.name.ja, e.name.en, e.description.ja, e.description.en]).join('\n');
+}
+
+/** Copilot's products: catalogued names only (current names), a reason that is grounded and in both languages, at most three. */
+function copilotProducts(items: unknown[], evidence: string): ProductPick[] {
+  const out: ProductPick[] = [];
+  for (const item of items) {
+    const parsed = parseModelOutput(z.object({ name: z.string().trim().min(1).max(120), reason: BiLong }), item);
+    if (!parsed.success) continue;
+    const name = canonicalProduct(parsed.data.name);
+    if (!name || out.some((p) => p.name === name)) continue;
+    if (!grounded(withoutProductNames(`${parsed.data.reason.ja}\n${parsed.data.reason.en}`), evidence)) continue;
+    out.push({ name, reason: parsed.data.reason });
+    if (out.length === 3) break;
+  }
+  return out;
+}
 /* Initiatives: one per solution without any (plan-coverage), dates that fit (plan-schedule), an owner role (plan-owner). */
 async function planDraft(input: TaskDraftInput, ai: TaskAi | null): Promise<Draft | null> {
   const show = entityVisible(input.ctx, input.audience);
@@ -1215,6 +1243,9 @@ export function draftLines(draft: TaskDraft, ctx: CheckContext, lang: Lang): Dra
       } else if (e.kind === 'initiative') {
         lines.push({ key: `${k}.start`, text: `${tr(lang, 'dlv.td.start')}: ${e.start} – ${e.end}`, state: state(`${k}.start`) });
         if (e.ownerRole) lines.push({ key: `${k}.owner`, text: `${tr(lang, 'dlv.resolve.human.ownerId')}: ${loc(e.ownerRole, lang)}`, state: state(`${k}.owner`) });
+      } else if (e.kind === 'solution' && e.msProducts.length) {
+        lines.push({ key: `${k}.products`, text: `${tr(lang, 'field.msProducts')}: ${e.msProducts.join(', ')}`, state: state(`${k}.products`) });
+        if (e.msProductReason) lines.push({ key: `${k}.productReason`, text: `${tr(lang, 'field.msProductReason')}: ${loc(e.msProductReason, lang)}`, state: state(`${k}.products`) });
       }
     } else if (op.op === 'link') {
       lines.push({ key: k, text: tr(lang, `dlv.td.line.link.${op.field}`, { from: name(ctx, op.entityId, lang), to: draft.ops.some((o) => o.op === 'create' && o.entity.id === op.relatedId) ? loc((draft.ops.find((o) => o.op === 'create' && o.entity.id === op.relatedId) as { entity: Entity }).entity.name, lang) : name(ctx, op.relatedId, lang) }), state: state(k) });

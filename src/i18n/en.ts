@@ -177,6 +177,7 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'field.causes': 'Causes',
   'field.issues': 'Related issues',
   'field.msProducts': 'Microsoft products',
+  'field.msProductReason': 'Why these Microsoft products',
   'field.cost': 'Cost',
   'field.annualBenefit': 'Annual benefit',
   'field.roi': 'ROI (first year)',

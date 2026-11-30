@@ -10,6 +10,7 @@ import { applyDraft, DeliverableDataSchema, emptyDeliverables, setQualification,
 import { buildDraft } from '../src/modules/project/deliverableDraft.ts';
 import { clearHandoff, confirmHandoff, handoffView, handoffViews, inheritedItems, inputLabels } from '../src/modules/project/handoff.ts';
 import { FORM_DRAFT_SCHEMAS, mockFormDraft, parseFormDraft, requestFormDraft, sanitizeEntityDraft, type EntityDraftContext } from '../src/modules/project/formDraft.ts';
+import { productCatalog } from '../src/modules/project/msProducts.ts';
 import { setRuntimeSettingsProvider } from '../src/ai/client.ts';
 
 const pack = loadPack(samplePack);
@@ -188,5 +189,28 @@ describe('Copilot form drafts', () => {
     expect(sanitizeEntityDraft(context, { values: { impact: '5', target: '7' } })).toEqual({ values: { impact: '5', target: '7' } });
     expect(sanitizeEntityDraft(context, { values: { unknown: 'x' } })).toBeNull();
     expect(FORM_DRAFT_SCHEMAS.entity.safeParse(mockFormDraft('entity', context, 'en')).success).toBe(true);
+  });
+
+  it('FR-394: a solution form draft keeps only catalogued Microsoft products (current names) and a reason that names them', () => {
+    const catalog = productCatalog('ja');
+    const context: EntityDraftContext = {
+      kind: '解決策', company: 'A', project: 'P', purpose: '', focus: '',
+      fields: [
+        { key: 'name', label: '名前', type: 'text', required: true, current: '検査記録の画像判定' },
+        { key: 'description', label: '説明', type: 'longtext', current: '外観検査の目視確認を画像で判定する' },
+        { key: 'msProducts', label: 'Microsoft 製品', type: 'list', current: [], catalog, reasonKey: 'msProductReason' },
+        { key: 'msProductReason', label: '選定理由', type: 'longtext', current: '' },
+      ],
+    };
+    // An earlier name becomes the current one; an invented product is dropped.
+    expect(sanitizeEntityDraft(context, { values: { msProducts: 'Azure AI Vision, Contoso Vision AI', msProductReason: '・Azure Vision: 目視確認を画像認識で置き換える' } }))
+      .toEqual({ values: { msProducts: 'Azure Vision', msProductReason: '・Azure Vision: 目視確認を画像認識で置き換える' } });
+    // A reason with no product, or about a product that was not chosen, is not kept.
+    expect(sanitizeEntityDraft(context, { values: { msProducts: 'Contoso Vision AI', msProductReason: '・Contoso Vision AI: 何でもできる' } })).toBeNull();
+    // Without Copilot the rule reads the item's own words and labels its pick as provisional.
+    const mock = mockFormDraft('entity', context, 'ja');
+    expect(mock.values.msProducts).toBe('Azure Vision');
+    expect(mock.values.msProductReason).toContain('・Azure Vision:');
+    expect(mock.values.msProductReason).toContain('仮の選定');
   });
 });

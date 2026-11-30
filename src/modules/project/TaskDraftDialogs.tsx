@@ -75,6 +75,18 @@ export function OpEditor({ op, index, onChange, onValidityChange }: {
             <Input value={e.ownerRole ? loc(e.ownerRole, lang) : ''} onChange={(_, d) => onChange({ ...op, entity: { ...e, ownerRole: { ...(e.ownerRole ?? { ja: d.value, en: d.value }), [lang]: d.value } } }, [`${k}.owner`])} data-testid={`${id}-owner`} />
           </Field>
         )}
+        {e.kind === 'solution' && (
+          <>
+            <Field label={t('field.msProducts')} hint={t('entry.listHint')}>
+              <Input value={e.msProducts.join(', ')} onChange={(_, d) => onChange({ ...op, entity: { ...e, msProducts: d.value.split(/[,、\n]/).map((s) => s.trim()).filter(Boolean) } }, [`${k}.products`])} data-testid={`${id}-products`} />
+            </Field>
+            <Field label={t('field.msProductReason')}>
+              <Textarea resize="vertical" rows={4} value={e.msProductReason ? loc(e.msProductReason, lang) : ''}
+                onChange={(_, d) => onChange({ ...op, entity: { ...e, msProductReason: d.value.trim() ? { ...(e.msProductReason ?? { ja: d.value, en: d.value }), [lang]: d.value } : undefined } }, [`${k}.products`])}
+                data-testid={`${id}-productReason`} />
+            </Field>
+          </>
+        )}
       </>
     );
   }

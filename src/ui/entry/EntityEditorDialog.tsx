@@ -16,6 +16,7 @@ import { askWorkIqSections, type WorkIqProvider } from '../../modules/ai/relayCl
 import { useAiSettings, workIqReady } from '../../modules/ai/settingsStore.ts';
 import { FormDraftReview } from '../../modules/project/FormDraftReview.tsx';
 import { requestFormDraft, type EntityDraftContext, type EntityDraftField, type FormDraftRequest } from '../../modules/project/formDraft.ts';
+import { productCatalog } from '../../modules/project/msProducts.ts';
 import { AttachmentField } from './AttachmentField.tsx';
 import {
   blankEntity, FIELDS, fromForm, isEditableKind, setLText, toForm, type EditableKind, type FieldErrors, type FieldSpec, type FormState,
@@ -164,6 +165,13 @@ export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 
     );
     switch (f.type) {
       case 'ltext':
+        if (f.multiline) {
+          return (
+            <Field key={f.key} className="entry-wide" label={t(f.label)} required={f.required} validationState={vstate(f.key)} validationMessage={errMsg(f.key)}>
+              <Textarea value={String(value ?? '')} onChange={(_, d) => set(f.key, d.value)} resize="vertical" rows={4} data-testid={testId} />
+            </Field>
+          );
+        }
         return (
           <Field key={f.key} label={t(f.label)} required={f.required} validationState={vstate(f.key)} validationMessage={errMsg(f.key)}>
             <Input value={String(value ?? '')} onChange={(_, d) => set(f.key, d.value)} data-testid={testId} />
@@ -264,9 +272,10 @@ export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 
     ];
     for (const f of FIELDS[kind]) {
       const base = { key: f.key, label: t(f.label), current: form[f.key] ?? (f.type === 'refs' ? [] : '') };
-      if (f.type === 'ltext') fields.push({ ...base, type: 'text', required: f.required });
+      if (f.type === 'ltext') fields.push({ ...base, type: f.multiline ? 'longtext' : 'text', required: f.required });
       else if (f.type === 'number') fields.push({ ...base, type: 'number', min: f.min, max: f.max });
-      else if (f.type === 'date' || f.type === 'list') fields.push({ ...base, type: f.type });
+      else if (f.type === 'list') fields.push({ ...base, type: 'list', ...(f.key === 'msProducts' ? { catalog: productCatalog(lang), reasonKey: 'msProductReason' } : {}) });
+      else if (f.type === 'date') fields.push({ ...base, type: f.type });
       else if (f.type === 'enum') fields.push({ ...base, type: 'enum', options: f.options.map((o) => ({ value: o.value, label: t(o.label) })) });
       else if (f.type === 'ref') fields.push({ ...base, type: 'ref', options: draftOptions(f.kind) });
       else if (f.type === 'region') fields.push({ ...base, type: 'ref', options: loaded.pack.regions.map((r) => ({ value: r.id, label: tx(r.name) })) });

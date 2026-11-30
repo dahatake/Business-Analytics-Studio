@@ -16,6 +16,7 @@ import {
 import { repairOptions, type ResolutionInput, type ResolutionTransport } from '../src/modules/project/taskResolution.ts';
 import { useTaskDrafts } from '../src/modules/project/taskDrafts.ts';
 import { useObjectiveDrafts } from '../src/modules/project/stores.ts';
+import { MS_PRODUCTS } from '../src/modules/project/msProducts.ts';
 
 /** A project with no discussion, analyses, KPIs, use cases or deliverables: the state right after a pack is created (like the 18-issue project). */
 function bare(): AppCheckContext {
@@ -377,6 +378,46 @@ describe('FR-376: drafts that resolve every open task', () => {
     const signOff = drafts.find((d) => d.todoId === 'asis-field')!;
     expect(signOff.ops).toEqual([{ op: 'signOff', todoId: 'asis-field', text: '聞き取りの記録' }]);
     expect(signOff.states[0]).toBe('estimate');
+  });
+
+  it('FR-394: new solutions carry catalogued Microsoft products with a reason; invented or unsupported answers fall back to the labelled rule', async () => {
+    const raw = structuredClone(samplePack) as { entities: Record<string, unknown>[] } & Record<string, unknown>;
+    raw.entities = raw.entities.filter((e) => e.kind !== 'solution' && e.kind !== 'initiative');
+    const pack = loadPack(raw);
+    const ctx: AppCheckContext = { ...demo(), pack, kpi: demoKpis(pack.pack), analysis: demoAnalyses(pack.pack) };
+    let catalog = '';
+    const transport: ResolutionTransport = {
+      fits: () => true,
+      tooLarge: () => new Error('too large'),
+      async send(request) {
+        if (!request.prompt.startsWith('[bas-proj:task:sol-issues]')) throw new Error('not answered');
+        catalog = /Microsoft products: (\[.*\])/.exec(request.prompt)![1]!;
+        const ids = JSON.parse(/Issues: (\[.*\])/.exec(request.prompt)![1]!) as string[];
+        return JSON.stringify({ items: ids.map((issueId, i) => ({
+          issueId, name: { ja: '在庫と出荷の計画の一体化', en: 'Unified inventory and shipping plan' },
+          description: { ja: '【仮説】原因の計画分断に作用する', en: '[Hypothesis] Acts on the split planning cause' },
+          products: i === 0
+            ? [{ name: 'Dynamics 365 Supply Chain Management', reason: { ja: '在庫・生産・物流の計画を一体で管理し、計画の分断という原因を除く', en: 'Plans inventory, production and logistics together, removing the split planning cause' } },
+              { name: 'Contoso Planner', reason: { ja: '架空', en: 'Invented' } }]
+            : [{ name: 'Power BI', reason: { ja: '不良を 987654 件減らす', en: 'Cuts defects by 987654' } }],
+        })) });
+      },
+    };
+    const { drafts } = await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined }, { transport, aborted: () => false });
+    expect(JSON.parse(catalog).some((x: { name: string }) => x.name === 'Foundry IQ (Azure AI Search)')).toBe(true);
+    const draft = drafts.find((d) => d.todoId === 'sol-issues')!;
+    const created = draft.ops.flatMap((op) => (op.op === 'create' && op.entity.kind === 'solution' ? [op.entity] : []));
+    expect(created.length).toBeGreaterThan(1);
+    expect(created[0]!.msProducts).toEqual(['Dynamics 365 Supply Chain Management']);
+    expect(created[0]!.msProductReason?.ja).toBe('・Dynamics 365 Supply Chain Management: 在庫・生産・物流の計画を一体で管理し、計画の分断という原因を除く');
+    expect(draft.states['0.products']).toBe('estimate');
+    // A reason with a number that is not in the facts is not used: the rule pick stands, labelled provisional.
+    expect(created[1]!.msProducts.length).toBeGreaterThan(0);
+    expect(created[1]!.msProducts.every((name) => MS_PRODUCTS.some((m) => m.name === name))).toBe(true);
+    expect(created[1]!.msProductReason?.ja).toContain('仮の選定');
+    expect(draft.states['1.products']).toBe('provisional');
+    const lines = draftLines(draft, ctx, 'ja').map((l) => l.text);
+    expect(lines).toContain('Microsoft 製品: Dynamics 365 Supply Chain Management');
   });
 
   it('never replaces a field a person wrote, even when the check calls it vague', async () => {

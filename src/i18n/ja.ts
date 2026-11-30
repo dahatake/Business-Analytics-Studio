@@ -176,6 +176,7 @@ export const coreJa = {
   'field.causes': '原因',
   'field.issues': '関係する課題',
   'field.msProducts': 'Microsoft 製品',
+  'field.msProductReason': 'Microsoft 製品の選定理由',
   'field.cost': '費用',
   'field.annualBenefit': '年間効果',
   'field.roi': 'ROI（初年度）',

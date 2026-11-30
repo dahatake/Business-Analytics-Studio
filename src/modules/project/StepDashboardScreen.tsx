@@ -161,6 +161,26 @@ function Refs({ ids, visible }: { ids: string[]; visible: Visible }) {
   );
 }
 
+function UseCaseRefs({ ids, useCases }: { ids: string[]; useCases: CheckContext['useCases'] }) {
+  const { t, lang } = useI18n();
+  if (ids.length === 0) return <YesNo ok={false} />;
+  const byId = new Map(useCases.map((useCase) => [useCase.id, useCase]));
+  const shown = ids.flatMap((id) => {
+    const useCase = byId.get(id);
+    return useCase ? [{ id, useCase }] : [];
+  });
+  return (
+    <span className="step-dash-refs">
+      {shown.map(({ id, useCase }) => (
+        <a key={id} className="ref ref-link" data-usecase-ref={id} href={hrefFor('/usecases', { uc: id })}>
+          <span className="ref-text">{loc(useCase.name, lang)}</span>
+        </a>
+      ))}
+      {shown.length < ids.length && <span className="muted">{t('proj.dash.hiddenRefs', { n: ids.length - shown.length })}</span>}
+    </span>
+  );
+}
+
 function AsisDetail({ d, visible, nameOf, ctx }: { d: DetailOf<'asis'>; visible: Visible; nameOf: NameOf; ctx: CheckContext }) {
   const { t, lang, fmt } = useI18n();
   const issues = d.issues.filter((i) => visible(i.id));
@@ -314,7 +334,7 @@ function OkrTable({ rows, label }: { rows: OkrRow[]; label: string }) {
   );
 }
 
-function TobeDetail({ d, visible }: { d: DetailOf<'tobe'>; visible: Visible }) {
+function TobeDetail({ d, visible, useCases }: { d: DetailOf<'tobe'>; visible: Visible; useCases: CheckContext['useCases'] }) {
   const { t, lang, fmt } = useI18n();
   const top = d.topIssues.filter((i) => visible(i.id));
   const ucs = d.useCases.filter((u) => visible(u.id));
@@ -338,7 +358,7 @@ function TobeDetail({ d, visible }: { d: DetailOf<'tobe'>; visible: Visible }) {
                     <td className="num">{i.rank}</td>
                     <th scope="row"><EntityRef id={i.id} /></th>
                     <td className="num">{fmt.number(i.score)}</td>
-                    <td><Refs ids={i.useCaseIds} visible={visible} /></td>
+                    <td><UseCaseRefs ids={i.useCaseIds} useCases={useCases} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -456,7 +476,7 @@ function SolutionsTable({ rows, visible, limit, title }: { rows: SolutionRow[]; 
   );
 }
 
-function SolutionDetail({ d, visible, nameOf }: { d: DetailOf<'solution'>; visible: Visible; nameOf: NameOf }) {
+function SolutionDetail({ d, visible, nameOf, useCases }: { d: DetailOf<'solution'>; visible: Visible; nameOf: NameOf; useCases: CheckContext['useCases'] }) {
   const { t, lang, fmt } = useI18n();
   const issues = d.issues.filter((i) => visible(i.id));
   return (
@@ -480,7 +500,7 @@ function SolutionDetail({ d, visible, nameOf }: { d: DetailOf<'solution'>; visib
                     <th scope="row"><EntityRef id={i.id} /></th>
                     <td className="num">{fmt.number(i.score)}</td>
                     <td><Refs ids={i.solutionIds} visible={visible} /></td>
-                    <td><Refs ids={i.useCaseIds} visible={visible} /></td>
+                    <td><UseCaseRefs ids={i.useCaseIds} useCases={useCases} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -527,7 +547,7 @@ function SolutionDetail({ d, visible, nameOf }: { d: DetailOf<'solution'>; visib
   );
 }
 
-function DeliverableDetail({ d, visible, nameOf, today }: { d: DetailOf<'deliverable'>; visible: Visible; nameOf: NameOf; today: string }) {
+function DeliverableDetail({ d, visible, nameOf, today, useCases }: { d: DetailOf<'deliverable'>; visible: Visible; nameOf: NameOf; today: string; useCases: CheckContext['useCases'] }) {
   const { t, fmt } = useI18n();
   const rows = d.initiatives.filter((i) => visible(i.id));
   const trace = d.trace.filter((r) => visible(r.solutionId));
@@ -553,7 +573,7 @@ function DeliverableDetail({ d, visible, nameOf, today }: { d: DetailOf<'deliver
                     <th scope="row"><EntityRef id={r.solutionId} /> <span className="muted">{t(`sol.type.${r.type}` as MessageKey)}</span></th>
                     <td><Refs ids={r.issueIds} visible={visible} /></td>
                     <td className="num">{r.kpiIds.length}</td>
-                    <td>{isSystemType(r.type) ? <Refs ids={r.useCaseIds} visible={visible} /> : '–'}</td>
+                    <td>{isSystemType(r.type) ? <UseCaseRefs ids={r.useCaseIds} useCases={useCases} /> : '–'}</td>
                     <td><Refs ids={r.initiativeIds} visible={visible} /></td>
                     <td className="num">{t('proj.dash.ratio', { value: fmt.number(r.owned), total: fmt.number(r.initiativeIds.length) })}</td>
                     <td><OkNg ok={r.complete} /></td>
@@ -607,10 +627,10 @@ function DeliverableDetail({ d, visible, nameOf, today }: { d: DetailOf<'deliver
 function StepDetailPanels({ d, visible, nameOf, today, ctx }: { d: StepDetail; visible: Visible; nameOf: NameOf; today: string; ctx: CheckContext }) {
   switch (d.step) {
     case 'asis': return <AsisDetail d={d} visible={visible} nameOf={nameOf} ctx={ctx} />;
-    case 'tobe': return <TobeDetail d={d} visible={visible} />;
+    case 'tobe': return <TobeDetail d={d} visible={visible} useCases={ctx.useCases} />;
     case 'kpi': return <KpiDetail d={d} />;
-    case 'solution': return <SolutionDetail d={d} visible={visible} nameOf={nameOf} />;
-    case 'deliverable': return <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={today} />;
+    case 'solution': return <SolutionDetail d={d} visible={visible} nameOf={nameOf} useCases={ctx.useCases} />;
+    case 'deliverable': return <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={today} useCases={ctx.useCases} />;
   }
 }
 

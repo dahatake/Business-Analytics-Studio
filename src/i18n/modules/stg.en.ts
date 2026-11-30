@@ -51,6 +51,7 @@ export const stgEn: Record<keyof typeof stgJa, string> = {
   'stg.noPatches': 'No entity updates proposed. Approval saves only the analysis, criterion and objective relationships.',
   'stg.stale': 'Source data, audience or language changed. Regenerate; stale drafts cannot be approved.',
   'stg.draftChanged': 'The draft changed in another operation and was not overwritten. Review it before regenerating.',
+  'stg.unlinkableDropped': 'Links proposed by Copilot that cannot be saved (to KPIs or issues not registered in the customer pack, to OKRs or key results, or to items that do not exist) were left out. To link a project KPI to an issue or solution, register it as a customer pack KPI first.',
   'stg.error': 'Operation failed: {message}',
   'stg.saved': 'Approved changes saved on this PC.',
   'stg.analysis': 'Senior strategy consultant perspective',

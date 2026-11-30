@@ -1466,6 +1466,24 @@
                   "type": "string"
                 }
               },
+              "msProductReason": {
+                "type": "object",
+                "properties": {
+                  "ja": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "en": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "ja",
+                  "en"
+                ],
+                "additionalProperties": false
+              },
               "costJpy": {
                 "type": "number",
                 "exclusiveMinimum": 0

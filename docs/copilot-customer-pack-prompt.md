@@ -138,7 +138,7 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - invoice（digital/data）: deliverableId, amountJpy, issuedDate, status は "draft"・"sent"・"paid"・"overdue"
 - issue（real/event）: impact（1〜5）, feasibility（1〜5）, causeIds（cause）, kpiIds（kpi）
 - cause（real/event）: 共通の項目だけ
-- solution（digital/system）: issueIds（1 件以上）, kpiIds, msProducts（製品名の配列。なければ []）, costJpy, annualBenefitJpy
+- solution（digital/system）: issueIds（1 件以上）, kpiIds, msProducts（製品名の配列。なければ []）, msProductReason（製品ごとの効く理由）, costJpy, annualBenefitJpy
 - kpi（digital/metric）: unit（表示文）, baseline, current, target, direction は "increase"・"decrease", scale は "ratio"（0 に意味がある量）・"interval", period（表示文）, ownerId（person。不明なら ownerRole 表示文）
 - initiative（real/operation）: solutionId, start, end, progress（0〜1）, dependsOn（initiative の id。なければ []）, ownerId（person。不明なら ownerRole 表示文）
 - supplier（real/organization）: regionId
@@ -205,7 +205,7 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - invoice (digital/data): deliverableId, amountJpy, issuedDate, status "draft"/"sent"/"paid"/"overdue"
 - issue (real/event): impact (1–5), feasibility (1–5), causeIds (cause), kpiIds (kpi)
 - cause (real/event): common fields only
-- solution (digital/system): issueIds (1+), kpiIds, msProducts (names or []), costJpy, annualBenefitJpy
+- solution (digital/system): issueIds (1+), kpiIds, msProducts (names or []), msProductReason (why each), costJpy, annualBenefitJpy
 - kpi (digital/metric): unit, baseline, current, target, direction "increase"/"decrease", scale "ratio" (true zero)/"interval", period, ownerId (person; else ownerRole text)
 - initiative (real/operation): solutionId, start, end, progress (0–1), dependsOn (initiative ids or []), ownerId (person; else ownerRole text)
 - supplier (real/organization): regionId

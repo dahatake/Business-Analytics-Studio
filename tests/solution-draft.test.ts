@@ -11,9 +11,12 @@ import { emptyDeliverables, threadOf, type AppCheckContext } from '../src/module
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { attachmentCandidates, buildSolutionDoc, hasToFill } from '../src/modules/project/solutionDocs.ts';
 import {
-  applySolutionDraft, checkSolutionDraft, requestLiveSolutionDraft, solutionBaseline, solutionDraftContext, solutionDraftRequest, type SolutionDraft, type SolutionDraftInput,
+  applySolutionDraft, checkSolutionDraft, mockSolutionDraft, requestLiveSolutionDraft, solutionBaseline, solutionDraftContext, solutionDraftRequest, solutionWithProducts, type SolutionDraft, type SolutionDraftInput,
 } from '../src/modules/project/solutionDraft.ts';
-import { emptyStrategy, normalizeStrategy, setSection, setSolutionApproach, setSolutionType, type StrategyData } from '../src/modules/project/strategy.ts';
+import { earliestRung, RUNGS, type LadderStepInput } from '../src/modules/project/solutionLadder.ts';
+import { MS_PRODUCTS } from '../src/modules/project/msProducts.ts';
+import { Entity } from '../src/data/schema.ts';
+import { emptyStrategy, normalizeStrategy, setSection, setSolutionApproach, setSolutionType, SOLUTION_TYPES, type SolutionType, type StrategyData } from '../src/modules/project/strategy.ts';
 import { crc32, zipFiles } from '../src/modules/project/zipFiles.ts';
 
 const SOLUTION = 'sol-knowledge-copilot';
@@ -29,11 +32,23 @@ function context(strategy: StrategyData = emptyStrategy()): AppCheckContext {
 const input = (ctx: AppCheckContext): SolutionDraftInput => ({ solutionId: SOLUTION, ctx, lang: 'ja', audience: 'internal' });
 type Ctx = { types: Record<string, { open: string[] }>; attachments: { id: string }[] };
 
+const ELIMINATE: LadderStepInput = {
+  rung: 'eliminate', verdict: 'partial', reason: '重複する報告はなくせるが中心業務は残る（仮説）',
+  tests: { consumer: '班長が配置判断に使う', stop: '配置が遅れる', mandate: '見つからない', failureDemand: '再確認の 3 割', duplicate: '日報と同じ数値' },
+  remove: ['重複する週報'], verify: '週報を 2 週間止めて問い合わせ件数を見る',
+};
+/** A ladder that holds for the type: eliminate in part, reject up to the type's earliest rung, adopt it. */
+function ladderFor(type: SolutionType): LadderStepInput[] {
+  const primary = type === 'process' ? 'simplify' : earliestRung(type);
+  return RUNGS.slice(0, RUNGS.indexOf(primary) + 1).map((rung) => (rung === 'eliminate' ? ELIMINATE
+    : { rung, verdict: rung === primary ? 'adopt' : 'reject', reason: `${rung} の判断理由（仮説）` }));
+}
+
 /** A complete answer for the given type, as a model following the prompt would give. */
 function answer(ctx: AppCheckContext, type: string, extra: Partial<SolutionDraft> = {}): SolutionDraft {
   const c = solutionDraftContext(input(ctx)) as unknown as Ctx;
   return {
-    type: type as SolutionDraft['type'], reason: '添付と手順で完結するため（仮説）',
+    type: type as SolutionDraft['type'], reason: '添付と手順で完結するため（仮説）', ladder: ladderFor(type as SolutionType),
     sections: Object.fromEntries(c.types[type]!.open.map((id) => [id, `${id} の下書き（仮説）`])), ...extra,
   };
 }
@@ -104,7 +119,128 @@ describe('solution type and whole-document draft (last phase of a Project pack)'
     const repaired = await requestLiveSolutionDraft(input(confirmed), solutionDraftRequest(input(confirmed))!);
     expect(repairs).toHaveLength(1);
     expect(repaired.sections[first!]).toBe('fixed 1');
-    expect(Object.keys(repaired.sections).sort()).toEqual(Object.keys(full.sections).sort());
+    expect(Object.keys(repaired.sections).sort()).toEqual([...Object.keys(full.sections), 'ladder'].sort());
+  });
+
+  it('FR-395: the ladder is a hard gate — eliminate first with every test answered, no rung skipped, the type follows the adopted rung', () => {
+    const ctx = context();
+    expect((solutionDraftContext(input(ctx)) as unknown as Ctx).types.prompt!.open).not.toContain('ladder');
+    expect(solutionDraftRequest(input(ctx))!.prompt).toContain('Always try hardest to eliminate');
+    const check = (type: string, ladder: LadderStepInput[]) => checkSolutionDraft(input(ctx), answer(ctx, type, { ladder }));
+
+    expect(check('prompt', ladderFor('prompt')).missing).toEqual([]);
+    const fourTests = Object.fromEntries(Object.entries(ELIMINATE.tests!).filter(([test]) => test !== 'mandate'));
+    const unanswered = check('prompt', [{ ...ELIMINATE, tests: fourTests }, ...ladderFor('prompt').slice(1)]);
+    expect(unanswered.missing).toEqual(['ladder']);
+    expect(unanswered.ladderProblems.join()).toContain('mandate');
+    expect(check('prompt', [{ ...ELIMINATE, verify: '' }, ...ladderFor('prompt').slice(1)]).missing).toEqual(['ladder']);
+    expect(check('prompt', [{ ...ELIMINATE, remove: [] }, ...ladderFor('prompt').slice(1)]).missing).toEqual(['ladder']);
+    // A skipped rung (straight from eliminate to buy) and a ladder with no adopted rung do not hold.
+    expect(check('prompt', [ELIMINATE, ...ladderFor('prompt').slice(3)]).ladderProblems.join()).toContain('none skipped');
+    expect(check('prompt', ladderFor('prompt').map((s) => ({ ...s, verdict: s.rung === 'eliminate' ? 'partial' : 'reject' }))).missing).toEqual(['ladder']);
+    // Copilot chose the type itself, so an adopted rung that ends in another type is a contradiction.
+    expect(check('prompt', ladderFor('process')).ladderProblems.join()).toContain('change the type or the rung');
+
+    // Eliminating the whole work ends in a process change.
+    const whole = check('process', [{ ...ELIMINATE, verdict: 'adopt' }]).draft!;
+    expect(whole.ladder!.map((s) => s.rung)).toEqual(['eliminate']);
+    expect(whole.sections.ladder).toContain('採用した段階: ① 業務をなくす');
+    expect(whole.sections.ladder).toContain('法令・契約による義務: 見つからない');
+    expect(whole.sections.ladder).toContain('なくす業務: 重複する週報');
+  });
+
+  it('FR-395: against a type a person confirmed, an earlier rung is kept as a challenge, never silently applied', () => {
+    const confirmed = context(setSolutionType(emptyStrategy(), SOLUTION, 'digital', '担当者', '2026-11-20'));
+    const { draft, missing } = checkSolutionDraft(input(confirmed), answer(confirmed, 'digital', { ladder: ladderFor('process') }));
+    expect(missing).toEqual([]);
+    expect(draft!.ladderChallenge).toBe(true);
+    expect(draft!.type).toBe('digital');
+    expect(checkSolutionDraft(input(confirmed), answer(confirmed, 'digital')).draft!.ladderChallenge).toBeUndefined();
+    // A later rung that still ends in the confirmed type holds; one that ends in another type does not.
+    const upToLowcode = ladderFor('agent').map((s) => (s.rung === 'lowcode' ? { ...s, verdict: 'reject' } : s));
+    expect(checkSolutionDraft(input(confirmed), answer(confirmed, 'digital', { ladder: [...upToLowcode, { rung: 'custom', verdict: 'adopt', reason: 'r' }] })).missing).toEqual([]);
+    expect(checkSolutionDraft(input(confirmed), answer(confirmed, 'digital', { ladder: [...upToLowcode, { rung: 'custom', verdict: 'reject', reason: 'r' }, { rung: 'external', verdict: 'adopt', reason: 'r' }] })).missing).toEqual(['ladder']);
+  });
+
+  it('FR-395: approval writes the ladder section from the structured ladder (support as a complement) unless a person wrote it', () => {
+    const ctx = context();
+    const { draft } = checkSolutionDraft(input(ctx), answer(ctx, 'process', { support: '班長会での説明', sections: { ...answer(ctx, 'process').sections, ladder: 'モデルが書いた文' } }));
+    expect(draft!.sections.ladder).not.toContain('モデルが書いた文');
+    expect(draft!.sections.ladder).toContain('補完（対話・研修。単独では解決策にしない）: 班長会での説明');
+    const approved = applySolutionDraft(ctx.strategy, SOLUTION, draft!, [], { by: 'レビュー者', at: '2026-11-20' });
+    expect(approved.sections[SOLUTION]?.ladder).toBe(draft!.sections.ladder);
+    const person = setSection(ctx.strategy, SOLUTION, 'ladder', '人が書いた選定理由', { by: '担当者', at: '2026-11-20' });
+    expect(applySolutionDraft(person, SOLUTION, draft!, [], { by: 'レビュー者', at: '2026-11-20' }).sections[SOLUTION]?.ladder).toBe('人が書いた選定理由');
+  });
+
+  it('FR-395: a live ladder that does not hold is repaired with its problems; the mock holds for every type', async () => {
+    const ctx = context();
+    const full = answer(ctx, 'prompt');
+    const broken = { ...full, ladder: ladderFor('prompt').slice(1) };
+    const repairs: string[] = [];
+    setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
+    setLiveTransport(async (call) => {
+      if (!call.prompt.includes('REPAIR:')) return { text: JSON.stringify(broken), inputTokens: 1, outputTokens: 1 };
+      repairs.push(call.prompt);
+      return { text: JSON.stringify({ ladder: ladderFor('prompt') }), inputTokens: 1, outputTokens: 1 };
+    });
+    const repaired = await requestLiveSolutionDraft(input(ctx), solutionDraftRequest(input(ctx))!);
+    expect(repairs).toHaveLength(1);
+    expect(repairs[0]).toContain('step 1 must be rung "eliminate"');
+    expect(repaired.ladder!.map((s) => s.rung)).toEqual(['eliminate', 'simplify', 'mechanism', 'buy']);
+    expect(repaired.sections.copilotPrompt).toBe(full.sections.copilotPrompt);
+
+    setLiveTransport(async () => ({ text: JSON.stringify(broken), inputTokens: 1, outputTokens: 1 }));
+    await expect(requestLiveSolutionDraft(input(ctx), solutionDraftRequest(input(ctx))!)).rejects.toThrow('必要な項目がありません: ladder');
+
+    for (const type of SOLUTION_TYPES) {
+      const typed = context(setSolutionType(emptyStrategy(), SOLUTION, type, '担当者', '2026-11-20'));
+      const mock = mockSolutionDraft(solutionDraftContext(input(typed))!, 'ja');
+      const { draft, missing } = checkSolutionDraft(input(typed), mock);
+      expect(missing, type).toEqual([]);
+      expect(draft!.ladder![0]).toMatchObject({ rung: 'eliminate', verdict: 'partial' });
+      expect(draft!.ladderChallenge, type).toBeUndefined();
+    }
+  });
+
+  it('FR-394: a solution without Microsoft products gets catalogued products with reasons; otherwise a labelled rule pick', () => {
+    const raw = structuredClone(samplePack) as { entities: Record<string, unknown>[] } & Record<string, unknown>;
+    raw.entities = raw.entities.map((e) => (e.id === SOLUTION ? { ...e, msProducts: [] } : e));
+    const pack = loadPack(raw);
+    const ctx = { ...context(), pack };
+    const solution = pack.byId.get(SOLUTION);
+    if (solution?.kind !== 'solution') throw new Error('fixture');
+    // The catalog is offered only when the solution names no product yet.
+    expect((solutionDraftContext(input(ctx)) as { productCatalog?: unknown[] }).productCatalog?.length).toBe(MS_PRODUCTS.length);
+    expect((solutionDraftContext(input(context())) as { productCatalog?: unknown[] }).productCatalog).toBeUndefined();
+
+    const products = [
+      { name: 'Azure AI Search', reason: '手順書の検索に時間がかかる原因に、ハイブリッド検索で根拠を取り出す機能が効く' },
+      { name: 'Contoso Brain', reason: '架空の製品' },
+      { name: 'Foundry IQ', reason: '重複' },
+    ];
+    const agent = checkSolutionDraft(input(ctx), answer(ctx, 'agent', { products })).draft!;
+    expect(agent.products).toEqual([{ name: 'Foundry IQ (Azure AI Search)', reason: products[0]!.reason }]);
+    expect(agent.productsByRule).toBeUndefined();
+    // A business change needs no product; a solution that already names products is not changed.
+    expect(checkSolutionDraft(input(ctx), answer(ctx, 'process', { products })).draft!.products).toBeUndefined();
+    expect(checkSolutionDraft(input(context()), answer(context(), 'agent', { products })).draft!.products).toBeUndefined();
+
+    // Only invented names: BAS's rule picks catalogued products and says it is provisional.
+    const rule = checkSolutionDraft(input(ctx), answer(ctx, 'agent', { products: [products[1]!] })).draft!;
+    expect(rule.productsByRule).toBe(true);
+    expect(rule.products!.length).toBeGreaterThan(0);
+    for (const x of rule.products!) {
+      expect(MS_PRODUCTS.some((m) => m.name === x.name)).toBe(true);
+      expect(x.reason).toContain('仮の選定');
+    }
+
+    // Approval stores names and one reason line per product, and the entity stays valid.
+    const saved = solutionWithProducts(solution, agent)!;
+    expect(saved.msProducts).toEqual(['Foundry IQ (Azure AI Search)']);
+    expect(saved.msProductReason?.ja).toBe(`・Foundry IQ (Azure AI Search): ${products[0]!.reason}`);
+    expect(Entity.safeParse(saved).success).toBe(true);
+    expect(solutionWithProducts({ ...solution, msProducts: ['Power BI'] }, agent)).toBeNull();
   });
 
   it('FR-384: the chosen AI approach is stored defensively and reaches the draft context and baseline', () => {

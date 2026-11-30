@@ -7,16 +7,55 @@ import { AiProgress } from '../ai/AiProgress.tsx';
 import type { AppCheckContext } from './deliverables.ts';
 import { attachmentCandidates, sectionKey } from './solutionDocs.ts';
 import {
-  applySolutionDraft, requestSolutionDraft, solutionBaseline, solutionDraftKey, type SavedSolutionDraft,
+  applySolutionDraft, requestSolutionDraft, solutionBaseline, solutionDraftKey, solutionWithProducts, type SavedSolutionDraft,
 } from './solutionDraft.ts';
+import { commitPackChange } from '../../state/packEdits.ts';
 import { entityVisible } from './deliverableDraft.ts';
 import { threadOf } from './deliverables.ts';
 import { useSolutionDrafts } from './stores.ts';
 import { normalizeStrategy, type StrategyData } from './strategy.ts';
 import { getEntity } from '../../data/pack.ts';
 import { useProjUi, useStrategy } from './stores.ts';
+import { ELIMINATION_TESTS, isRung, rungKey, testKey, VERDICTS, verdictKey, type Verdict } from './solutionLadder.ts';
 
 const by = () => useProjUi.getState().editor.trim();
+const VERDICT_COLOR = { adopt: 'success', partial: 'informative', reject: 'subtle' } as const;
+const isVerdict = (v: string): v is Verdict => (VERDICTS as readonly string[]).includes(v);
+
+/** FR-395: the rungs from "eliminate" to the adopted one, each with its verdict and reason. */
+function LadderView({ solutionId, draft }: { solutionId: string; draft: SavedSolutionDraft }) {
+  const { t } = useI18n();
+  const steps = (draft.ladder ?? []).flatMap((s) => (isRung(s.rung) && isVerdict(s.verdict) ? [{ ...s, rung: s.rung, verdict: s.verdict }] : []));
+  const primary = steps.at(-1);
+  const sep = t('sol.ladder.sep');
+  return (
+    <div data-testid={`sol-draft-ladder-${solutionId}`} data-primary={primary?.rung}>
+      <strong>{t('sol.draft.ladder')}</strong>
+      {draft.ladderChallenge && primary && (
+        <MessageBar intent="warning" data-testid={`sol-draft-ladder-challenge-${solutionId}`}>
+          <MessageBarBody>{t('sol.draft.ladderChallenge', { rung: t(rungKey(primary.rung)) })}</MessageBarBody>
+        </MessageBar>
+      )}
+      <ol className="sol-ladder">
+        {steps.map((s) => (
+          <li key={s.rung} data-testid={`sol-draft-ladder-${solutionId}-${s.rung}`} data-verdict={s.verdict}>
+            <strong>{t(rungKey(s.rung))}</strong>{' '}
+            <Badge size="small" appearance="tint" color={VERDICT_COLOR[s.verdict]}>{t(verdictKey(s.verdict))}</Badge>{' '}
+            {s.reason}
+            {s.rung === 'eliminate' && (
+              <ul>
+                {ELIMINATION_TESTS.map((test) => <li key={test}>{t('sol.ladder.item', { label: t(testKey(test)), text: s.tests?.[test] ?? '' })}</li>)}
+                {!!s.remove?.length && <li data-testid={`sol-draft-ladder-remove-${solutionId}`}>{t('sol.ladder.item', { label: t('sol.ladder.remove'), text: s.remove.join(sep) })}</li>}
+                {!!s.verify && <li>{t('sol.ladder.item', { label: t('sol.ladder.verify'), text: s.verify })}</li>}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+      {!!draft.support && <p className="muted">{t('sol.ladder.item', { label: t('sol.ladder.support'), text: draft.support })}</p>}
+    </div>
+  );
+}
 
 /** Copilot's proposal for one solution: its type and every open section. Nothing changes until the person approves. */
 export function SolutionDraftReview({ solutionId, ctx }: { solutionId: string; ctx: AppCheckContext }) {
@@ -56,8 +95,17 @@ export function SolutionDraftReview({ solutionId, ctx }: { solutionId: string; c
     delete next[key];
     return next;
   });
-  const approve = () => {
+  const approve = async () => {
     if (!draft) return;
+    const withProducts = solutionWithProducts(solution, draft);
+    if (withProducts) {
+      try {
+        await commitPackChange({ op: 'upsert', entity: withProducts });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
+    }
     write((d) => applySolutionDraft(d, solutionId, draft, candidates, { by: by(), at: new Date().toISOString() }));
     discard();
   };
@@ -83,9 +131,10 @@ export function SolutionDraftReview({ solutionId, ctx }: { solutionId: string; c
             {t('sol.draft.type', { type: t(`sol.type.${draft.type}`), current: t(`sol.type.${ts.type}`) })}
           </p>
           <p>{t('sol.draft.reason', { reason: draft.reason })}</p>
+          {!!draft.ladder?.length && <LadderView solutionId={solutionId} draft={draft} />}
           <details open>
-            <summary>{t('sol.draft.sections', { n: Object.keys(draft.sections).length })}</summary>
-            {Object.entries(draft.sections).map(([id, text]) => (
+            <summary>{t('sol.draft.sections', { n: Object.keys(draft.sections).filter((id) => id !== 'ladder').length })}</summary>
+            {Object.entries(draft.sections).filter(([id]) => id !== 'ladder').map(([id, text]) => (
               <div key={id} data-testid={`sol-draft-section-${solutionId}-${id}`}>
                 <strong>{t(sectionKey(id) as MessageKey)}</strong>
                 <pre className="dlv-form-draft-text">{text}</pre>
@@ -98,8 +147,15 @@ export function SolutionDraftReview({ solutionId, ctx }: { solutionId: string; c
               <ul>{candidates.filter((a) => draft.attachmentIds!.includes(a.id)).map((a) => <li key={a.id}>{`${a.file} — ${a.description}`}</li>)}</ul>
             </div>
           )}
+          {!!draft.products?.length && !solution.msProducts.length && (
+            <div data-testid={`sol-draft-products-${solutionId}`} data-source={draft.productsByRule ? 'rule' : 'copilot'}>
+              <strong>{t('sol.draft.products')}</strong>
+              {draft.productsByRule && <p className="muted">{t('sol.draft.productsRule')}</p>}
+              <ul>{draft.products.map((x) => <li key={x.name}><strong>{x.name}</strong>{`: ${x.reason}`}</li>)}</ul>
+            </div>
+          )}
           <div className="proj-row">
-            <Button appearance="primary" onClick={approve} data-testid={`sol-draft-approve-${solutionId}`}>{t('sol.draft.approve')}</Button>
+            <Button appearance="primary" onClick={() => void approve()} data-testid={`sol-draft-approve-${solutionId}`}>{t('sol.draft.approve')}</Button>
             <Button onClick={discard} data-testid={`sol-draft-discard-${solutionId}`}>{t('sol.draft.discard')}</Button>
           </div>
         </section>

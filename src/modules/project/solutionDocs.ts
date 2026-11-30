@@ -22,7 +22,8 @@ import { isSystemType, type StrategyContext, type StrategyThread, type ThreadSol
  * FR-<use case>), never its position, so a reference from outside keeps pointing at the same requirement.
  */
 
-const SYSTEM_HEAD = ['purpose', 'scope', 'stakeholders', 'glossary', 'businessReq'];
+// FR-395: "ladder" records why this means was chosen in the selection order (eliminate first), right after the purpose.
+const SYSTEM_HEAD = ['purpose', 'ladder', 'scope', 'stakeholders', 'glossary', 'businessReq'];
 const SYSTEM_TAIL = ['constraints', 'acceptance', 'benefits', 'risks', 'rtm'];
 
 export const SECTIONS: Record<DeliverableKind, string[]> = {
@@ -32,10 +33,10 @@ export const SECTIONS: Record<DeliverableKind, string[]> = {
     ...SYSTEM_HEAD, 'functionalReq', 'roleSplit', 'uncertainty', 'fallback', 'dataReq', 'dataSupply', 'evaluation', 'monitoring', 'logging', 'nonFunctionalReq',
     ...SYSTEM_TAIL,
   ],
-  processPlan: ['purpose', 'scope', 'stakeholders', 'asisTobe', 'changes', 'roles', 'transition', 'benefits', 'risks', 'rtm'],
-  changePlan: ['purpose', 'scope', 'stakeholders', 'policyChange', 'impact', 'changeApproach', 'governance', 'benefits', 'risks', 'rtm'],
-  investmentPlan: ['purpose', 'scope', 'stakeholders', 'investment', 'businessCase', 'procurement', 'benefits', 'risks', 'rtm'],
-  sourcingPlan: ['purpose', 'scope', 'stakeholders', 'sourcingScope', 'selection', 'contract', 'benefits', 'risks', 'rtm'],
+  processPlan: ['purpose', 'ladder', 'scope', 'stakeholders', 'asisTobe', 'changes', 'roles', 'transition', 'benefits', 'risks', 'rtm'],
+  changePlan: ['purpose', 'ladder', 'scope', 'stakeholders', 'policyChange', 'impact', 'changeApproach', 'governance', 'benefits', 'risks', 'rtm'],
+  investmentPlan: ['purpose', 'ladder', 'scope', 'stakeholders', 'investment', 'businessCase', 'procurement', 'benefits', 'risks', 'rtm'],
+  sourcingPlan: ['purpose', 'ladder', 'scope', 'stakeholders', 'sourcingScope', 'selection', 'contract', 'benefits', 'risks', 'rtm'],
 };
 
 /** Sections whose lines are requirement statements: they are checked for vague and compound wording. */
@@ -500,6 +501,10 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
       loc(s.description, lang),
       chain.length ? bullets(chain) : fill({ ja: '会社目標と OKR・KPI へのつながり', en: 'the link to company objectives, OKRs and KPIs' }),
     ].filter(Boolean).join('\n\n'),
+    ladder: fill({
+      ja: '選ぶ順序（①業務をなくす → ②簡素化・標準化 → ③環境・仕組み → ④買う → ⑤ローコード・AI → ⑥作る → ⑦外部に任せる）で、採用した段階と、それより前の段階を採用しない理由。①は「成果物を使う人・止めたら何が起きるか・法令/契約の義務・失敗需要・重複」に答え、なくす業務と確かめ方（停止の試行）を書く',
+      en: 'the rung chosen in the selection order (1 eliminate → 2 simplify and standardise → 3 environment or mechanism → 4 buy → 5 low-code or AI → 6 build → 7 source out) and why each earlier rung does not solve it. For 1, answer who uses the output, what happens if it stops, whether law or contract requires it, failure demand and duplication, then name the work removed and how to confirm it (a stop trial)',
+    }),
     scope: bullets([
       ...issues.map((i) => L({ ja: `対象の課題: ${name(i)}`, en: `Issue addressed: ${name(i)}` })),
       doc('asis', 'scopeIn') ? L({ ja: `範囲: ${doc('asis', 'scopeIn')}`, en: `In scope: ${doc('asis', 'scopeIn')}` }) : '',
@@ -522,6 +527,8 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
     nonFunctionalReq,
     dataReq: bullets([
       s.msProducts.length ? L({ ja: `利用する製品: ${s.msProducts.join(', ')}`, en: `Products: ${s.msProducts.join(', ')}` }) : '',
+      ...(s.msProductReason ? loc(s.msProductReason, lang).split('\n').map((x) => x.replace(/^[・\-]\s*/, '').trim()).filter(Boolean)
+        .map((x) => L({ ja: `製品の選定理由: ${x}`, en: `Why this product: ${x}` })) : []),
       ...dataLines,
       ...integrationLines,
       ...partnerLines,

@@ -114,6 +114,8 @@ export const Solution = z.object({
   issueIds: z.array(z.string()).min(1),
   kpiIds: z.array(z.string()),
   msProducts: z.array(z.string()),
+  /** FR-394: why each product fits: which capability acts on which issue, cause or KPI (one line per product). */
+  msProductReason: LText.optional(),
   /** Optional: unknown until an internal document states it (a hypothesis until then). */
   costJpy: z.number().positive().optional(),
   annualBenefitJpy: z.number().positive().optional(),

@@ -2,12 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { JAPANESE, open, scan, setup, type Lang } from './helpers.ts';
-import { contrastRatio, DARK_BG } from '../src/modules/ops/color.ts';
+import { deviceSnapshot, JAPANESE, open, scan, seedDeviceData, setup, type Lang } from './helpers.ts';
 import { startServer } from '../scripts/lib/serve.ts';
-
-const brandVar = (page: Page, name: string) =>
-  page.evaluate((n) => getComputedStyle(document.querySelector('.fui-FluentProvider')!).getPropertyValue(n).trim().toUpperCase(), name);
 
 /** Visible text and accessible names inside the main area (other modules' chrome is checked by their own specs). */
 const mainText = (page: Page) =>
@@ -17,99 +13,70 @@ const mainText = (page: Page) =>
     return `${(main as HTMLElement).innerText}\n${names.join('\n')}`;
   });
 
-const INTEGRATIONS_KEY = 'bas.scope.demo.ops.integrations';
-
-test.describe('ops: brand (FR-059〜FR-064)', () => {
-  test('override changes the theme colour and persists after reload', async ({ page }) => {
+test.describe('ops: brand', () => {
+  test('only tone and logo are shown; tone persists without changing other overrides', async ({ page }) => {
     await open(page, '/brand', { lang: 'en' });
-    await expect(page.getByTestId('brand-origin')).toHaveText('Default theme');
-    await expect(page.getByTestId('template-version')).toHaveText(/^\d+\.\d+\.\d+/);
-    await expect(page.getByTestId('brand-presets').locator('tbody tr')).toHaveCount(6);
-    await expect(page.getByTestId('logo-placeholder')).toBeVisible();
-    await expect(page.locator('.ops-ramp li')).toHaveCount(16);
-    const before = await brandVar(page, '--colorBrandBackground');
-    await page.getByTestId('brand-primary-input').fill('#C239B3');
-    await page.getByTestId('brand-apply').click();
-    await expect(page.getByTestId('brand-origin')).toHaveText('Override on this PC');
-    const after = await brandVar(page, '--colorBrandBackground');
-    expect(after).not.toBe(before);
-    const ramp70 = await page.locator('.ops-ramp li[data-step="70"]').getAttribute('data-color');
-    expect(after).toBe(ramp70);
-    expect(await brandVar(page, '--colorBrandForeground1')).toBe(await page.getByTestId('applied-dark').getAttribute('data-color'));
+    await expect(page.getByTestId('brand-tone')).toBeVisible();
+    await seedDeviceData(page, {
+      'bas.ops.brand': JSON.stringify({ state: { primary: '#C239B3', fontFamily: 'Meiryo', tone: null }, version: 1 }),
+    });
     await page.reload();
-    await expect(page.locator('main#main')).toBeVisible();
-    await expect(page.getByTestId('brand-primary')).toHaveText('#C239B3');
-    expect(await brandVar(page, '--colorBrandBackground')).toBe(after);
-    await page.getByTestId('brand-reset').click();
-    await expect(page.getByTestId('brand-origin')).toHaveText('Default theme');
-    expect(await brandVar(page, '--colorBrandBackground')).toBe(before);
-  });
-
-  test('a low-contrast primary shows a warning and the corrected colour is applied', async ({ page }) => {
-    await open(page, '/brand', { lang: 'en' });
-    // Wait for the lazily loaded screen; a count-0 check before that passed only by racing the render.
-    await expect(page.getByTestId('brand-origin')).toHaveText('Default theme');
-    await expect(page.getByTestId('contrast-warning')).not.toContainText('#1A1F4D');
-    await page.getByTestId('brand-primary-input').fill('#1A1F4D');
-    await page.getByTestId('brand-apply').click();
-    await expect(page.getByTestId('contrast-warning')).toContainText('#1A1F4D');
-    await expect(page.getByTestId('contrast-primaryOnDark')).toHaveAttribute('data-pass', 'false');
-    const applied = (await page.getByTestId('applied-dark').getAttribute('data-color'))!;
-    expect(applied).not.toBe('#1A1F4D');
-    expect(contrastRatio(applied, DARK_BG)).toBeGreaterThanOrEqual(4.5);
-    expect(await brandVar(page, '--colorBrandForeground1')).toBe(applied);
-    const sampleColor = await page.getByTestId('brand-sample').evaluate((e) => getComputedStyle(e).color);
-    const [r, g, b] = sampleColor.match(/\d+/g)!.map(Number) as [number, number, number];
-    expect(`#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase()).toBe(applied);
-    // An invalid colour is refused with a message, nothing is applied.
-    await page.getByTestId('brand-primary-input').fill('blue');
-    await expect(page.getByRole('alert').filter({ hasText: '#RRGGBB' })).toBeVisible();
-    await expect(page.getByTestId('brand-apply')).toBeDisabled();
+    const main = page.locator('main#main');
+    await expect(main.locator('.screen-ops > .panel')).toHaveCount(2);
+    await expect(main.getByRole('heading', { level: 2 })).toHaveText(['Tone', 'Logo']);
+    await expect(page.getByTestId('logo-placeholder')).toBeVisible();
+    await page.getByRole('radio', { name: 'Friendly' }).check();
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Friendly' })).toBeChecked();
+    await page.getByRole('radio', { name: 'Use the Project pack setting' }).check();
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    await page.reload();
+    await expect(page.getByRole('radio', { name: 'Use the Project pack setting' })).toBeChecked();
+    const record = (await deviceSnapshot(page)).records['bas.ops.brand']?.value;
+    expect(record && JSON.parse(record).state).toEqual({ primary: '#C239B3', fontFamily: 'Meiryo', tone: null });
   });
 });
 
-test.describe('ops: integrations (FR-199〜FR-203)', () => {
-  test('selection is limited to 20 per project', async ({ page }) => {
-    await setup(page, { lang: 'en' });
-    await page.addInitScript((key) => {
-      if (sessionStorage.getItem('ops.e2e.seeded')) return;
-      sessionStorage.setItem('ops.e2e.seeded', '1');
-      const candidates = Array.from({ length: 20 }, (_, i) => ({ id: `custom-e2e-${i}`, name: `Candidate ${i + 1}` }));
-      localStorage.setItem(key, JSON.stringify({ selected: candidates.map((c) => c.id), candidates, settings: {} }));
-    }, INTEGRATIONS_KEY);
-    await page.goto('/#/integrations');
-    await expect(page.getByTestId('int-count')).toHaveText('20 of 20 selected');
-    const copilot = page.getByTestId('int-select-copilot-sdk');
-    await copilot.click();
-    await expect(copilot).not.toBeChecked();
-    await expect(page.getByTestId('int-message')).toContainText('up to 20');
-    await page.getByTestId('int-select-custom-e2e-0').click();
-    await expect(page.getByTestId('int-count')).toHaveText('19 of 20 selected');
-    await copilot.click();
-    await expect(copilot).toBeChecked();
-    await expect(page.getByTestId('int-count')).toHaveText('20 of 20 selected');
+test.describe('ops: external links (FR-392)', () => {
+  test('shows partners and external APIs and data with the scope of impact of every step', async ({ page }) => {
+    await open(page, '/integrations', { lang: 'en' });
+    await expect(page.getByTestId('int-counts')).toHaveText('4 companies or departments, 2 external APIs or data sets');
+    await expect(page.getByTestId('int-origin')).toContainText('fictional sample company');
+    await expect(page.getByTestId('int-step-solution-resources')).toContainText('Carrier shipment-tracking API');
+    await expect(page.getByTestId('int-step-solution-resources')).toContainText('Credit and company-rating data');
+    await expect(page.getByTestId('int-step-kpi-partners')).toContainText('Finance');
+    await expect(page.getByTestId('int-step-tobe-resources')).not.toContainText('Credit and company-rating data');
+    const main = await mainText(page);
+    expect(main).not.toMatch(/GitHub Copilot SDK|Microsoft Foundry|npm registry|Send condition/);
   });
 
-  test('settings keep only the secret store name; no secret value fields', async ({ page }) => {
+  test('adding, rescoping and removing a link updates every step and persists', async ({ page }) => {
     await open(page, '/integrations', { lang: 'en' });
-    await expect(page.getByTestId('int-check-summary')).toContainText('0 errors');
-    await page.getByTestId('int-select-foundry').click();
-    const card = page.getByTestId('int-settings-foundry');
-    await expect(card).toBeVisible();
-    await expect(page.getByTestId('send-foundry')).toContainText('Broad consent in AI settings is required');
-    await expect(page.getByTestId('send-foundry')).toContainText('This catalog does not send data');
-    expect(await page.locator('main input[type="password"]').count()).toBe(0);
-    const labels = await page.locator('main label').allInnerTexts();
-    expect(labels.filter((l) => /\b(api key|token|password|secret value|key value)\b/i.test(l))).toEqual([]);
-    const store = page.getByTestId('secret-store-foundry');
-    await store.fill('api_key=8f2a9c1d77e0');
-    await expect(card.getByRole('alert')).toBeVisible();
-    expect(await page.evaluate((k) => localStorage.getItem(k) ?? '', INTEGRATIONS_KEY)).not.toContain('8f2a9c1d77e0');
-    await store.fill('Windows Credential Manager: bas-foundry');
-    await expect(card.getByRole('alert')).toHaveCount(0);
-    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', INTEGRATIONS_KEY)).toContain('bas-foundry');
+    const resourceRow = page.getByTestId('int-resources').getByRole('row').filter({ hasText: 'Weather forecast API' });
+    await page.getByTestId('add-resource-name').fill('Weather forecast API');
+    await page.getByTestId('add-resource-provider').fill('Weather service');
+    await page.getByTestId('add-resource-purpose').fill('Plan deliveries around storms');
+    await page.getByTestId('add-resource-button').click();
+    await expect(page.getByRole('alert')).toContainText('choose at least one affected step');
+    await page.getByTestId('add-resource').getByTestId('add-step-asis').check();
+    await page.getByTestId('add-resource-button').click();
+    await expect(resourceRow).toBeVisible();
+    await expect(page.getByTestId('int-counts')).toHaveText('4 companies or departments, 3 external APIs or data sets');
+    await expect(page.getByTestId('int-step-asis-resources')).toContainText('Weather forecast API');
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
     await page.reload();
-    await expect(page.getByTestId('secret-store-foundry')).toHaveValue('Windows Credential Manager: bas-foundry');
+    await expect(page.getByTestId('int-origin')).toContainText('Edited in this project');
+    await expect(resourceRow).toBeVisible();
+
+    const loose = resourceRow.getByRole('checkbox', { name: /1 \(/ });
+    await loose.uncheck();
+    await expect(page.getByTestId('int-unscoped')).toContainText('1 links name no affected step');
+    await expect(page.getByTestId('int-step-asis-resources')).not.toContainText('Weather forecast API');
+    await page.getByRole('button', { name: 'Remove Weather forecast API' }).click();
+    await expect(resourceRow).toHaveCount(0);
+    await page.getByTestId('int-reset').click();
+    await expect(page.getByTestId('int-origin')).toContainText('fictional sample company');
   });
 });
 
@@ -136,10 +103,10 @@ test('FR-101: a pack built by the CLI is shown without rebuilding the app', asyn
     await expect(currentPack).toContainText('Contoso Robotics E2E');
     await expect(page.getByTestId('pack-origin')).toHaveText('The Project pack placed with the app (data/pack.json)');
     await page.goto(`${served.url}#/brand`);
-    await expect(page.getByTestId('brand-origin')).toHaveText('Default theme');
+    await expect(page.getByTestId('brand-tone')).toBeVisible();
     await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
     await page.reload();
-    await expect(page.getByTestId('brand-origin')).toHaveText('Default theme');
+    await expect(page.getByTestId('brand-tone')).toBeVisible();
   } finally {
     await served.close();
     rmSync(base, { recursive: true, force: true });
@@ -148,27 +115,22 @@ test('FR-101: a pack built by the CLI is shown without rebuilding the app', asyn
 
 test.describe('ops: accessibility and language', () => {
   for (const lang of ['ja', 'en'] as Lang[]) {
-    test(`axe ${lang} with warning and settings open`, async ({ page }) => {
+    test(`axe ${lang} with tone and settings open`, async ({ page }) => {
       await open(page, '/brand', { lang });
-      await page.getByTestId('brand-primary-input').fill('#FFE600');
-      await page.getByTestId('brand-apply').click();
-      await expect(page.getByTestId('contrast-warning')).toBeVisible();
-      expect(await scan(page), 'brand with warning').toEqual([]);
+      await expect(page.getByTestId('brand-tone')).toBeVisible();
+      expect(await scan(page), 'brand').toEqual([]);
       await page.goto('/#/integrations');
-      await page.getByTestId('int-select-workiq').click();
-      await expect(page.getByTestId('int-settings-workiq')).toBeVisible();
-      expect(await scan(page), 'integrations with settings').toEqual([]);
+      await expect(page.getByTestId('int-counts')).toBeVisible();
+      expect(await scan(page), 'external links').toEqual([]);
     });
   }
 
   test('English screens have no Japanese characters', async ({ page }) => {
     await open(page, '/brand', { lang: 'en' });
-    await page.getByTestId('brand-primary-input').fill('#FFE600');
-    await page.getByTestId('brand-apply').click();
+    await expect(page.getByTestId('brand-tone')).toBeVisible();
     expect((await mainText(page)).match(JAPANESE)).toBeNull();
     await page.goto('/#/integrations');
-    await page.getByTestId('int-select-foundry').click();
-    await expect(page.getByTestId('int-settings-foundry')).toBeVisible();
+    await expect(page.getByTestId('int-counts')).toBeVisible();
     expect((await mainText(page)).match(JAPANESE)).toBeNull();
   });
 });

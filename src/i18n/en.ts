@@ -404,7 +404,7 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'settings.bgm': 'Background music',
   'settings.sfx': 'Interaction sounds',
   'settings.volume': 'Volume: {value}%',
-  'settings.soundNote': 'Sound starts muted. Music and interaction sounds are synthesized in the browser; no audio files are used.',
+  'settings.soundNote': 'Sound starts muted. The original background track “Signal & Clarity” and interaction sounds are synthesized in the browser. No sign-in is required.',
   'settings.loadTest': 'Live feed latency measurement',
   'settings.loadTest.condition': 'Load condition: {rate} updates per second for {seconds} seconds. Pass criterion: render latency p95 at or below {budget} ms.',
   'settings.loadTest.run': 'Measure',

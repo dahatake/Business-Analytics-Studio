@@ -8,6 +8,7 @@ import { translate, type Lang } from '../../i18n/core.ts';
 import { loc } from '../../state/text.ts';
 import { entityVisible } from './deliverableDraft.ts';
 import { threadOf, type AppCheckContext } from './deliverables.ts';
+import { externalLinksOf, linksEmpty, linksForPrompt } from './externalLinks.ts';
 import {
   attachmentCandidates, attachmentLines, buildSolutionDoc, hasToFill, kindKey, sectionGuide, sectionKey, TO_FILL, type AttachmentCandidate,
 } from './solutionDocs.ts';
@@ -97,6 +98,7 @@ export function solutionDraftContext(input: SolutionDraftInput): Record<string, 
   const issues = p.solution.issueIds.map(visible).filter((e): e is EntityOf<'issue'> => e?.kind === 'issue');
   const kpis = p.thread.kpiIds.map((id) => ctx.kpi.kpis.find((k) => k.id === id)).filter((k): k is NonNullable<typeof k> => !!k && (internal || !!visible(k.id)));
   const ucs = internal ? ctx.useCases.filter((u) => p.thread.useCaseIds.includes(u.id)) : [];
+  const links = externalLinksOf(ctx.pack);
   const ids = [...new Set(Object.values(p.open).flat())];
   const currentDoc = buildSolutionDoc(p.solution, p.thread, threadOf(ctx), ctx, lang);
   const sections = Object.fromEntries(ids.map((id) => {
@@ -118,6 +120,7 @@ export function solutionDraftContext(input: SolutionDraftInput): Record<string, 
     },
     kpis: kpis.map((k) => ({ name: loc(k.name, lang), unit: loc(k.unit, lang), current: k.current, target: k.target, deadline: k.deadline })),
     useCases: ucs.map((u) => ({ name: loc(u.name, lang), summary: loc(u.summary, lang), steps: u.steps.map((st) => loc(st.title, lang)) })),
+    ...(internal && !linksEmpty(links) ? { externalLinks: linksForPrompt(links, lang) } : {}),
     types: Object.fromEntries(Object.entries(p.open).map(([type, open]) => [type, { document: translate(lang, kindKey(DELIVERABLE_OF[type as SolutionType])), open }])),
     sections,
     attachments: p.attachments.map((a) => ({ id: a.id, file: a.file, description: a.description })),

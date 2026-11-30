@@ -1,18 +1,20 @@
 /**
- * F-3.1.5 sound: BGM and UI sounds synthesized with Web Audio, so there are no audio assets to license (C-06).
+ * F-3.1.5 sound: synthesized UI sounds and original BGM.
  * Nothing is created until the user unmutes (browser autoplay policy, and meetings start silent).
  */
+import { renderScore } from './score.ts';
+
 export type Sfx = 'tap' | 'open' | 'success' | 'toggle';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private bgmBus: GainNode | null = null;
-  private bgmTimer: number | null = null;
-  private chordIndex = 0;
+  private bgm: AudioBufferSourceNode | null = null;
+  private score: AudioBuffer | null = null;
+  private rendering = false;
   private state = { muted: true, bgm: true, sfx: true, volume: 0.5 };
 
-  configure(next: { muted: boolean; bgm: boolean; sfx: boolean; volume: number }) {
+  configure(next: typeof this.state) {
     this.state = next;
     if (next.muted) {
       this.stopBgm();
@@ -41,12 +43,6 @@ class SoundEngine {
     this.master = this.ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(this.ctx.destination);
-    this.bgmBus = this.ctx.createGain();
-    this.bgmBus.gain.value = 0.18;
-    const lowpass = this.ctx.createBiquadFilter();
-    lowpass.type = 'lowpass';
-    lowpass.frequency.value = 1400;
-    this.bgmBus.connect(lowpass).connect(this.master);
     return this.ctx;
   }
 
@@ -72,34 +68,34 @@ class SoundEngine {
   }
 
   private startBgm() {
-    if (this.bgmTimer !== null || !this.ctx) return;
-    // Slow, low-contrast pad: Cmaj9 → Am9 → Fmaj7 → G6, 4 s each.
-    const chords = [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 329.63]];
-    const playChord = () => {
-      const ctx = this.ctx;
-      if (!ctx || !this.bgmBus) return;
-      const chord = chords[this.chordIndex++ % chords.length]!;
-      const t0 = ctx.currentTime;
-      chord.forEach((f) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = f / 2;
-        g.gain.setValueAtTime(0, t0);
-        g.gain.linearRampToValueAtTime(0.08, t0 + 1.5);
-        g.gain.linearRampToValueAtTime(0, t0 + 4.4);
-        osc.connect(g).connect(this.bgmBus!);
-        osc.start(t0);
-        osc.stop(t0 + 4.5);
+    const { ctx, master } = this;
+    if (this.bgm || this.rendering || !ctx || !master || this.state.muted || !this.state.bgm) return;
+    if (!this.score) {
+      this.rendering = true;
+      void renderScore().then((score) => {
+        this.score = score;
+        this.rendering = false;
+        this.startBgm();
+      }, (error: unknown) => {
+        this.rendering = false;
+        console.error('Background music could not be synthesized', error);
       });
-    };
-    playChord();
-    this.bgmTimer = window.setInterval(playChord, 4000);
+      return;
+    }
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = 0.18;
+    source.buffer = this.score;
+    source.loop = true;
+    source.connect(gain).connect(master);
+    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    source.start();
+    this.bgm = source;
   }
 
   private stopBgm() {
-    if (this.bgmTimer !== null) window.clearInterval(this.bgmTimer);
-    this.bgmTimer = null;
+    this.bgm?.stop();
+    this.bgm = null;
   }
 }
 

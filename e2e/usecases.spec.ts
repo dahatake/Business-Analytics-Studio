@@ -28,6 +28,43 @@ async function openSeed(page: Page, tab: 'Animation' | 'Storyboard' | 'Mock app'
 }
 
 test.describe('Use cases (FR-158, FR-155〜157, FR-163〜167, FR-043)', () => {
+  test('uses the full screen width and puts item actions before detail metadata', async ({ page }) => {
+    await open(page, '/usecases', { lang: 'en' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const layout = page.locator('.uc-layout');
+    await expect(layout).toBeVisible();
+    const bounds = await layout.boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.width).toBeGreaterThan(1100);
+
+    await openSeed(page, 'Edit');
+    const tabs = page.getByTestId('uc-detail-tabs');
+    const meta = page.locator('.uc-detail-meta');
+    const tabBounds = await tabs.boundingBox();
+    const metaBounds = await meta.boundingBox();
+    expect(tabBounds).not.toBeNull();
+    expect(metaBounds).not.toBeNull();
+    expect(tabBounds!.y).toBeLessThan(metaBounds!.y);
+    for (const name of ['Edit', 'Animation', 'Storyboard', 'Mock app']) {
+      await expect(tabs.getByRole('tab', { name, exact: true })).toBeVisible();
+    }
+  });
+
+  test('places Use cases immediately after Analysis in the Analyze rail group', async ({ page }) => {
+    await open(page, '/usecases', { lang: 'en' });
+    const rail = page.locator('nav.rail');
+    const analyze = rail.locator('.rail-group').filter({ has: page.getByRole('heading', { name: 'Analyze', exact: true }) });
+    const links = analyze.locator('a');
+    const paths = await links.evaluateAll((items) => items.map((item) => item.getAttribute('href')));
+    const analysisIndex = paths.indexOf('#/analysis');
+    const useCasesIndex = paths.indexOf('#/usecases');
+    const processIndex = paths.indexOf('#/process');
+    expect(analysisIndex).toBeGreaterThanOrEqual(0);
+    expect(useCasesIndex).toBe(analysisIndex + 1);
+    expect(processIndex).toBe(useCasesIndex + 1);
+  });
+
   test('creates a use case with ordered steps using only the keyboard', async ({ page }) => {
     await open(page, '/usecases', { lang: 'en' });
     await page.getByRole('button', { name: 'New use case' }).focus();
@@ -166,6 +203,27 @@ test.describe('Use cases (FR-158, FR-155〜157, FR-163〜167, FR-043)', () => {
 });
 
 test.describe('Data catalog (FR-159〜162, FR-169〜172)', () => {
+  test('uses the available screen width at desktop and mobile sizes', async ({ page }) => {
+    await open(page, '/catalog', { lang: 'en' });
+
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const widths = await page.locator('.uc-catalog-screen').evaluate((screen) => {
+        const bounds = screen.getBoundingClientRect();
+        return [...screen.children].map((child) => {
+          const childBounds = child.getBoundingClientRect();
+          return { width: childBounds.width, left: childBounds.left, screenWidth: bounds.width, screenLeft: bounds.left };
+        });
+      });
+
+      expect(widths.length).toBeGreaterThan(0);
+      for (const child of widths) {
+        expect(child.width).toBeGreaterThanOrEqual(child.screenWidth - 1);
+        expect(Math.abs(child.left - child.screenLeft)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   test('imports a CSV, shows the 4 reconciliation categories and adds missing entities to ToDos once', async ({ page }) => {
     await open(page, '/catalog', { lang: 'en' });
     await page.getByTestId('uc-import-file').setInputFiles({ name: 'catalog.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV, 'utf8') });

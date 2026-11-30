@@ -4,7 +4,7 @@ import { BrandProfile, parseBrand } from '../modules/ops/brand.ts';
 import { T, zodCauseJa, zodMessageJa, type Msg } from './messages.ts';
 import { CONTRAST_TEXT, contrastRatio, ensureContrast, isHex, LIGHT_BG, normalizeHex } from '../modules/ops/color.ts';
 import { CollectionReport, COLLECTION_SECTIONS, collectionPresence, LATER_COLLECTION_SECTIONS, LEGACY_COLLECTION_SECTIONS } from './collection.ts';
-import { AiPlatformExtension, ArchitectureExtension, CoreObjectExtension, DecisionReportExtension, DelayCostExtension, EngagementsExtension, GlossarySchema, hasEngagementContext, ImportDraftsExtension, OkrExtension, RequirementEvidenceExtension, WorkflowExtension } from './extensionSchemas.ts';
+import { AiPlatformExtension, ArchitectureExtension, CoreObjectExtension, DecisionReportExtension, DelayCostExtension, EngagementsExtension, ExternalLinksExtension, GlossarySchema, hasEngagementContext, ImportDraftsExtension, OkrExtension, RequirementEvidenceExtension, WorkflowExtension } from './extensionSchemas.ts';
 import { PackCatalog } from '../modules/usecases/catalogSchema.ts';
 import { CompanyAnchorVersionSchema, anchorEvidenceChecks, anchorFreshness } from './companyAnchor.ts';
 import { CompanyAlignmentSnapshotSchema, assessAlignment } from '../modules/project/companyAlignment.ts';
@@ -80,6 +80,7 @@ export const EXTENSION_SCHEMAS: Record<string, z.ZodType> = {
   glossary: GlossarySchema, dataCatalog: PackCatalog,
   architecture: ArchitectureExtension, coreObject: CoreObjectExtension, collection: CollectionReport,
   workflow: WorkflowExtension, okr: OkrExtension, engagements: EngagementsExtension, requirementEvidence: RequirementEvidenceExtension,
+    externalLinks: ExternalLinksExtension,
   decisionReport: DecisionReportExtension, delayCost: DelayCostExtension,
   aiPlatform: AiPlatformExtension,
   companyAnchor: CompanyAnchorVersionSchema,
@@ -398,6 +399,24 @@ export function verifyPack(raw: unknown): VerifyResult {
       if (itemNames.some((name) => names.includes(name.trim().toLowerCase()))) add({ severity: 'warning', code: 'EXTENSION_SCHEMA', path, cause: T('An engagement has the same name as a deal, deliverable or initiative.'), action: T('Check the source and keep the same work in only one representation.') });
     });
     if (engagements.data.items.length) add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.engagements', cause: T('Engagement records are internal.'), action: T('Hidden for an external audience. Review sources before sharing the pack.') });
+  }
+  const links = ExternalLinksExtension.safeParse(pack.extensions?.externalLinks);
+  if (links.success) {
+    const ids = new Set<string>();
+    const partnerIds = new Set((links.data.partners ?? []).map((p) => p.id));
+    const parties = WorkflowExtension.safeParse(pack.extensions?.workflow);
+    const partyIds = new Set(parties.success ? (parties.data.parties ?? []).map((p) => p.id) : []);
+    const each = (kind: 'partners' | 'resources') => (links.data[kind] ?? []).forEach((item, i) => {
+      const path = `extensions.externalLinks.${kind}[${i}]`;
+      if (ids.has(item.id) || byId.has(item.id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: `${path}.id`, cause: T('External link id "{id}" is not unique.', { id: item.id }), action: T('Use a unique external link id.') });
+      ids.add(item.id);
+      sourceRefs(item.sourceIds, `${path}.sourceIds`);
+      if (kind === 'partners' && 'partyId' in item && typeof item.partyId === 'string' && parties.success && !partyIds.has(item.partyId)) add({ severity: 'error', code: 'DANGLING_REF', path: `${path}.partyId`, cause: T('"{id}" is not a party of extensions.workflow.', { id: item.partyId }), action: T('Use an existing party id or omit partyId.') });
+      if (kind === 'resources' && 'partnerId' in item && typeof item.partnerId === 'string' && !partnerIds.has(item.partnerId)) add({ severity: 'error', code: 'DANGLING_REF', path: `${path}.partnerId`, cause: T('"{id}" is not a partner of extensions.externalLinks.', { id: item.partnerId }), action: T('Use an existing partner id, or omit partnerId.') });
+    });
+    each('partners');
+    each('resources');
+    if (ids.size) add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.externalLinks', cause: T('External links name the business partners and external APIs or data of the project, so they are internal.'), action: T('Hidden for an external audience. Review sources before sharing the pack.') });
   }
   const report = CollectionReport.safeParse(pack.extensions?.collection);
   if (report.success) {

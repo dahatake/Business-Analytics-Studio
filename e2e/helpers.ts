@@ -62,14 +62,13 @@ export const card = (page: Page) => page.locator('#bas-detail-card');
 
 /** Open the shared settings dialog without changing the route or device namespace. */
 export async function reopenAiSettings(page: Page) {
-  await page.getByTestId('ws-palette-open').click();
-  await page.getByTestId('ws-palette').locator('[data-command="ai-settings"]').click();
+  await page.goto('/#/ai-settings');
   const dialog = page.getByTestId('ai-settings-dialog');
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-/** D-25: the command palette opens the same AI tab used by the Settings screen. */
+/** D-25: open the same AI settings tab used by the Settings screen. */
 export async function openAiSettings(page: Page, opts: SetupOptions = {}) {
   await open(page, '/home', opts);
   return reopenAiSettings(page);

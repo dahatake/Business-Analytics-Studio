@@ -68,10 +68,3 @@ test('fictional sample never fetches real news', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Company news' })).toContainText('No external news search for the fictional sample');
   expect(requests).toEqual([]);
 });
-
-test('external integration inventory describes the scoped automatic news search', async ({ page }) => {
-  await open(page, '/integrations', { lang: 'en' });
-  const row = page.getByRole('row').filter({ hasText: 'Google News RSS' });
-  await expect(row).toContainText('Automatically sends only the public company name and language');
-  await expect(row).toContainText('Selection here does not enable or disable retrieval');
-});

@@ -272,6 +272,48 @@ export const EngagementsExtension = z.object({
 }).passthrough();
 export type EngagementsExtension = z.infer<typeof EngagementsExtension>;
 
+/** The improvement steps of a project (src/state/projects.ts IMPROVEMENT_STEPS; a test keeps the two equal). */
+export const LINK_STEPS = ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const;
+export type LinkStep = (typeof LINK_STEPS)[number];
+export const PARTNER_KINDS = ['company', 'department'] as const;
+export const RESOURCE_TYPES = ['api', 'data'] as const;
+export const LINK_DIRECTIONS = ['receive', 'send', 'both'] as const;
+
+/**
+ * FR-392: what the project connects to, at business grain. `partners` are the other companies and departments the
+ * project works with (what each gives or receives), `resources` the external APIs and external data it uses. Each
+ * item lists the improvement steps it affects (`steps`, the scope of impact); every step's brief, the drafts and the
+ * requirements definition read this one list. A partner may stand for a workflow party (`partyId`). Always internal.
+ */
+export const ExternalLinksExtension = z.object({
+  partners: z.array(z.object({
+    id: z.string().min(1),
+    name: LocalizableSchema,
+    kind: z.enum(PARTNER_KINDS),
+    /** The business reason: what the project gives to or receives from this partner. */
+    relation: LocalizableSchema,
+    /** A workflow party (extensions.workflow.parties) this partner stands for. */
+    partyId: z.string().min(1).optional(),
+    steps: z.array(z.enum(LINK_STEPS)).optional(),
+    sourceIds: SourceIds,
+  }).passthrough()).optional(),
+  resources: z.array(z.object({
+    id: z.string().min(1),
+    name: LocalizableSchema,
+    type: z.enum(RESOURCE_TYPES),
+    /** Who provides it (a company or public body). */
+    provider: LocalizableSchema,
+    direction: z.enum(LINK_DIRECTIONS),
+    /** What the project uses it for. */
+    purpose: LocalizableSchema,
+    /** The partner (extensions.externalLinks.partners) that provides or receives it, when it is one of them. */
+    partnerId: z.string().min(1).optional(),
+    steps: z.array(z.enum(LINK_STEPS)).optional(),
+    sourceIds: SourceIds,
+  }).passthrough()).optional(),
+}).passthrough();
+export type ExternalLinksExtension = z.infer<typeof ExternalLinksExtension>;
+
 /** low ≤ mode ≤ high, all positive. */
 export const PositiveRangeSchema = z.object({ low: z.number().positive(), mode: z.number().positive(), high: z.number().positive() })
   .refine((r) => r.low <= r.mode && r.mode <= r.high, { message: 'low ≤ mode ≤ high' });

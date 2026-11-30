@@ -104,15 +104,6 @@
 /* FR-014 / FR-295: open components (task list). */
 .ws-dock { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); background: color-mix(in srgb, var(--colorNeutralBackground1) 85%, transparent); }
 
-/* FR-111: command palette. */
-.ws-palette { max-width: 560px; }
-.ws-palette-input { width: 100%; }
-.ws-palette-hint { display: block; margin: 6px 0; color: var(--colorNeutralForeground2); }
-.ws-palette-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; }
-.ws-palette-item { padding: 8px 10px; min-height: 24px; border-radius: var(--borderRadiusMedium); cursor: pointer; }
-.ws-palette-item.is-active { background: var(--colorBrandBackground); color: var(--colorNeutralForegroundOnBrand); }
-.ws-palette-empty { margin: 8px 0; color: var(--colorNeutralForeground2); }
-
 [data-motion='reduced'] .ws-win, [data-motion='reduced'] .ws-snap-preview, [data-motion='reduced'] .ws-win-actions { transition: none; }
 [data-motion='reduced'] .ws-mini-btn { animation: none; }
 

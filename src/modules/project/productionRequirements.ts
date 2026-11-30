@@ -23,6 +23,7 @@ import { isConfirmedUseCase } from '../usecases/store.ts';
 import { isDevType, type ActionDef, type ActionType, type ScheduledAction, addWeeks } from './actionPlan.ts';
 import { criterionMet, evaluateStep, fieldIsVague, fieldKey, paybackLimit, resultKey, STEP_DEFS, threadOf, todoKey, type CheckContext } from './deliverables.ts';
 import { catalogOf, systemsOf } from './docInputs.ts';
+import { EMPTY_LINKS, externalLinksOf } from './externalLinks.ts';
 import { buildSolutionDoc, sectionKey } from './solutionDocs.ts';
 import { emptyStrategy } from './strategy.ts';
 import type { RankedRow, ScoreKey } from './whatIf.ts';
@@ -136,6 +137,10 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
   const owners = [...new Set(inits.map((i) => personName(i.ownerId) ?? (i.ownerRole ? loc(i.ownerRole, lang) : undefined)).filter((x): x is string => !!x))];
   const personas = [...new Set(useCases.map((u) => translate(lang, personaLabel(u.persona))))];
   const systems = input.audience === 'internal' ? systemsOf(ctx.pack) : [];
+  const links = input.audience === 'internal' ? externalLinksOf(ctx.pack) : EMPTY_LINKS;
+  const linkedResources = (type: 'api' | 'data') => links.resources.filter((r) => r.type === type).map((r) => (lang === 'ja' ? `${loc(r.name, lang)}（${loc(r.provider, lang)}）` : `${loc(r.name, lang)} (${loc(r.provider, lang)})`));
+  const externalApis = linkedResources('api');
+  const externalData = linkedResources('data');
   const catalog = input.audience === 'internal' ? (ctx.catalog ?? catalogOf(ctx.pack)).slice(0, 12) : [];
   const contributions = input.audience === 'internal' ? (ctx.strategy?.contributions ?? []).filter((c) => c.solutionId === s.id) : [];
   const internal = s.classification === 'internal';
@@ -230,7 +235,7 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
     agent: [
       [b('目標と完了の条件', 'Goal and done criteria'), solText && kpiTargets ? `${solText} — ${kpiTargets}` : solText || null],
       [b('自律度（提案だけ／承認後に実行／自動で実行）', 'Autonomy (suggest only / act after approval / act automatically)'), null],
-      [b('ツール・アクションと権限（読み取りと書き込みを分ける）', 'Tools and actions with permissions (separate read and write)'), list(systems) ? L(b(`接続の候補（現行のシステム）: ${list(systems)}`, `Candidate connections (current systems): ${list(systems)}`)) : null],
+      [b('ツール・アクションと権限（読み取りと書き込みを分ける）', 'Tools and actions with permissions (separate read and write)'), list([...systems, ...externalApis]) ? L(b(`接続の候補（現行のシステム・外部の API）: ${list([...systems, ...externalApis])}`, `Candidate connections (current systems, external APIs): ${list([...systems, ...externalApis])}`)) : null],
       [b('ループの上限（最大の反復回数・時間・費用・停止の条件）', 'Loop limits (max iterations, time, cost, stop conditions)'), null],
       [b('根拠にする知識と記憶（参照先・保持期間）', 'Knowledge and memory (what it reads, retention)'), list(sources.map(name))],
       [b('人の承認点と禁止する操作（ガードレール）', 'Human approval points and forbidden operations (guardrails)'), null],
@@ -242,14 +247,14 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
     app: [
       [b('利用者と役割', 'Users and roles'), list(personas)],
       [b('ユースケースと画面', 'Use cases and screens'), list(useCases.map((u) => paren(loc(u.name, lang), u.steps.map((x) => loc(x.title, lang)).join(' → '))))],
-      [b('API（外部連携と認証の方式）', 'API (integrations and authentication)'), list(systems) ? L(b(`連携の候補: ${list(systems)}`, `Candidate integrations: ${list(systems)}`)) : null],
+      [b('API（外部連携と認証の方式）', 'API (integrations and authentication)'), list([...systems, ...externalApis]) ? L(b(`連携の候補: ${list([...systems, ...externalApis])}`, `Candidate integrations: ${list([...systems, ...externalApis])}`)) : null],
       [b('データモデル（主なエンティティと保持期間）', 'Data model (main entities and retention)'), list(catalog.map((c) => c.name))],
       [b('権限（ロールごとの操作）', 'Permissions (operations per role)'), null],
       [b('非機能（可用性・応答時間・同時利用者数）', 'Non-functional (availability, response time, concurrent users)'), null],
       [b('監査ログ・運用・移行', 'Audit log, operations, migration'), null],
     ],
     dataPipeline: [
-      [b('ソース（システム・データ・所有者）', 'Sources (systems, data, owners)'), list([...systems, ...catalog.map((c) => (c.owner ? paren(c.name, c.owner) : c.name))])],
+      [b('ソース（システム・データ・所有者）', 'Sources (systems, data, owners)'), list([...systems, ...externalData, ...catalog.map((c) => (c.owner ? paren(c.name, c.owner) : c.name))])],
       [b('ターゲット（格納先と使う側）', 'Targets (store and consumers)'), consumers.length ? L(b(`使う側: ${list(consumers)}。格納先: ${TO_FILL}`, `Consumers: ${list(consumers)}. Store: ${TO_FILL}`)) : null],
       [b('方式（ETL／ELT、バッチ／ストリーム）', 'Method (ETL / ELT, batch / stream)'), null],
       [b('頻度と鮮度の約束（SLA）', 'Frequency and freshness (SLA)'), null],

@@ -143,7 +143,7 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
   line-height: 20px;
   border: 1px solid var(--colorBrandStroke1);
   background: var(--colorBrandBackground2);
-  color: var(--colorBrandForeground1);
+  color: var(--colorNeutralForeground1);
   font-weight: var(--fontWeightSemibold);
   box-shadow: var(--shadow2);
   transition:
@@ -153,13 +153,13 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
 .collapse-toggle.fui-Button:hover {
   border-color: var(--colorBrandStroke1Hover);
   background: var(--colorBrandBackground2Hover);
-  color: var(--colorBrandForeground1);
+  color: var(--colorNeutralForeground1);
   box-shadow: var(--shadow4);
 }
 .collapse-toggle.fui-Button:active {
   border-color: var(--colorBrandStroke1Pressed);
   background: var(--colorBrandBackground2Pressed);
-  color: var(--colorBrandForeground1);
+  color: var(--colorNeutralForeground1);
   box-shadow: none;
 }
 .collapse-toggle.fui-Button[aria-expanded='true'] {

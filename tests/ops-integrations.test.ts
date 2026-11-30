@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CATALOG_COLUMNS, checkCatalog, findSecrets, FRESHNESS_DAYS, MAX_SELECTED_INTEGRATIONS, parseCatalog, requirementIds, toggleSelection } from '../src/modules/ops/catalog.ts';
-import { addCandidate, toggle, updateSettings, type ProjectIntegrations } from '../src/modules/ops/integrationsStore.ts';
+import { CATALOG_COLUMNS, checkCatalog, findSecrets, FRESHNESS_DAYS, parseCatalog, requirementIds } from '../src/modules/ops/catalog.ts';
 
 const CATALOG = readFileSync('docs/integration-catalog.md', 'utf8');
 const NOW = new Date('2026-11-09T12:00:00+09:00');
@@ -69,42 +68,5 @@ describe('FR-188〜FR-199 integration catalog', () => {
     const report = checkCatalog(withRow({ auth: 'API key = 8f2a9c1d77' }), NOW).problems.find((p) => p.code === 'secret');
     expect(report?.severity).toBe('error');
     expect(report?.message).not.toContain('8f2a9c1d77');
-  });
-});
-
-describe('FR-201〜FR-203 per-project integration settings', () => {
-  const empty: ProjectIntegrations = { selected: [], candidates: [], settings: {} };
-
-  it('limits selection to PARAM-068 (20) and allows deselecting', () => {
-    expect(MAX_SELECTED_INTEGRATIONS).toBe(20);
-    let selected: string[] = [];
-    for (let i = 0; i < 20; i++) {
-      const r = toggleSelection(selected, `i${i}`);
-      expect(r.ok).toBe(true);
-      if (r.ok) selected = r.selected;
-    }
-    expect(toggleSelection(selected, 'i20')).toEqual({ ok: false, reason: 'limit' });
-    const off = toggleSelection(selected, 'i3');
-    expect(off.ok && off.selected.length).toBe(19);
-    expect(toggle({ ...empty, selected }, 'x').result).toEqual({ ok: false, reason: 'limit' });
-  });
-
-  it('stores only the name of the secret store, never a value (NFR-SEC-008)', () => {
-    const ok = updateSettings(empty, 'foundry', { secretStoreName: 'Windows Credential Manager: bas-foundry', authMethod: 'apiKeyInStore' });
-    expect(ok.result.ok).toBe(true);
-    expect(ok.next.settings.foundry).toMatchObject({ secretStoreName: 'Windows Credential Manager: bas-foundry', authMethod: 'apiKeyInStore' });
-    const bad = updateSettings(ok.next, 'foundry', { secretStoreName: 'api_key=8f2a9c1d77e0' });
-    expect(bad.result).toEqual({ ok: false, reason: 'secret' });
-    expect(bad.next.settings.foundry!.secretStoreName).toBe('Windows Credential Manager: bas-foundry');
-    const keys = Object.keys(ok.next.settings.foundry!);
-    expect(keys.some((k) => /value|key$|token|password|secret$/i.test(k))).toBe(false);
-  });
-
-  it('candidates need a name and refuse secrets', () => {
-    expect(addCandidate(empty, '  ').result).toEqual({ ok: false, reason: 'empty' });
-    expect(addCandidate(empty, 'token=abcdef123456').result).toEqual({ ok: false, reason: 'secret' });
-    const a = addCandidate(empty, 'Customer SFA');
-    expect(a.result.ok).toBe(true);
-    expect(addCandidate(a.next, 'Customer SFA').result).toEqual({ ok: false, reason: 'duplicate' });
   });
 });

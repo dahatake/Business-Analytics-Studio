@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loaded } from '../src/data/pack.ts';
+import { SCREENS } from '../src/app/modules.ts';
 import { PERSONA_VIEWS } from '../src/state/personas.ts';
 import { useProjects } from '../src/state/projects.ts';
 import { locAll } from '../src/state/text.ts';
@@ -33,6 +34,13 @@ const uc = (steps: number, extra: Partial<UseCase> = {}): UseCase => ({
   origin: 'registered',
   updatedAt: '2026-11-01T00:00:00.000Z',
   ...extra,
+});
+
+describe('navigation (FR-158)', () => {
+  it('places Use cases immediately after Analysis in the Analyze group', () => {
+    const analyze = SCREENS.filter((screen) => screen.group === 'analyze' && !screen.hiddenFromNav).map((screen) => screen.path);
+    expect(analyze.indexOf('/usecases')).toBe(analyze.indexOf('/analysis') + 1);
+  });
 });
 
 describe('name normalization (FR-159)', () => {

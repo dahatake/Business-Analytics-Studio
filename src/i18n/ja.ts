@@ -403,7 +403,7 @@ export const coreJa = {
   'settings.bgm': 'BGM',
   'settings.sfx': '操作音',
   'settings.volume': '音量: {value}%',
-  'settings.soundNote': 'サウンドは最初は消音です。BGM と操作音はブラウザー内で合成しており、音声ファイルは使っていません。',
+  'settings.soundNote': 'サウンドは最初は消音です。オリジナルBGM「Signal & Clarity」と操作音はブラウザー内で合成します。サインインは不要です。',
   'settings.loadTest': 'ライブフィードの遅延の測定',
   'settings.loadTest.condition': '負荷条件: 毎秒 {rate} 件の更新を {seconds} 秒間。合格基準: 表示遅延の p95 が {budget} ms 以下。',
   'settings.loadTest.run': '測定する',

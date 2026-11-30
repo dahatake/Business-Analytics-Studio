@@ -235,7 +235,7 @@ test.describe('project module', () => {
     );
     expect(labelStyles[0]).toEqual(labelStyles[1]);
     expect(labelStyles[1]).toEqual(labelStyles[2]);
-    const iconSizes = await page.locator('.live-feed .fui-Button__icon svg, .business-outcomes-bar .fui-Button__icon svg, .dlv-band-actions .fui-Button__icon svg').evaluateAll((icons) =>
+    const iconSizes = await page.locator('.live-feed .fui-Button__icon svg:not(.collapse-toggle-icon), .business-outcomes-bar .fui-Button__icon svg:not(.collapse-toggle-icon), .dlv-band-actions .fui-Button__icon svg:not(.collapse-toggle-icon)').evaluateAll((icons) =>
       icons.map((icon) => getComputedStyle(icon).width),
     );
     expect(iconSizes.length).toBeGreaterThan(0);

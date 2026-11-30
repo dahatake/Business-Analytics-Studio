@@ -1,4 +1,3 @@
-import * as workspace from '../modules/workspace/global.tsx';
 import * as show from '../modules/show/global.tsx';
 import * as project from '../modules/project/global.tsx';
 import * as ai from '../modules/ai/global.tsx';
@@ -7,9 +6,9 @@ import * as threed from '../modules/threed/global.tsx';
 import * as usecases from '../modules/usecases/global.tsx';
 import * as ops from '../modules/ops/global.tsx';
 
-const MODULES = [project, workspace, show, ai, ink, threed, usecases, ops];
+const MODULES = [project, show, ai, ink, threed, usecases, ops];
 /** Modules whose top-bar controls are commands (second row). The project module provides the work context (first row). */
-const ACTION_MODULES = [workspace, show, ai, ink, threed, usecases, ops];
+const ACTION_MODULES = [show, ai, ink, threed, usecases, ops];
 
 /** First row: where the user is working (work-target menu, stepper, export). */
 export function ContextSlot({ restricted = false }: { restricted?: boolean }) {
@@ -21,7 +20,7 @@ export function StepBandSlot() {
   return <project.StepBand />;
 }
 
-/** Second row: module commands (command palette, presentation, AI, ink). */
+/** Second row: module actions (presentation, AI, ink). */
 export function ActionSlots() {
   return (
     <>
@@ -30,7 +29,7 @@ export function ActionSlots() {
   );
 }
 
-/** Module-provided overlays mounted once (e.g. command palette, presentation layer, confirmations). */
+/** Module-provided overlays mounted once (e.g. presentation layer, confirmations). */
 export function Overlays() {
   return (
     <>

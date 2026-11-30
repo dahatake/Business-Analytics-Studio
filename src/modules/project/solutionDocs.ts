@@ -6,6 +6,7 @@ import { loc, type Localizable } from '../../state/text.ts';
 import type { CatalogItem } from '../usecases/catalogSchema.ts';
 import type { DeliverableData } from './deliverables.ts';
 import { catalogOf, evidenceViews, glossaryOf, systemsOf, type EvidenceView } from './docInputs.ts';
+import { externalLinksOf, partnerLine, resourceLine } from './externalLinks.ts';
 import { checkRequirementText, type QualityIssue } from './requirementQuality.ts';
 import { reqId } from './requirementsModel.ts';
 import { isSystemType, type StrategyContext, type StrategyThread, type ThreadSolution, type DeliverableKind } from './strategy.ts';
@@ -308,6 +309,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
   const money = solutionMoney(s);
   const evidence = evidenceViews(c.pack, c.strategy, lang);
   const systems = systemsOf(c.pack);
+  const links = externalLinksOf(c.pack);
   const terms = glossaryOf(c.pack, lang);
   const items: ReqItem[] = [];
   const addItem = (item: ReqItem) => items.push(item);
@@ -452,6 +454,16 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
     addItem({ id: `IF-${slug(sys)}`, section: 'dataReq', text, source: L({ ja: '現行システム構成（architecture.asIs）', en: 'Current systems (architecture.asIs)' }), verification: L({ ja: '連携試験', en: 'integration test' }) });
     return `IF-${slug(sys)}: ${text}`;
   });
+  const partnerLines = links.partners.map((p) => {
+    const text = L({ ja: `他の企業・他の部署との連携: ${partnerLine(p, lang)}`, en: `Business partner: ${partnerLine(p, lang)}` });
+    addItem({ id: `IF-${slug(p.id)}`, section: 'dataReq', text, source: L({ ja: '外部連携（extensions.externalLinks）', en: 'External links (extensions.externalLinks)' }), verification: L({ ja: '連携先との受け渡しの確認と連携試験', en: 'confirm the hand-over with the partner and run an integration test' }) });
+    return `IF-${slug(p.id)}: ${text}`;
+  });
+  const resourceLines = links.resources.map((r) => {
+    const text = L({ ja: `外部の API・データの利用: ${resourceLine(r, lang)}`, en: `External API or data: ${resourceLine(r, lang)}` });
+    addItem({ id: `IF-${slug(r.id)}`, section: 'dataReq', text, source: L({ ja: '外部連携（extensions.externalLinks）', en: 'External links (extensions.externalLinks)' }), verification: r.type === 'api' ? L({ ja: '連携試験（認証・上限・障害時の動き）', en: 'integration test (authentication, limits, behaviour on failure)' }) : L({ ja: 'データの取得・権利・品質の確認', en: 'check that the data can be obtained, its rights and quality' }) });
+    return `IF-${slug(r.id)}: ${text}`;
+  });
   const rules = evidence.filter((e) => ['law', 'standard', 'policy', 'aiPolicy'].includes(e.kind));
   const ruleLines = rules.map((e) => {
     const text = L({ ja: `${kindLabel(e.kind)}「${e.title}」に従う${e.summary ? `（${e.summary}）` : ''}${from(e) ? `。${from(e)}` : ''}`, en: `Comply with ${kindLabel(e.kind)} "${e.title}"${e.summary ? ` (${e.summary})` : ''}${from(e) ? `. ${from(e)}` : ''}` });
@@ -497,6 +509,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
       kpiOwners.length ? L({ ja: `効果の責任者（KPI オーナー）: ${kpiOwners.join(sep)}`, en: `Benefit owners (KPI owners): ${kpiOwners.join(sep)}` }) : fill({ ja: '効果の責任者', en: 'benefit owner' }),
       people.length ? L({ ja: `実行責任者: ${people.join(sep)}`, en: `Delivery owners: ${people.join(sep)}` }) : '',
       personas.length ? L({ ja: `利用者: ${personas.join(sep)}`, en: `Users: ${personas.join(sep)}` }) : '',
+      links.partners.length ? L({ ja: `連携する他の企業・他の部署: ${links.partners.map(name).join(sep)}`, en: `Partner companies and departments: ${links.partners.map(name).join(sep)}` }) : '',
       ...aiStakeholders,
     ]),
     glossary: terms.length
@@ -511,6 +524,8 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
       s.msProducts.length ? L({ ja: `利用する製品: ${s.msProducts.join(', ')}`, en: `Products: ${s.msProducts.join(', ')}` }) : '',
       ...dataLines,
       ...integrationLines,
+      ...partnerLines,
+      ...resourceLines,
       doc('solution', 'dataNeeds'),
     ]) || fill({ ja: '必要なデータと連携先', en: 'data and integrations needed' }),
     constraints: bullets([

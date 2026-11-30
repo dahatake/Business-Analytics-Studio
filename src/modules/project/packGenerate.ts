@@ -24,6 +24,7 @@ import { translate } from '../../i18n/core.ts';
 import { RelayError } from '../ai/relayClient.ts';
 import { completeWorkflowWithRepair, fillWorkflowGaps, MAX_WORKFLOW_REPAIRS, WorkflowDraftError, workflowForPrompt, workflowGaps, workflowPrompt } from '../process/workflowDraft.ts';
 import { sanitizePlatform } from '../aifirst/model.ts';
+import { sanitizeExternalLinks } from './externalLinks.ts';
 
 /**
  * FR-311 (D-12): build a Project pack in the app with the configured LLM.
@@ -620,6 +621,7 @@ function rules(lang: Lang): string {
       '- extensions.okr の対象組織: 全社の KPI/OKR（source-workiq-kpi-company など会社全体の資料）と対象の事業部の KPI/OKR（source-workiq-kpi-unit など）は両方記録し、事業部だけに絞らない（BPR の範囲と効果を小さく見積もらないため）。各 KPI・objective に orgUnitId を書く: "org-company"=全社、"org-unit"=対象の事業部。資料に他の組織（別の事業部・事業会社・部門）の KPI があれば extensions.okr.orgUnits に {id:"org-…",level:"group|legalEntity|business|department",name,basis:"stated",sourceIds} を足してその id を使う。どの組織の KPI か資料から分からなければ orgUnitId は書かない。org-company と org-unit の定義はアプリが書く。',
       '- 実施した案件・取り組みは extensions.engagements.items に保存する。各項目に id・name・sourceIds（1 件以上）、および period・customer・status の少なくとも 1 つを資料どおりに書く。任意: type（workshop/briefing/poc/programme/deliverable/deal/other）、customerId（既存の customer の id）、owner（氏名と役職のみ）、count・outcome。name は文字列または ja/en、他の事実は原文の文字列。金額・進捗・日付を補わない。deal は金額・製品・顧客・日付・担当が、initiative は進捗・期間・担当と費用・効果のある solution が資料にそろう時だけ。同じ実施情報をエンティティと engagements の両方に書かない。',
       '- extensions.dataCatalog.items: 組織が管理・利用するデータ（Power BI レポート、ダッシュボード、CRM、リスト、Excel 等）を name・description・domain・columns（分かる列）・url（引用の URL）で書く。',
+      '- extensions.externalLinks（FR-392。業務分析の粒度）: partners=この Project でビジネス観点で連携する他の企業・他の部署（[{id:"link-…",name,kind:"company|department",relation:何を受け取り何を渡すか,partyId?:extensions.workflow.parties の id,steps,sourceIds}]）、resources=連携する外部の API・外部のデータ（[{id:"res-…",name,type:"api|data",provider:提供元,direction:"receive|send|both",purpose:何に使うか,partnerId?:partners の id,steps,sourceIds}]）。社内のシステム名・製品名・ツール名・SDK・ライブラリの一覧にしない（それは外部連携ではない）。steps は影響する Step（asis=現状分析、tobe=あるべき姿、kpi=KPI/OKR 定義、solution=ソリューション作成、deliverable=要求定義・計画）を 1 つ以上。資料にある連携先だけ書き、名前・API・データを作らない。顧客・取引先は workflow の parties と同じ相手を使う。',
       '- 課題（issue）: 資料に書かれた課題は、目的に関係するものをすべて別々の issue として出す（着手順を比べるには 2 件以上が必要）。資料にない課題は作らない。',
       `- issue の impact・feasibility は次の定義で付ける（根拠がなければ上の規則どおり暫定 3 と【仮評価】）。${ratingAnchorRule('ja')}`,
       '- extensions.delayCost.items: 資料が課題ごとに「解決しない間に失う金額（月・年あたり）」「解決までの期間」または「影響が出る時期（例: 3 年後に熟練者の 3 割が退職、来年 4 月に規制が施行）」を数字で述べている時だけ、{issueId（既存の issue の id）, valuePerMonthJpy?:{low,mode,high}（円/月。年額は 12 で割る）, durationMonths?:{low,mode,high}（か月）, impactMonths?:{low,mode,high}（今から影響が出るまでのか月。すでに出ていれば 0）, quote（その数字を含む原文）, sourceIds} を書く。資料に幅がなければ low=mode=high。数字を推定・補完しない。1 つの課題に 1 項目。',
@@ -647,6 +649,7 @@ function rules(lang: Lang): string {
       '- Organisation of extensions.okr: record both the company-wide KPIs/OKRs (source-workiq-kpi-company and other company-level material) and those of the business unit (source-workiq-kpi-unit and the like); never narrow them to the unit alone, which would understate the scope and benefit of BPR. Give each KPI and objective an orgUnitId: "org-company" = the whole company, "org-unit" = the business unit. When the material states KPIs of another organisation (another division, operating company or department), add {id:"org-…",level:"group|legalEntity|business|department",name,basis:"stated",sourceIds} to extensions.okr.orgUnits and use that id. Omit orgUnitId when the material does not say whose KPI it is. The app writes org-company and org-unit itself.',
       '- Work records go in extensions.engagements.items. Each item needs id, name, sourceIds (at least one), and at least one of period, customer or status stated in the material. Optional: type (workshop/briefing/poc/programme/deliverable/deal/other), customerId (an existing customer id), owner (name and title only), count, outcome. name is a string or ja/en; other facts are verbatim strings. Never fill in amounts, progress or dates. Use deal only when value, products, customer, date and owner are known; initiative only when progress, dates, owner and a solution with cost and benefit are known. Do not duplicate the same work in entities and engagements.',
       '- extensions.dataCatalog.items: data the organisation owns or uses (Power BI reports, dashboards, CRM, lists, workbooks…) with name, description, domain, columns (when known) and url (the cited URL).',
+      '- extensions.externalLinks (FR-392, business grain): partners = the other companies and departments the project works with in business terms ([{id:"link-…",name,kind:"company|department",relation: what is received and handed over,partyId?: an extensions.workflow.parties id,steps,sourceIds}]); resources = the external APIs and external data it uses ([{id:"res-…",name,type:"api|data",provider,direction:"receive|send|both",purpose,partnerId?: a partners id,steps,sourceIds}]). Never a list of internal system, product, tool, SDK or library names (those are not external links). steps = one or more affected steps (asis = current state, tobe = to-be, kpi = KPI/OKR definition, solution = solution design, deliverable = requirements and plan). Write only links the material states; never invent names, APIs or data. Reuse the same customers and suppliers as the workflow parties.',
       '- Issues: output every issue the material states that bears on the purpose as its own issue entity (ordering needs at least 2). Never create issues the material does not state.',
       `- Rate issue impact and feasibility on these definitions (without evidence, use the provisional 3 and [Provisional rating] as above). ${ratingAnchorRule('en')}`,
       '- extensions.delayCost.items: only when the material states, per issue, a number for the money lost while it stays unsolved (per month or year), the time until it is solved, or when its impact arrives (e.g. 30% of experts retire within 3 years, a regulation applies next April), write {issueId (an existing issue id), valuePerMonthJpy?:{low,mode,high} (JPY per month; divide yearly figures by 12), durationMonths?:{low,mode,high} (months), impactMonths?:{low,mode,high} (months from now until the impact arrives; 0 if it has already), quote (the wording with the number), sourceIds}. With no stated range use low=mode=high. Never estimate or fill in numbers. One item per issue.',
@@ -693,7 +696,7 @@ export function stageBPrompt(input: PackGenInput, entries: MaterialEntry[], foun
     '| id | kind | name |', '|---|---|---|', ...known,
     `regions: ${regions.join(', ') || '—'}`,
     ja ? '# 出力' : '# Output',
-    `{"entities":[...],"flows":[...],"optimization":{...},"extensions":{"okr":{"kpis":[{"id":"...","name":"...","orgUnitId":"org-company"}],"objectives":[{"id":"...","objective":"...","orgUnitId":"org-unit","keyResults":[...]}],"definitionStatus":"...","checkedSources":[...]},"engagements":{"items":[...]},"architecture":{...},"coreObject":{...}},"gaps":[{"section":"kpi","missing":["..."],"nextAction":"..."}]}`,
+    `{"entities":[...],"flows":[...],"optimization":{...},"extensions":{"okr":{"kpis":[{"id":"...","name":"...","orgUnitId":"org-company"}],"objectives":[{"id":"...","objective":"...","orgUnitId":"org-unit","keyResults":[...]}],"definitionStatus":"...","checkedSources":[...]},"engagements":{"items":[...]},"externalLinks":{"partners":[...],"resources":[...]},"architecture":{...},"coreObject":{...}},"gaps":[{"section":"kpi","missing":["..."],"nextAction":"..."}]}`,
     ja
       ? `- entities の kind は ${KINDS_B.join(', ')} だけ。目的「${input.purpose.trim()}」に関係する課題・原因・施策・KPI・取り組みを優先する。deal・deliverable・invoice は社内資料に根拠があるときだけ。`
       : `- entities may only have kind ${KINDS_B.join(', ')}. Prefer issues, causes, solutions, KPIs and initiatives relevant to the purpose "${input.purpose.trim()}". deal, deliverable and invoice only with work material behind them.`,
@@ -717,7 +720,7 @@ export function analysisPrompt(pack: Record<string, unknown>, lang: Lang, entrie
     regions: pack.regions,
     entities: pack.entities,
     flows: pack.flows,
-    extensions: Object.fromEntries(['okr', 'workflow', 'engagements', 'dataCatalog'].flatMap((key) =>
+    extensions: Object.fromEntries(['okr', 'workflow', 'engagements', 'dataCatalog', 'externalLinks'].flatMap((key) =>
       extensions[key] === undefined ? [] : [[key, key === 'workflow' && process.success ? workflowForPrompt(process.data) : extensions[key]]])),
   };
   const categories = Object.fromEntries(METHODS.map((method) => [method, categoriesOf(method)]));
@@ -900,6 +903,18 @@ export function repairExtensions(pack: Pack): Pack {
     const clean = sanitizePlatform(ext.aiPlatform, { sourceIds: ofKind('source'), solutionIds: ofKind('solution') });
     if (clean && (clean.capabilities.length || clean.areas.length)) ext.aiPlatform = clean;
     else delete ext.aiPlatform;
+  }
+  if (ext.externalLinks !== undefined) {
+    // FR-392: keep every well-formed link; drop only a source, party, partner or step that points nowhere.
+    const ents = entitiesOf(pack);
+    const parties = isObj(ext.workflow) && Array.isArray(ext.workflow.parties) ? ext.workflow.parties.filter(isObj).map((p) => String(p.id)) : [];
+    const clean = sanitizeExternalLinks(ext.externalLinks, {
+      sourceIds: new Set(ents.filter((e) => e.kind === 'source').map((e) => String(e.id))),
+      entityIds: new Set(ents.map((e) => String(e.id))),
+      ...(parties.length ? { partyIds: new Set(parties) } : {}),
+    });
+    if (clean) ext.externalLinks = clean;
+    else delete ext.externalLinks;
   }
   const ids = (list: unknown, prefix: string, reserved: string[] = []) => {
     if (!Array.isArray(list)) return;

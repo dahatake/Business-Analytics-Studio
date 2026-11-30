@@ -317,6 +317,13 @@ export function UseCasesScreen() {
             </Panel>
           ) : selected ? (
             <Panel title={loc(selected.name, lang)} testId="uc-detail" rationale="uc.detail.rationale">
+              <TabList
+                selectedValue={tab}
+                onTabSelect={(_, d) => replaceQuery({ tab: d.value === 'edit' ? undefined : String(d.value) })}
+                data-testid="uc-detail-tabs"
+              >
+                {TABS.filter((k) => k !== 'overview' || selected.presentation).map((k) => <Tab key={k} value={k}>{t(`uc.tab.${k}`)}</Tab>)}
+              </TabList>
               <div className="uc-detail-meta">
                 <Badge appearance="tint">{t(personaLabel(selected.persona))}</Badge>
                 <Badge appearance="outline" color={selected.status === 'draft' ? 'warning' : 'informative'}>{t(selected.status === 'draft' ? 'uc.origin.draft' : selected.origin === 'derived' ? 'uc.origin.derived' : 'uc.origin.registered')}</Badge>
@@ -334,9 +341,6 @@ export function UseCasesScreen() {
                 <span className="muted">{speechSupported() ? t('uc.speech.local') : t('uc.speech.unsupported')}</span>
                 <Link inline className="text-action" onClick={openAiSettings}>{t('uc.speech.azureLink')}</Link>
               </div>
-              <TabList selectedValue={tab} onTabSelect={(_, d) => replaceQuery({ tab: d.value === 'edit' ? undefined : String(d.value) })}>
-                {TABS.filter((k) => k !== 'overview' || selected.presentation).map((k) => <Tab key={k} value={k}>{t(`uc.tab.${k}`)}</Tab>)}
-              </TabList>
               <div className="uc-tab-body" role="tabpanel" aria-label={t(`uc.tab.${tab}`)}>
                 {tab === 'overview' && <UseCaseOverview uc={selected} />}
                 {tab === 'edit' && (

@@ -193,7 +193,7 @@ export function CatalogScreen() {
   );
 
   return (
-    <div className="screen uc-screen">
+    <div className="screen uc-screen uc-catalog-screen">
       <PageHeader title={t('uc.nav.catalog')} subtitle={t('uc.catalog.subtitle')} />
       <div className="toolbar uc-catalog-tools">
         <div className="uc-filter">

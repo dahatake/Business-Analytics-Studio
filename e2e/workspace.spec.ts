@@ -135,36 +135,11 @@ test.describe('Workspace', () => {
     await expect(page.locator('[data-dock="plan"]')).toHaveAttribute('data-state', 'normal');
   });
 
-  test('command palette navigates to /plan with the keyboard only; Esc closes and focus returns (FR-111)', async ({ page }) => {
+  test('command palette is removed', async ({ page }) => {
     await openWs(page);
-    await handle(page, 'summary').focus();
+    await expect(page.getByTestId('ws-palette-open')).toHaveCount(0);
     await page.keyboard.press('Control+k');
-    const dialog = page.getByTestId('ws-palette');
-    await expect(dialog).toBeVisible();
-    await expect(page.getByTestId('ws-palette-input')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await expect(handle(page, 'summary')).toBeFocused();
-
-    await page.keyboard.press('Control+k');
-    await expect(page.getByTestId('ws-palette-input')).toBeFocused();
-    await page.keyboard.type('go to plan');
-    await expect(page.getByRole('option')).toHaveCount(1);
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/#\/plan$/);
-    await expect(dialog).toBeHidden();
-  });
-
-  test('the palette switches persona views and toggles settings', async ({ page }) => {
-    await openWs(page);
-    await page.getByTestId('ws-palette-open').click();
-    await page.keyboard.type('front line');
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('ws-canvas')).toHaveAttribute('data-persona', 'field');
-    await page.keyboard.press('Control+k');
-    await page.keyboard.type('language');
-    await page.keyboard.press('Enter');
-    await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+    await expect(page.getByTestId('ws-palette')).toHaveCount(0);
   });
 
   test('reduced motion: no transitions; full motion: 200 ms (PARAM-041, NFR-UX-008)', async ({ page }) => {
@@ -191,10 +166,4 @@ test.describe('Workspace', () => {
     });
   }
 
-  test('axe: command palette open', async ({ page }) => {
-    await openWs(page, 'en');
-    await page.keyboard.press('Control+k');
-    await expect(page.getByTestId('ws-palette')).toBeVisible();
-    expect(await scan(page)).toEqual([]);
-  });
 });

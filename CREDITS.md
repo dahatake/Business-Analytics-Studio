@@ -38,7 +38,7 @@
 | 人物のバストアップ画像（10 人） | `src/ui/art/Portrait.tsx` がデータから SVG を生成 | 本リポジトリのコード（外部素材なし） |
 | 顧客・製品のイラスト | `src/ui/art/Illustrations.tsx` がデータから SVG を生成 | 同上 |
 | 3D モデル（工場・製品・地図・KPI タワー） | `src/modules/threed/` などがコードで生成 | 本リポジトリのコード（外部素材なし、FR-068） |
-| BGM・操作音 | `src/audio/sound.ts` が Web Audio API で合成 | 同上（音声ファイルなし） |
+| BGM「Signal & Clarity」・操作音 | 生成 AI が作曲したオリジナル曲を `src/audio/score.ts` で記述し、操作音とともに Web Audio API で合成 | 同上（外部素材・音声ファイルなし） |
 | サンプルデータ（青空精機） | `src/data/sample.ts` | 架空の企業・人物・数値。実在の組織とは無関係 |
 | 企業ニュースのメタデータ | Google News RSSと各記事の配信元 | 権利は各配信元に帰属。見出し・出典・公開日時・記事リンクのみを表示し、本文は転載しない。利用条件は各サービス・配信元に従う |
 

@@ -9,6 +9,7 @@ import { createScopedStore, IMPROVEMENT_STEPS, type ImprovementStep } from '../.
 import { loc, type Localizable } from '../../state/text.ts';
 import { isHidden } from '../../ui/cardSpecs.ts';
 import { criterionMet, evaluateStep, progressOf, unresolvedApprovals, type CheckContext } from './deliverables.ts';
+import { externalLinksOf, linksEmpty, linksForStep, unscopedLinks } from './externalLinks.ts';
 import { vitalCount, type DetailOf, type StepDashboard } from './stepDashboard.ts';
 
 /**
@@ -554,6 +555,34 @@ const deliverable: Builder<'deliverable'> = (d, x, lang) => {
 
 const BUILDERS: { [S in ImprovementStep]: Builder<S> } = { asis, tobe, kpi, solution, deliverable };
 
+/**
+ * FR-392: the scope of impact of every step: the other companies and departments and the external APIs and data the
+ * step touches. The counts are ledger facts, so the model cannot restate them wrongly; links that name no step are
+ * flagged, because no step's analysis would otherwise include them.
+ */
+function addLinkScope(draft: Draft, step: ImprovementStep, x: Ledger, lang: Lang, ctx: CheckContext, audience: Audience) {
+  if (audience !== 'internal') return;
+  const all = externalLinksOf(ctx.pack);
+  if (linksEmpty(all)) return;
+  const here = linksForStep(all, step);
+  const unscoped = unscopedLinks(all);
+  const joined = (names: string[]) => names.map((n) => q(lang, x.label(n))).join(lang === 'ja' ? '、' : ', ');
+  if (!linksEmpty(here)) {
+    const p = x.f('linkPartners', { ja: 'この Step に影響する他の企業・他の部署', en: 'Companies and departments this step affects' }, here.partners.length, 'count');
+    const r = x.f('linkResources', { ja: 'この Step に影響する外部の API・データ', en: 'External APIs and data this step affects' }, here.resources.length, 'count');
+    draft.caveats.push(L(lang, {
+      ja: `影響範囲（外部連携）: 他の企業・他の部署 ${p} 件${here.partners.length ? `（${joined(here.partners.map((i) => loc(i.name, lang)))}）` : ''}、外部の API・データ ${r} 件${here.resources.length ? `（${joined(here.resources.map((i) => loc(i.name, lang)))}）` : ''}。この Step の結論が変わると、これらとの調整が必要です。`,
+      en: `Scope of impact (external links): companies or departments: ${p}${here.partners.length ? ` (${joined(here.partners.map((i) => loc(i.name, lang)))})` : ''}; external APIs or data sets: ${r}${here.resources.length ? ` (${joined(here.resources.map((i) => loc(i.name, lang)))})` : ''}. If this step's conclusion changes, coordinate with them.`,
+    }));
+  } else {
+    draft.caveats.push(L(lang, { ja: '影響範囲（外部連携）: この Step に影響する他の企業・他の部署、外部の API・データは登録されていません。', en: 'Scope of impact (external links): no company, department, external API or data set is recorded for this step.' }));
+  }
+  if (unscoped > 0) {
+    const u = x.f('linkUnscoped', { ja: '影響する Step が未指定の外部連携', en: 'External links with no step named' }, unscoped, 'count');
+    draft.caveats.push(L(lang, { ja: `影響する Step が未指定の外部連携が ${u} 件あります。外部連携の画面で Step を指定してください。`, en: `External links with no affected step named: ${u}. Set the steps on the external links screen.` }));
+  }
+}
+
 /** The deterministic brief: the always-available baseline the AI version is compared with. */
 export function buildStepBrief(dash: StepDashboard, ctx: CheckContext, lang: Lang, audience: Audience): StepBrief {
   const x = new Ledger(lang, ctx, audience);
@@ -561,6 +590,7 @@ export function buildStepBrief(dash: StepDashboard, ctx: CheckContext, lang: Lan
   x.f('total', { ja: '完了条件', en: 'Exit criteria' }, dash.progress.total, 'count');
   const build = BUILDERS[dash.step] as Builder<ImprovementStep>;
   const draft = build(dash.detail as DetailOf<ImprovementStep>, x, lang, dash);
+  addLinkScope(draft, dash.step, x, lang, ctx, audience);
   const facts = x.facts;
   const openSteps = openStepsBefore(dash.step, ctx);
   if (openSteps.length) {

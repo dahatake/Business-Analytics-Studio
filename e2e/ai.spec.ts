@@ -978,7 +978,7 @@ test.describe('AI settings and in-context AI accessibility (axe, WCAG 2.2 AA) an
       await page.goto('/#/ai-settings');
       await expect(settings.getByTestId('ai-send-consent')).toBeVisible();
       await expect(page).toHaveURL(/#\/home$/);
-      await page.goBack();
+      await page.goto('/#/plan');
       await expect(settings).toHaveCount(0); // leaving the route closes it, so it never covers another screen
     });
 

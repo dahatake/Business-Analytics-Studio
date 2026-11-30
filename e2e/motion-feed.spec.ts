@@ -4,6 +4,58 @@ import { PARAMS } from '../src/config/params.ts';
 import { open, scan, seedDeviceData, setup } from './helpers.ts';
 
 test.describe('F-3.1.5 motion and sound', () => {
+  test('original BGM loops without signing in and respects the sound controls', async ({ page }) => {
+    await page.route('**/relay/status', (route) => route.fulfill({ json: { entra: { signedIn: false } } }));
+    await page.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+        start.apply(this, args);
+        const ctx = this.context;
+        const buffer = this.buffer;
+        if (!(ctx instanceof AudioContext) || !buffer || !this.loop) return;
+        const data = buffer.getChannelData(0);
+        const peak = data.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+        const signals = { duration: buffer.duration, peak, seam: Math.abs(data[0]! - data[data.length - 1]!) };
+        const html = document.documentElement;
+        html.dataset.bgmScore = JSON.stringify(signals);
+        const analyser = ctx.createAnalyser();
+        this.connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        const observeSignal = () => {
+          analyser.getFloatTimeDomainData(samples);
+          if (samples.some((value) => Math.abs(value) > 0.003)) html.dataset.bgmSignal = 'present';
+          else frame = requestAnimationFrame(observeSignal);
+        };
+        let frame = requestAnimationFrame(observeSignal);
+        this.addEventListener('ended', () => {
+          cancelAnimationFrame(frame);
+          analyser.disconnect();
+          html.dataset.bgmEnded = String(Number(html.dataset.bgmEnded ?? 0) + 1);
+        }, { once: true });
+        html.dataset.bgmStarted = String(Number(html.dataset.bgmStarted ?? 0) + 1);
+      };
+    });
+    await open(page, '/settings', { lang: 'en' });
+    const html = page.locator('html');
+    const bgm = page.getByRole('switch', { name: 'Background music' });
+    await expect(bgm).toBeDisabled();
+    expect(await html.getAttribute('data-bgm-started')).toBeNull();
+    await page.getByTestId('sound-toggle').click();
+    await expect(html).toHaveAttribute('data-bgm-started', '1');
+    await expect(html).toHaveAttribute('data-bgm-signal', 'present');
+    const score = JSON.parse((await html.getAttribute('data-bgm-score'))!) as { duration: number; peak: number; seam: number };
+    expect(score.duration).toBeCloseTo(32 * 60 / 76);
+    expect(score.peak).toBeGreaterThan(0.05);
+    expect(score.peak).toBeLessThan(1);
+    expect(score.seam).toBeLessThan(0.001);
+    await bgm.click();
+    await expect(html).toHaveAttribute('data-bgm-ended', '1');
+    await bgm.click();
+    await expect(html).toHaveAttribute('data-bgm-started', '2');
+    await page.getByTestId('sound-toggle').click();
+    await expect(html).toHaveAttribute('data-bgm-ended', '2');
+  });
+
   test('OS reduced-motion: no opening, data-motion=reduced, animations disabled', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await setup(page, { motion: 'system', skipOpening: false, skipLaunch: true });
@@ -75,13 +127,15 @@ test.describe('F-3.1.5 motion and sound', () => {
     const running = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await open(page, '/', { lang: 'en', motion: 'reduce' });
-    await page.keyboard.press('Control+k');
-    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.goto('/#/ai-settings');
+    await expect(page.getByTestId('ai-settings-dialog')).toBeVisible();
     expect(await running()).toBe(0);
     await page.keyboard.press('Escape');
+    await page.goto('/#/home');
     await page.getByTestId('motion-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
-    await page.keyboard.press('Control+k');
+    await page.goto('/#/ai-settings');
+    await expect(page.getByTestId('ai-settings-dialog')).toBeVisible();
     expect(await running()).toBeGreaterThan(0);
   });
 

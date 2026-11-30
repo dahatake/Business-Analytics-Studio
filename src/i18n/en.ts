@@ -298,9 +298,6 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'flows.tableTitle': 'All flows',
   'flows.volume': 'Volume',
   'flows.empty': 'This Project pack has no material-flow data (it appears once sourced volumes for the same month and unit are available).',
-  'flows.sections': 'Flows and architecture',
-  'flows.section.flow': 'Flows',
-
   'plan.title': 'Initiative plan',
   'plan.subtitle': 'Initiatives per solution and their dependencies (as of {date})',
   'plan.zoom': 'Timeline width',

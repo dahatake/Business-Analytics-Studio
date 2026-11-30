@@ -4,7 +4,7 @@ import {
   FPS_DOWNGRADE_HOLD_MS, FPS_DOWNGRADE_THRESHOLD, FPS_UPGRADE_HOLD_MS, QualityController,
 } from '../src/modules/threed/quality.ts';
 import { angleDelta, flyDurationMs, flyPose } from '../src/modules/threed/flythrough.ts';
-import { buildArchitecture, productLayer } from '../src/modules/threed/architecture.ts';
+import { buildArchitecture, compareArchitecture, productLayer, resolveArchView } from '../src/modules/threed/architecture.ts';
 import { buildArchModel, buildMapModel } from '../src/modules/threed/models.ts';
 import { ancestry, poseFor, type Pose } from '../src/modules/threed/model.ts';
 import { entitiesOf, loadPack } from '../src/data/pack.ts';
@@ -209,6 +209,64 @@ describe('FR-040 architecture from the pack', () => {
     const pack = loadPack({ ...samplePack, extensions: { architecture: { asIs: [{ layer: 'data', name: 'Legacy DB' }] } } });
     const blocks = buildArchitecture('asis', pack).layers.flatMap((l) => l.blocks);
     expect(blocks.map((b) => b.label)).toEqual([{ text: 'Legacy DB' }]);
+  });
+
+  it('aligns only unique names in the same layer and retains names with colliding slugs', () => {
+    const pack = loadPack({ ...samplePack, extensions: { architecture: {
+      asIs: [
+        { layer: 'data', name: 'Shared System' }, { layer: 'data', name: 'Legacy ERP' },
+        { layer: 'data', name: '在庫管理' }, { layer: 'data', name: '顧客管理' },
+        { layer: 'data', name: 'Duplicate' }, { layer: 'data', name: 'Duplicate' },
+        { layer: 'experience', name: 'Layer Shift' },
+      ],
+      toBe: [
+        { layer: 'data', name: ' shared   system ' }, { layer: 'data', name: 'Future ERP' },
+        { layer: 'data', name: '在庫管理' }, { layer: 'data', name: 'Duplicate' },
+        { layer: 'data', name: 'Layer Shift' },
+      ],
+    } } });
+    const asis = buildArchitecture('asis', pack);
+    const tobe = buildArchitecture('tobe', pack);
+    const blocks = asis.layers.flatMap((layer) => layer.blocks);
+    expect(blocks).toHaveLength(7);
+    expect(new Set(blocks.map((block) => block.id)).size).toBe(7);
+    expect(asis.source).toBe('pack');
+    expect(tobe.source).toBe('pack');
+    const result = compareArchitecture(asis, tobe);
+    expect(result.counts).toEqual({ same: 2, asisOnly: 3, tobeOnly: 2, unmatched: 3 });
+    const rows = result.layers.flatMap((layer) => layer.rows);
+    expect(rows.filter((row) => row.status === 'same').map((row) => row.asis?.label)).toEqual([
+      { text: 'Shared System' }, { text: '在庫管理' },
+    ]);
+    expect(rows.filter((row) => row.status === 'unmatched').every((row) => !row.asis || !row.tobe)).toBe(true);
+    expect(rows.find((row) => row.asis?.label && 'text' in row.asis.label && row.asis.label.text === 'Layer Shift')?.status).toBe('asisOnly');
+    expect(rows.find((row) => row.tobe?.label && 'text' in row.tobe.label && row.tobe.label.text === 'Layer Shift')?.status).toBe('tobeOnly');
+  });
+
+  it('does not claim additions or removals when the other side contains unmatchable examples or issues', () => {
+    const asis = buildArchitecture('asis', data);
+    const tobe = buildArchitecture('tobe', data);
+    const result = compareArchitecture(asis, tobe);
+    expect(asis.source).toBe('derived');
+    expect(tobe.source).toBe('derived');
+    expect(result.counts.same).toBe(0);
+    expect(result.counts.asisOnly).toBe(0);
+    expect(result.counts.tobeOnly).toBe(0);
+    expect(result.counts.unmatched).toBeGreaterThan(0);
+    expect(resolveArchView(null, null)).toBe('compare');
+    expect(resolveArchView(null, '3d')).toBe('tobe');
+    expect(resolveArchView('asis', '3d')).toBe('asis');
+    expect(resolveArchView('compare', '3d')).toBe('compare');
+  });
+
+  it('marks duplicate names unmatched even when they occur on only one side', () => {
+    const pack = loadPack({ ...samplePack, extensions: { architecture: {
+      asIs: [{ layer: 'data', name: 'Old' }, { layer: 'data', name: 'Old' }, { layer: 'data', name: 'Only current' }],
+      toBe: [{ layer: 'data', name: 'New' }, { layer: 'data', name: 'New' }, { layer: 'data', name: 'Only future' }],
+    } } });
+    const result = compareArchitecture(buildArchitecture('asis', pack), buildArchitecture('tobe', pack));
+    expect(result.counts).toEqual({ same: 0, asisOnly: 1, tobeOnly: 1, unmatched: 4 });
+    expect(result.layers.flatMap((layer) => layer.rows).filter((row) => row.status === 'unmatched')).toHaveLength(4);
   });
 
   it('the 3D model stacks the layers and keeps every block', () => {

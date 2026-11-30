@@ -2,6 +2,7 @@
 
 .screen-process > * { grid-column: 1 / -1; }
 .screen-process .bp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.screen-process .bp-sections { flex-wrap: wrap; min-width: 0; }
 .bp-statebar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .bp-states { display: flex; flex-wrap: wrap; gap: 4px; }
 .bp-statebar > p { margin: 0; }
@@ -51,11 +52,12 @@
 .bp-lane.is-external .bp-lane-bg { fill: var(--colorNeutralBackground3); }
 .bp-lane-label {
   height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 4px;
-  padding: 8px 10px; border-right: 2px solid var(--colorNeutralStroke1); font-size: 13px; color: var(--colorNeutralForeground1);
-  background: var(--colorNeutralBackground2); outline: none;
+  padding: 8px 10px; border-right: 2px solid var(--colorNeutralStroke1); font-size: 13px; line-height: 1.3; color: var(--colorNeutralForeground1);
+  background: var(--colorNeutralBackground2); outline: none; overflow: hidden;
 }
 .bp-lane.is-external .bp-lane-label { background: var(--colorNeutralBackground4); }
 .bp-lane-label:focus-visible { box-shadow: inset 0 0 0 2px var(--colorStrokeFocus2); }
+.bp-lane-label .bp-side-tag { font-size: 0.85em; line-height: 1.6; }
 .bp-lane-name { font-weight: var(--fontWeightSemibold); line-height: 1.3; overflow-wrap: anywhere; }
 .bp-side-tag {
   display: inline-block; width: fit-content; padding: 0 6px; border-radius: var(--borderRadiusCircular); font-size: 11px; line-height: 18px;
@@ -68,18 +70,22 @@
 
 /* Phases */
 .bp-phase-chevron { fill: var(--colorBrandBackground2); stroke: var(--colorBrandStroke2); }
-.bp-phase-name { fill: var(--colorNeutralForeground1); font-size: 14px; font-weight: 600; }
+/* The phase name wraps inside its chevron and shrinks to fit (FitText), never running into the next phase. */
+.bp-phase-name {
+  width: 100%; height: 100%; box-sizing: border-box; display: flex; align-items: center; overflow: hidden;
+  color: var(--colorNeutralForeground1); font-size: 14px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere;
+}
 .bp-phase-line { stroke: var(--colorNeutralStroke3); stroke-dasharray: 2 6; }
 .bp-phase-block {
   width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5em;
-  padding: 1em; text-align: left; cursor: zoom-in; font: inherit; color: var(--colorNeutralForeground1);
+  padding: 1em; text-align: left; cursor: zoom-in; font-family: inherit; line-height: 1.3; overflow: hidden; overflow-wrap: anywhere; color: var(--colorNeutralForeground1);
   background: color-mix(in srgb, var(--colorNeutralBackground1) 88%, transparent); border: 2px solid var(--colorBrandStroke2);
   border-radius: var(--borderRadiusXLarge); box-shadow: var(--shadow8);
 }
 .bp-phase-block.is-external { cursor: default; border-style: dashed; border-color: var(--colorNeutralStroke1); background: color-mix(in srgb, var(--colorNeutralBackground3) 92%, transparent); box-shadow: none; }
 .bp-phase-block.is-internal:hover { border-color: var(--colorBrandStroke1); }
 .bp-phase-block:focus-visible { outline: 3px solid var(--colorStrokeFocus2); outline-offset: 2px; }
-.bp-pb-name { font-size: 1.35em; font-weight: var(--fontWeightSemibold); }
+.bp-pb-name { font-size: 1.35em; font-weight: var(--fontWeightSemibold); line-height: 1.25; }
 .bp-pb-row { line-height: 1.35; }
 .bp-phase-block .bp-side-tag { font-size: 0.85em; line-height: 1.6; padding: 0 0.5em; }
 
@@ -88,7 +94,7 @@
 .bp-mini.is-external { stroke: var(--colorNeutralStroke1); stroke-dasharray: 6 4; }
 .bp-mini.is-gone { fill: none; stroke: var(--colorNeutralStroke2); stroke-dasharray: 3 4; }
 .bp-card {
-  height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 6px 10px;
+  height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 6px 10px; font-size: 13px; overflow-wrap: anywhere;
   border-radius: var(--borderRadiusLarge); background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1);
   border: 1px solid var(--colorNeutralStroke1); border-left: 4px solid var(--colorBrandStroke1);
   box-shadow: var(--shadow4); cursor: pointer; overflow: hidden; outline: none;
@@ -102,14 +108,16 @@
 .bp-card.is-gone .bp-card-name { text-decoration: line-through; }
 .bp-card.change-new { border-left-color: var(--colorPaletteGreenBorderActive); }
 .bp-card.change-improve { border-left-color: var(--colorPaletteBlueBorderActive); }
-.bp-card-top { display: flex; flex-wrap: nowrap; gap: 3px; min-height: 0; overflow: hidden; white-space: nowrap; }
-.bp-card-name { font-size: 13px; font-weight: var(--fontWeightSemibold); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.bp-card-name.is-small { font-size: 11px; -webkit-line-clamp: 1; }
-.bp-card-lines { display: flex; flex-direction: column; font-size: 9px; line-height: 1.3; color: var(--colorNeutralForeground2); }
-.bp-card-lines > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bp-card-top { display: flex; flex-wrap: wrap; gap: 3px; }
+.bp-card-top:empty { display: none; }
+.bp-card .bp-tag { font-size: 0.77em; line-height: 1.6; }
+/* Card text is never clipped: the whole card shrinks its font instead (FitText); sizes are in em so they shrink together. */
+.bp-card-name { font-size: 1em; font-weight: var(--fontWeightSemibold); line-height: 1.25; }
+.bp-card-name.is-small { font-size: 0.85em; }
+.bp-card-lines { display: flex; flex-direction: column; font-size: 0.7em; line-height: 1.3; color: var(--colorNeutralForeground2); }
 .bp-card-delta { color: var(--colorBrandForeground1); font-weight: var(--fontWeightSemibold); }
 .bp-card-bars { display: flex; flex-direction: column; gap: 2px; margin-top: auto; }
-.bp-card-foot { font-size: 11px; color: var(--colorNeutralForeground2); }
+.bp-card-foot { font-size: 0.85em; line-height: 1.3; color: var(--colorNeutralForeground2); }
 
 .bp-tag {
   display: inline-block; padding: 0 5px; border-radius: var(--borderRadiusSmall); font-size: 10px; line-height: 16px; font-weight: var(--fontWeightSemibold);
@@ -147,7 +155,7 @@
 .bp-loop.is-iteration .bp-loop-path { stroke: var(--colorBrandForeground1); }
 .bp-loop-label {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%; box-sizing: border-box; padding: 2px 8px;
-  border-radius: var(--borderRadiusCircular); font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-radius: var(--borderRadiusCircular); font-size: 11px; line-height: 1.45; white-space: nowrap; overflow: hidden;
   background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1); border: 1px solid var(--colorNeutralStroke1); outline: none;
 }
 .bp-loop-label:focus-visible { box-shadow: 0 0 0 2px var(--colorStrokeFocus2); }

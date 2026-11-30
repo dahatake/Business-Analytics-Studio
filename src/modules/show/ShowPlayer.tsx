@@ -9,6 +9,7 @@ import {
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
 import { loaded } from '../../data/pack.ts';
 import { useSettings } from '../../state/settings.ts';
+import { usePackVersion } from '../../state/packEdits.ts';
 import { useReducedMotion } from '../../state/motion.ts';
 import { sound } from '../../audio/sound.ts';
 import { useUseCases } from '../usecases/store.ts';
@@ -42,6 +43,7 @@ const REACTIONS = [
 function useSlides(program: Program): Slide[] {
   const { t, lang } = useI18n();
   const audience = useSettings((s) => s.audience);
+  const packVersion = usePackVersion((s) => s.version);
   const useCases = useUseCases((s) => s.value);
   return useMemo(() => {
     if (program.kind === 'story') {
@@ -69,7 +71,7 @@ function useSlides(program: Program): Slide[] {
         render: (headingId: string, next: () => void) => <ChapterScene chapter={ch} headingId={headingId} title={title} onSkip={next} />,
       };
     });
-  }, [program, useCases, audience, lang, t]);
+  }, [program, useCases, audience, lang, t, packVersion]);
 }
 
 const FOCUSABLE = 'button:not([disabled]), [href], select, input, textarea, [tabindex]:not([tabindex="-1"])';

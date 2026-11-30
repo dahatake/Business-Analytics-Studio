@@ -257,9 +257,11 @@ test.describe('Use cases and catalog: accessibility and language', () => {
       await page.getByRole('tab', { name: lang === 'ja' ? 'ストーリーボード' : 'Storyboard' }).click();
       await page.getByRole('button', { name: lang === 'ja' ? 'ストーリーボードを作成' : 'Create storyboard' }).click();
       await expect(page.getByTestId('uc-sb-total')).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
       expect(await scan(page)).toEqual([]);
       await page.getByRole('tab', { name: lang === 'ja' ? 'モックアプリ' : 'Mock app' }).click();
       await page.getByRole('button', { name: lang === 'ja' ? 'モックアプリを生成' : 'Generate mock app' }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
       expect(await scan(page)).toEqual([]);
       await page.goto('/#/usecases?uc=new');
       await expect(page.locator('#uc-name')).toBeVisible();

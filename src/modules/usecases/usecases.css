@@ -23,6 +23,30 @@
 .uc-read-aloud a { color: var(--colorBrandForegroundLink); }
 .uc-tab-body { padding-top: 12px; }
 
+.uc-draft-content { display: flex; flex-direction: column; gap: 12px; }
+.uc-draft-content > p { margin: 0; }
+.uc-draft-preview { border: 1px solid var(--colorNeutralStroke2); border-radius: 8px; padding: 16px; }
+.uc-draft-preview > h3 { margin-top: 0; }
+.uc-overview { display: flex; flex-direction: column; gap: 18px; }
+.uc-overview h3 { margin: 0 0 8px; }
+.uc-overview-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.uc-overview-figure { margin: 0; min-width: 0; }
+.uc-illustration { display: block; width: 100%; height: auto; border: 1px solid var(--colorNeutralStroke2); border-radius: 10px; }
+.uc-overview-figure figcaption { color: var(--colorNeutralForeground2); font-size: 12px; margin-top: 6px; }
+.uc-overview-text { white-space: pre-wrap; margin: 0; overflow-wrap: anywhere; }
+.uc-workflow { list-style: none; display: flex; flex-wrap: wrap; align-items: stretch; gap: 24px; padding: 0; margin: 0; }
+.uc-workflow li { position: relative; flex: 1 1 180px; display: flex; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--colorNeutralStroke1); border-radius: 8px; background: var(--colorNeutralBackground2); }
+.uc-workflow li:not(:last-child)::after { content: '→'; position: absolute; right: -21px; top: 50%; transform: translateY(-50%); color: var(--colorNeutralForeground1); }
+.uc-workflow li p { margin: 4px 0 0; color: var(--colorNeutralForeground2); overflow-wrap: anywhere; }
+.uc-workflow-number { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--colorBrandBackground); color: var(--colorNeutralForegroundOnBrand); font-weight: 700; }
+.uc-process-links { margin: 0; padding-left: 20px; }
+@media (max-width: 700px) {
+  .uc-overview-hero { grid-template-columns: 1fr; }
+  .uc-workflow { flex-direction: column; }
+  .uc-workflow li { flex: none; }
+  .uc-workflow li:not(:last-child)::after { content: '↓'; right: auto; left: 18px; top: auto; bottom: -23px; transform: none; }
+}
+
 .uc-editor { display: flex; flex-direction: column; gap: 12px; }
 .uc-steps { border: 1px solid var(--colorNeutralStroke2); border-radius: 8px; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .uc-steps legend { padding: 0 4px; font-weight: 600; }

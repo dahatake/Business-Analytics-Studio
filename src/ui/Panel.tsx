@@ -3,11 +3,11 @@ import { Button, Popover, PopoverSurface, PopoverTrigger, PortalMountNodeProvide
 import { FullScreenMaximize16Regular, FullScreenMinimize16Regular, Info16Regular } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../i18n/index.ts';
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ title, leading, subtitle, actions }: { title: string; leading?: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="page-header">
       <div>
-        <h1 className="page-title">{title}</h1>
+        <h1 className="page-title">{leading && <span className="page-title-leading" aria-hidden="true">{leading}</span>}{title}</h1>
         {subtitle && <p className="page-subtitle">{subtitle}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}

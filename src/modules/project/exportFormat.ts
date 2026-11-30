@@ -6,7 +6,8 @@ import { translate, type Lang, type MessageKey, type Vars } from '../../i18n/cor
 import { loc, type Localizable } from '../../state/text.ts';
 import { ALL_PERSONAS, personaLabel, type Persona } from '../../state/personas.ts';
 import type { Audience } from '../../state/settings.ts';
-import type { UseCase } from '../usecases/store.ts';
+import { useCaseVisible, type UseCase } from '../usecases/store.ts';
+import { UseCasePresentationSchema } from '../usecases/illustration.ts';
 import { computeAnalysis } from './analysis.ts';
 import { categoryKey, describeInsight, fmtScore, methodKey } from './analysisText.ts';
 import { descendantIds, MIN_PER_THEME, themeCounts, treeOrder } from './discussion.ts';
@@ -43,6 +44,9 @@ const UseCaseExportSchema = z.object({
   steps: z.array(z.object({ title: LocalizableSchema, description: LocalizableSchema })),
   effect: LocalizableSchema.optional(),
   relatedIds: z.array(z.string()),
+  status: z.literal('draft').optional(),
+  classification: z.enum(['internal', 'shareable']).optional(),
+  presentation: UseCasePresentationSchema.optional(),
 }).passthrough();
 
 export const ExportBundleSchema = z.object({
@@ -93,7 +97,12 @@ export function prepareExport(src: ExportSource, opts: ExportOptions): PreparedE
     themes = keptThemes;
     records = keptRecords;
   }
-  const useCases = opts.include.useCases ? src.useCases : null;
+  let useCases = opts.include.useCases ? src.useCases : null;
+  if (useCases && opts.audience === 'external') {
+    const visible = useCases.filter((u) => useCaseVisible(u, opts.audience, src.byId));
+    excludedInternal += useCases.length - visible.length;
+    useCases = visible;
+  }
   const relatedIdSet = new Set<string>([...themes.flatMap((t) => t.relatedIds), ...(useCases ?? []).flatMap((u) => u.relatedIds)]);
   let related = [...relatedIdSet].map((id) => src.byId.get(id)).filter((e): e is Entity => !!e && !isNewsDerived(e, src.byId));
   if (opts.audience === 'external') {
@@ -106,7 +115,7 @@ export function prepareExport(src: ExportSource, opts: ExportOptions): PreparedE
   // FR-219: persons in the exported scope (after the confidentiality filter for an external audience).
   const personCount = related.filter((e) => e.kind === 'person').length;
   const internalIncluded = opts.audience === 'internal'
-    ? themes.filter((t) => t.classification === 'internal').length + records.filter((r) => r.classification === 'internal').length + related.filter((e) => e.classification === 'internal').length
+    ? themes.filter((t) => t.classification === 'internal').length + records.filter((r) => r.classification === 'internal').length + related.filter((e) => e.classification === 'internal').length + (useCases?.filter((u) => u.classification === 'internal').length ?? 0)
     : 0;
   const keep = new Set(related.map((e) => e.id));
   const bundle: ExportBundle = {
@@ -245,6 +254,12 @@ export function toMarkdown(b: ExportBundle, aiUsage?: TokenSummary): string {
     if (!b.useCases.length) out.push(tr('proj.md.none'), '');
     for (const u of b.useCases) {
       out.push(`### ${esc(L(u.name))}`, '', esc(L(u.summary)), '');
+      if (u.status === 'draft') out.push(`**${tr('uc.origin.draft')}**`, '');
+      if (u.presentation) {
+        out.push(`#### ${tr('uc.overview.executive')}`, '', esc(L(u.presentation.executiveSummary)), '');
+        out.push(`#### ${tr('uc.overview.narrative')}`, '', esc(L(u.presentation.narrative)), '');
+        out.push(`${tr('uc.ai.imageDescription')}: ${esc(L(u.presentation.illustration.alt))}`, '');
+      }
       out.push(`- ${tr('proj.md.persona')}: ${tr(personaLabel(u.persona as Parameters<typeof personaLabel>[0]))}`);
       u.steps.forEach((s, i) => out.push(`${i + 1}. ${esc(L(s.title))}: ${esc(L(s.description))}`));
       if (u.effect) out.push('', `${tr('proj.md.effect')}: ${esc(L(u.effect))}`);

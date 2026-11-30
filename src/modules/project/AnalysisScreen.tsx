@@ -17,12 +17,12 @@ import { loc } from '../../state/text.ts';
 import { useSettings } from '../../state/settings.ts';
 import { replaceQuery, useRoute } from '../../state/router.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
-import { useUseCases } from '../usecases/store.ts';
+import { useCaseVisible, useUseCases } from '../usecases/store.ts';
 import { AiProgress } from '../ai/AiProgress.tsx';
 import { analysisDraftBaseline, approveAnalysisDraft, categoriesOf, categoryWeight, clampScore, computeAnalysis, newAnalysis, shownMethodsOf, validateItems, WEIGHT_MAX, WEIGHT_MIN, SCORE_MAX, SCORE_MIN } from './analysis.ts';
 import { itemKey, relatedItems, type Link, type LinkSelection } from './analysisLinks.ts';
 import { evidenceLinks, overviewFacts, scoreAllSteps, targetsOfItem, type ScoredTarget } from './analysisTargets.ts';
-import { AnalysisTargets, TargetOverview, type TargetSelection } from './AnalysisTargets.tsx';
+import { AnalysisTargets, targetDisplayName, TargetOverview, type TargetSelection } from './AnalysisTargets.tsx';
 import { categoryKey, describeInsight, fmtScore, methodDescKey, methodKey } from './analysisText.ts';
 import { AnalysisViewer, type LinkView, type Viewer } from './AnalysisViewer.tsx';
 import { AuthorBadge, BackToHome, MockBadge, ScrollRegion } from './common.tsx';
@@ -97,7 +97,9 @@ function AnalysisTab({ layout }: { layout: Layout }) {
   const { step: currentStep } = useActiveProject();
   const [step, setStep] = useState<ImprovementStep>(currentStep);
   const packVersion = usePackVersion((s) => s.version);
-  const useCases = useUseCases((s) => s.value);
+  const allUseCases = useUseCases((s) => s.value);
+  const audience = useSettings((s) => s.audience);
+  const useCases = useMemo(() => allUseCases.filter((u) => useCaseVisible(u, audience, loaded.byId)), [allUseCases, audience, packVersion]);
   const kpis = useScopeKpis().kpis;
 
   const toggleMethod = (m: MethodId) => set((v) => {
@@ -168,9 +170,9 @@ function AnalysisTab({ layout }: { layout: Layout }) {
       const e = getEntity(id);
       if (e) return loc(e.name, lang);
       const x = targetById.get(id);
-      return x ? loc(x.name, lang) : id;
+      return x ? targetDisplayName(x, lang, t) : id;
     },
-  }), [sel, target, related, toggle, clear, lang, targetById]);
+  }), [sel, target, related, toggle, clear, lang, t, targetById]);
 
   useEffect(() => {
     if (!sel && !target) return undefined;
@@ -204,7 +206,7 @@ function AnalysisTab({ layout }: { layout: Layout }) {
               <span className="proj-link-status-text">
                 {sel
                   ? t('proj.link.status', { label: selLabel, count: related.size, other: otherCount })
-                  : t('proj.link.statusTarget', { name: target ? loc(target.name, lang) : '', step: target ? t(`proj.step.${target.step}`) : '', count: related.size })}
+                  : t('proj.link.statusTarget', { name: target ? targetDisplayName(target, lang, t) : '', step: target ? t(`proj.step.${target.step}`) : '', count: related.size })}
               </span>
               <span className="proj-link-legend" aria-hidden>
                 <span className="proj-link-hint same"><Link16Regular /></span>{t('proj.link.legendSame')}

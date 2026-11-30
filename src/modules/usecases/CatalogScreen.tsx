@@ -1,9 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Select, ToggleButton } from '@fluentui/react-components';
 import { ArrowUpload20Regular, Delete20Regular, TaskListAdd20Regular } from '@fluentui/react-icons';
-import { getEntity } from '../../data/pack.ts';
+import { getEntity, loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
+import { usePackVersion } from '../../state/packEdits.ts';
 import { PERSONA_VIEWS, personaLabel, type PersonaView } from '../../state/personas.ts';
+import { useSettings } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
@@ -13,8 +15,8 @@ import {
 } from './catalog.ts';
 import { buildClusters, deriveDataModel, isSimplified, linkKey, totalColumns, VIEWER_MAX_COLUMNS, VIEWER_MAX_ENTITIES, ZOOM_FOR, type DataEntity } from './catalogModel.ts';
 import { DataViewer } from './DataViewer.tsx';
-import { addMissingToTodos, toggleLink, useCatalogLinks, useTodos } from './links.ts';
-import { useUseCases, type UseCase } from './store.ts';
+import { addMissingToTodos, catalogTodoVisible, toggleLink, useCatalogLinks, useTodos } from './links.ts';
+import { useCaseVisible, useUseCases, type UseCase } from './store.ts';
 import { hasWebGL } from './viewerLayout.ts';
 import './usecases.css';
 
@@ -39,7 +41,10 @@ function CategoryMark({ category }: { category: ReconCategory }) {
 /** /catalog — FR-159〜162, FR-169〜172: data entities, entity × use case links, company catalog reconciliation, data viewer. */
 export function CatalogScreen() {
   const { t, lang, fmt } = useI18n();
-  const useCases = useUseCases((s) => s.value);
+  const allUseCases = useUseCases((s) => s.value);
+  const audience = useSettings((s) => s.audience);
+  const packVersion = usePackVersion((s) => s.version);
+  const useCases = useMemo(() => allUseCases.filter((u) => useCaseVisible(u, audience, loaded.byId)), [allUseCases, audience, packVersion]);
   const storedCatalog = useCatalogImport((s) => s.value);
   const scope = useCatalogImport((s) => s.scope);
   const catalog = useMemo(() => catalogForScope(storedCatalog, scope), [storedCatalog, scope]);
@@ -99,7 +104,7 @@ export function CatalogScreen() {
     setTodoMsg(added > 0 ? t('uc.todo.added', { n: added }) : t('uc.todo.none'));
   };
 
-  const catalogTodos = todos.filter((x) => x.key.startsWith('catalog:'));
+  const catalogTodos = todos.filter((x) => x.key.startsWith('catalog:') && catalogTodoVisible(x, audience, loaded.byId));
   const shownRows = rows.filter((r) => filter === 'all' || r.category === filter);
   const showDescription = persona !== 'field';
   const showColumns = persona !== 'executive';
@@ -233,7 +238,11 @@ export function CatalogScreen() {
               <thead>
                 <tr>
                   <th scope="col">{t('uc.entities.col.name')}</th>
-                  {useCases.map((u) => <th key={u.id} scope="col" className="uc-matrix-head">{loc(u.name, lang)}</th>)}
+                  {useCases.map((u) => (
+                    <th key={u.id} scope="col" className="uc-matrix-head">
+                      {loc(u.name, lang)} {u.status === 'draft' && <Badge appearance="outline" size="small">{t('uc.origin.draft')}</Badge>}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -244,7 +253,8 @@ export function CatalogScreen() {
                       const derived = model.derivedLinks.has(linkKey(e.id, u.id));
                       const on = explicit.some((x) => x.entityId === e.id && x.useCaseId === u.id);
                       if (derived) return <td key={u.id} className="uc-cell-derived"><span className="uc-derived-mark" aria-hidden="true">◆</span>{t('uc.matrix.derived')}</td>;
-                      const vars = { entity: loc(e.name, lang), usecase: loc(u.name, lang) };
+                      const name = loc(u.name, lang);
+                      const vars = { entity: loc(e.name, lang), usecase: u.status === 'draft' ? `${name} (${t('uc.origin.draft')})` : name };
                       return (
                         <td key={u.id}>
                           <Button
@@ -374,7 +384,12 @@ function EntityDetail({ entity, useCases, derived, category }: { entity: DataEnt
           <h3 className="subhead">{t('uc.detail.links')}</h3>
           {useCases.length === 0 ? <p className="muted">{t('uc.detail.noLinks')}</p> : (
             <ul>
-              {useCases.map((u) => <li key={u.id}>{loc(u.name, lang)} <Badge appearance="tint" size="small">{derived(u) ? t('uc.matrix.derived') : t('uc.matrix.explicit')}</Badge></li>)}
+              {useCases.map((u) => (
+                <li key={u.id}>
+                  {loc(u.name, lang)} {u.status === 'draft' && <Badge appearance="outline" size="small">{t('uc.origin.draft')}</Badge>}{' '}
+                  <Badge appearance="tint" size="small">{derived(u) ? t('uc.matrix.derived') : t('uc.matrix.explicit')}</Badge>
+                </li>
+              ))}
             </ul>
           )}
           {category && <p>{t('uc.detail.catalog', { cat: t(`uc.recon.cat.${category}`) })}</p>}

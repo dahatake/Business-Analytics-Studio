@@ -1,22 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, card, open, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, card, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { samplePack } from '../src/data/sample.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
-/** The 3D views live embedded in the map screen and in the architecture section of the material flow (business process screen). */
-const ROUTES = { map: '/map?mode=3d', arch: '/process?tab=material&section=architecture&mode=3d' } as const;
-const ARCH_2D = '/process?tab=material&section=architecture';
+/** The 3D views live in the map screen and the architecture tab of the business process screen. */
+const ROUTES = { map: '/map?mode=3d', arch: '/process?tab=architecture&mode=3d' } as const;
+const ARCH_2D = '/process?tab=architecture';
 const TABS = Object.keys(ROUTES) as (keyof typeof ROUTES)[];
-
-async function scan(page: Page, scope?: string) {
-  // @axe-core/playwright is typed against a different playwright-core copy than @playwright/test (alpha); runtime objects are identical.
-  const builder = new AxeBuilder({ page } as unknown as ConstructorParameters<typeof AxeBuilder>[0]).withTags(TAGS)
-    // Fluent UI's focus manager (Tabster) injects aria-hidden focus-redirect sentinels at <body>; known axe false positive.
-    .exclude('[data-tabster-dummy]');
-  if (scope) builder.include(scope);
-  const result = await builder.analyze();
-  return result.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.slice(0, 3).map((n) => n.target.join(' ')) }));
-}
 
 const canvas = (page: Page) => page.getByTestId('td-canvas');
 const viewport = (page: Page) => page.getByTestId('td-viewport');
@@ -53,13 +44,22 @@ test.describe('Contextual 2D / 3D views', () => {
     await expect(page.getByTestId('td-quality')).toHaveValue('low');
   });
 
-  test('architecture is on flows, also on a narrow screen', async ({ page }) => {
+  test('architecture is a peer of the process, table and material tabs, also on a narrow screen', async ({ page }) => {
     await page.setViewportSize({ width: 700, height: 900 });
     await open(page, '/flows', { lang: 'en' });
     await expect(page.getByTestId('sankey-panel')).toBeVisible();
-    await page.getByRole('tab', { name: 'Architecture', exact: true }).click();
+    const tabs = page.getByTestId('bp-tab-architecture').locator('..');
+    await expect(tabs.getByRole('tab')).toHaveCount(4);
+    await page.getByTestId('bp-tab-architecture').click();
+    await expect(page.getByTestId('bp-tab-architecture')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('td-arch-switch')).toBeVisible();
     await expect(page.getByTestId('td-2d')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Compare (2D)' })).toBeChecked();
+    await expect(page.getByTestId('td-arch-comparison')).toContainText('not an inventory of actual systems');
+    const sampleLayer = page.getByTestId('td-compare-layer-experience');
+    await expect(sampleLayer).toContainText('lists below are independent');
+    await expect(sampleLayer.locator('tr[data-status="unpaired"] td').nth(0).locator('button').first()).toBeVisible();
+    await expect(sampleLayer.locator('tr[data-status="unpaired"] td').nth(1).locator('button').first()).toBeVisible();
     await page.getByRole('radio', { name: 'AsIs (current)' }).check();
     await expect(page.getByTestId('td-table')).toContainText('Spreadsheets and email');
     await page.getByRole('radio', { name: 'ToBe (future)' }).check();
@@ -71,9 +71,9 @@ test.describe('Contextual 2D / 3D views', () => {
     await firstFrame(page);
     await page.getByRole('radio', { name: '2D', exact: true }).check();
     await expect(page.getByTestId('td-2d')).toBeVisible();
-    await page.getByTestId('flow-sections').getByRole('tab', { name: 'Flows', exact: true }).click();
+    await page.getByTestId('bp-tab-material').click();
     await expect(page.locator('.sankey-link')).toHaveCount(19);
-    await page.getByRole('tab', { name: 'Architecture', exact: true }).click();
+    await page.getByTestId('bp-tab-architecture').click();
     expect(await scan(page)).toEqual([]);
     await page.emulateMedia({ forcedColors: 'active' });
     // Legacy app chrome has separate high-contrast findings; verify the changed control here.
@@ -89,6 +89,8 @@ test.describe('Contextual 2D / 3D views', () => {
       } as typeof original;
     });
     await open(page, '/process?tab=material&section=architecture&mode=3d', { lang: 'en' });
+    await expect(page).toHaveURL(/tab=architecture/);
+    await expect(page).not.toHaveURL(/section=architecture/);
     await expect(page.getByRole('radio', { name: '3D', exact: true })).toBeDisabled();
     await expect(page.getByRole('radio', { name: '2D', exact: true })).toBeChecked();
     await expect(page.getByText('3D (WebGL) is not available in this environment, so the 2D view is shown.')).toBeVisible();
@@ -96,6 +98,133 @@ test.describe('Contextual 2D / 3D views', () => {
     await page.getByRole('radio', { name: 'AsIs (current)' }).check();
     await expect(page.getByTestId('td-table')).toContainText('Spreadsheets and email');
     expect(await scan(page, '.contextual-scene')).toEqual([]);
+  });
+
+  test('compares pack names without inventing changes and keeps selection across 2D and 3D', async ({ page }) => {
+    await open(page, ARCH_2D, { lang: 'en' });
+    const createdAt = '2026-11-30T00:00:00.000Z';
+    const pack = {
+      ...samplePack, packId: 'architecture-fixture', isSample: false, flows: [],
+      extensions: { architecture: {
+        asIs: [
+          { layer: 'data', name: 'Shared Platform' },
+          { layer: 'data', name: 'Legacy reporting service with a long descriptive name' },
+        ],
+        toBe: [
+          { layer: 'data', name: ' shared   platform ' },
+          { layer: 'data', name: 'Future analytics platform' },
+        ],
+      } },
+    };
+    await seedDeviceData(page, {
+      'bas.projects': JSON.stringify({ version: 1, state: {
+        companies: [{ id: 'co-arch', name: 'Architecture fixture', createdAt }],
+        projects: [{ id: 'pj-arch', companyId: 'co-arch', name: 'Comparison', createdAt, step: 'asis' }],
+        target: { kind: 'project', projectId: 'pj-arch' }, lastProjectId: 'pj-arch', demoStep: 'asis',
+      } }),
+      'bas.packs.index': JSON.stringify({ 'pj-arch': {
+        projectId: 'pj-arch', packId: pack.packId, company: pack.company, isSample: false,
+        entities: pack.entities.length, importedAt: createdAt, files: ['synthetic.json'],
+      } }),
+      'bas.binary.pack.pj-arch': JSON.stringify(pack),
+    });
+    await page.reload();
+    const comparison = page.getByTestId('td-arch-comparison');
+    await expect(comparison).toBeVisible();
+    await expect(page.getByTestId('td-breadcrumb')).toContainText('Compare (2D)');
+    await expect(page.getByTestId('td-breadcrumb')).not.toContainText('ToBe (future)');
+    await expect(comparison).toContainText('does not prove adoption, retirement or a change in function');
+    await expect(page.getByTestId('td-compare-count-same')).toContainText('1');
+    await expect(page.getByTestId('td-compare-count-asisOnly')).toContainText('1');
+    await expect(page.getByTestId('td-compare-count-tobeOnly')).toContainText('1');
+    await expect(page.getByTestId('td-compare-count-unmatched')).toContainText('0');
+    const shared = comparison.locator('tr[data-status="same"]');
+    await expect(shared).toHaveCount(1);
+    const unpaired = comparison.locator('tr[data-status="unpaired"]');
+    await expect(unpaired).toHaveCount(1);
+    await expect(unpaired.locator('td').nth(0)).toContainText('Legacy reporting service');
+    await expect(unpaired.locator('td').nth(1)).toContainText('Future analytics platform');
+    const before = shared.locator('[data-td-id="blk-asis-shared-platform"]');
+    const after = shared.locator('[data-td-id="blk-tobe-shared-platform"]');
+    expect(Math.abs((await before.boundingBox())!.y - (await after.boundingBox())!.y)).toBeLessThanOrEqual(1);
+    await before.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('td-selected-name')).toHaveText('Shared Platform');
+    await expect(page.getByTestId('td-breadcrumb')).toContainText('Shared Platform');
+    await expect(before).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByRole('radio', { name: '3D', exact: true }).check();
+    await firstFrame(page);
+    await expect(page.getByRole('radio', { name: 'AsIs (current)' })).toBeChecked();
+    await expect(viewport(page)).toHaveAttribute('data-selected', 'blk-asis-shared-platform');
+    await page.getByRole('radio', { name: '2D', exact: true }).check();
+    await expect(page.locator('[data-td-id="blk-asis-shared-platform"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('radio', { name: 'Compare (2D)' }).check();
+
+    await after.click();
+    await page.getByRole('radio', { name: '3D', exact: true }).check();
+    await firstFrame(page);
+    await expect(page.getByRole('radio', { name: 'ToBe (future)' })).toBeChecked();
+    await expect(viewport(page)).toHaveAttribute('data-selected', 'blk-tobe-shared-platform');
+    await page.getByRole('radio', { name: '2D', exact: true }).check();
+    await page.getByRole('radio', { name: 'Compare (2D)' }).check();
+    await page.getByRole('radio', { name: '3D', exact: true }).check();
+    await firstFrame(page);
+    await expect(page.getByRole('radio', { name: 'ToBe (future)' })).toBeChecked();
+    await expect(viewport(page)).toHaveAttribute('data-selected', '');
+    await page.getByRole('radio', { name: '2D', exact: true }).check();
+    await page.getByRole('radio', { name: 'Compare (2D)' }).check();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect(comparison).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    for (const tab of await page.getByRole('tab').all()) {
+      const bounds = await tab.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+    }
+    for (const option of await page.getByTestId('td-arch-switch').locator('.fui-Radio').all()) {
+      const bounds = await option.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+    }
+    expect(await scan(page, '.contextual-scene')).toEqual([]);
+    await page.emulateMedia({ forcedColors: 'active' });
+    await comparison.locator('.td-compare-intro').scrollIntoViewIfNeeded();
+    const canvasText = await comparison.evaluate((root) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'CanvasText';
+      root.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    await expect(comparison.locator('.td-compare-intro')).toHaveCSS('color', canvasText);
+    await before.click();
+    await expect(before).toHaveAttribute('aria-pressed', 'true');
+    await expect(before).toHaveCSS('outline-style', 'solid');
+    // axe reads the unforced -webkit-text-fill-color rather than the system color actually painted.
+    const forcedResults = await new AxeBuilder({ page } as unknown as ConstructorParameters<typeof AxeBuilder>[0])
+      .withTags(TAGS).include('[data-testid="td-arch-comparison"]').disableRules(['color-contrast']).analyze();
+    expect(forcedResults.violations.map((v) => v.id)).toEqual([]);
+
+    // The architecture and material tabs remain reachable even when this pack has no workflow.
+    await page.emulateMedia({ forcedColors: 'none' });
+    await page.getByTestId('bp-tab-map').click();
+    await expect(page.getByTestId('bp-empty')).toBeVisible();
+    await page.getByTestId('bp-tab-material').click();
+    await expect(page.getByTestId('flows-empty')).toBeVisible();
+    await page.getByTestId('bp-tab-architecture').click();
+    await expect(comparison).toBeVisible();
+    await page.getByTestId('bp-tab-map').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('bp-tab-architecture')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(comparison).toBeVisible();
   });
 
   test('unavailable WebGL returns to the native map with an explained disabled 3D option', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Badge, Button, Tooltip } from '@fluentui/react-components';
-import { ChevronDown20Regular } from '@fluentui/react-icons';
+import { Badge, Tooltip } from '@fluentui/react-components';
 import { useI18n } from '../i18n/index.ts';
+import { CollapsePanel, CollapseToggle } from './Collapsible.tsx';
 import { useDeferredCheckContext } from '../modules/project/deliverablesUi.tsx';
 import { OutcomeDetail, OutcomeSummaryCard, outcomeSignature, useOutcomeItems, type OutcomeItem } from '../modules/project/OutcomeCards.tsx';
 import { outcomeHref } from '../modules/project/simulationHref.ts';
@@ -81,7 +81,7 @@ function useChangeMarks(signatures: ReadonlyMap<string, string>): Marks {
 function StripCard({ item, index, change, gen, audience }: { item: OutcomeItem; index: number; change: Change | undefined; gen: number; audience: Audience }) {
   const { t } = useI18n();
   return (
-    <li className="outcome-strip-item" style={{ '--i': index } as CSSProperties} data-change={change} data-testid={`outcome-item-${item.key}`}>
+    <li className="outcome-strip-item collapse-item" style={{ '--i': index } as CSSProperties} data-change={change} data-testid={`outcome-item-${item.key}`}>
       <Tooltip
         content={{ children: <OutcomeDetail item={item} audience={audience} testId={`outcome-popup-${item.key}`} />, className: 'outcome-popup' }}
         relationship="description"
@@ -136,48 +136,34 @@ export function ExpectedOutcomesBar() {
       <div className="business-outcomes-bar" role="region" aria-label={t('proj.outcomes.title')} data-testid="business-outcomes">
         <strong className="business-outcomes-title chrome-section-label">{t('proj.outcomes.title')}</strong>
         <OutcomePreview highlight={highlight} audience={audience} />
-        <Button
-          size="small"
-          appearance="subtle"
+        <CollapseToggle
+          open={open}
+          controls={stripId}
+          label={t(open ? 'proj.outcomes.collapse' : 'proj.outcomes.expand')}
+          onToggle={() => setOpen(!open)}
+          testId="outcomes-expand"
           className="outcomes-toggle"
-          icon={<ChevronDown20Regular className="outcomes-toggle-icon" />}
-          aria-expanded={open}
-          aria-controls={stripId}
-          data-open={open}
-          onClick={() => setOpen(!open)}
-          data-testid="outcomes-expand"
         >
-          {t(open ? 'proj.outcomes.collapse' : 'proj.outcomes.expand')}
           <span key={items.length} className="outcomes-count">{t('proj.outcomes.count', { n: items.length })}</span>
-        </Button>
+        </CollapseToggle>
         <span className="visually-hidden" role="status">{marks.byKey.size ? t('proj.outcomes.announce', { changed, added }) : ''}</span>
       </div>
-      <div
-        id={stripId}
-        className="outcome-strip"
-        data-open={open}
-        data-testid="outcomes-strip"
-        role="region"
-        aria-label={t('proj.outcomes.listLabel')}
-        inert={!open}
-      >
-        <div className="outcome-strip-inner">
-          <div className="outcome-strip-body">
-            <p className="outcome-strip-intro">{t('proj.outcomes.intro')}</p>
-            {items.length > 0
-              ? (
-                <div className="outcome-strip-scroll" ref={scrollRef} tabIndex={open ? 0 : undefined}>
-                  <ul className="outcome-strip-list">
-                    {items.map((item, index) => (
-                      <StripCard key={item.key} item={item} index={index} change={marks.byKey.get(item.key)} gen={marks.gen} audience={audience} />
-                    ))}
-                  </ul>
-                </div>
-              )
-              : <p role="status">{t('proj.outcomes.noData')}</p>}
-          </div>
+      <CollapsePanel id={stripId} className="outcome-strip" open={open} testId="outcomes-strip" label={t('proj.outcomes.listLabel')}>
+        <div className="outcome-strip-body">
+          <p className="outcome-strip-intro">{t('proj.outcomes.intro')}</p>
+          {items.length > 0
+            ? (
+              <div className="outcome-strip-scroll" ref={scrollRef} tabIndex={open ? 0 : undefined}>
+                <ul className="outcome-strip-list">
+                  {items.map((item, index) => (
+                    <StripCard key={item.key} item={item} index={index} change={marks.byKey.get(item.key)} gen={marks.gen} audience={audience} />
+                  ))}
+                </ul>
+              </div>
+            )
+            : <p role="status">{t('proj.outcomes.noData')}</p>}
         </div>
-      </div>
+      </CollapsePanel>
       <FeedLatencyRecorder />
     </>
   );

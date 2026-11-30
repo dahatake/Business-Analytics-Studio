@@ -11,7 +11,7 @@ Each feature module owns only its own files:
 | workspace | `src/modules/workspace/` | `ws.` | `/workspace` → `WorkspaceScreen.tsx` |
 | show | `src/modules/show/` | `show.` | `/show` → `ShowScreen.tsx` |
 | ink | `src/modules/ink/` | `ink.` | `/board` → `BoardScreen.tsx` |
-| threed | `src/modules/threed/` | `td.` | No standalone screen. `ContextualScene` embeds the 3D map (`/map`) and the as-is/to-be architecture (material flow tab of `/process`). |
+| threed | `src/modules/threed/` | `td.` | No standalone screen. `ContextualScene` embeds the 3D map (`/map`) and the as-is/to-be architecture (the peer architecture tab of `/process`). |
 | process | `src/modules/process/` | `bp.` | `/process` → `ProcessScreen.tsx` (business process, FR-380; data in `extensions.workflow`, project edits in the scoped store `process.workflow`) |
 | aifirst | `src/modules/aifirst/` | `aif.` | `/aifirst` → `AiFirstScreen.tsx` (AI First Analytics, FR-386; data in `extensions.aiPlatform`, project assessments in the scoped store `aifirst.platform`) |
 | project | `src/modules/project/` | `proj.`, `dlv.` (step deliverables), `ck.` (step decision view and what-if) | `/home`, `/projects`, `/analysis`, `/discussion`, `/deliverables` |
@@ -20,6 +20,10 @@ Each feature module owns only its own files:
 | ops | `src/modules/ops/`, `scripts/`, `docs/integration-catalog.md` | `ops.` | `/integrations`, `/brand` |
 
 Also owned by each module: `src/i18n/modules/<prefix>.ja.ts` / `.en.ts`, tests named `tests/<module>*.test.ts`, E2E specs named `e2e/<module>*.spec.ts`, and an optional stylesheet `src/modules/<module>/<module>.css` imported by the module's own files.
+
+The architecture tab defaults to a 2D side-by-side comparison by layer. Only unique normalized names in the same layer are matched; duplicates, issues and generic examples remain unmatched, and a one-sided name is not evidence of adoption or removal. Unpaired items are shown as independent side-by-side lists, not corresponding rows. Labels distinguish pack data from derived examples. Individual views retain 2D/3D and connection lines; selecting 3D from comparison opens the selected item's state, or To-Be if nothing is selected. Legacy `/flows?section=architecture` and `/process?tab=material&section=architecture` links resolve to the architecture tab.
+
+The side-by-side choice is informed by [Archambault et al. (2011)](https://doi.org/10.1109/TVCG.2010.78): small multiples were faster in their dynamic-graph experiment, but animation was more accurate for some added-node/edge tasks. This is a design rationale, not a usability result for this app.
 
 ### Simulation workbench
 

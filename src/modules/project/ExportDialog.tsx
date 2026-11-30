@@ -9,6 +9,7 @@ import { loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import { currentScope } from '../../state/projects.ts';
+import { usePackVersion } from '../../state/packEdits.ts';
 import { useSettings, type Audience } from '../../state/settings.ts';
 import { TokenTable } from '../ai/AiCommon.tsx';
 import { useUseCases } from '../usecases/store.ts';
@@ -37,6 +38,7 @@ function ExportSurface({ presetTheme, onClose }: { presetTheme: string | null; o
   const kpi = useScopeKpis();
   const analysis = useAnalyses((s) => s.value);
   const useCases = useUseCases((s) => s.value);
+  const packVersion = usePackVersion((s) => s.version);
   const names = useTargetNames();
   const [themeId, setThemeId] = useState<string | null>(presetTheme && discussion.themes.some((x) => x.id === presetTheme) ? presetTheme : null);
   const [include, setInclude] = useState({ kpi: true, analysis: true, useCases: true });
@@ -50,7 +52,7 @@ function ExportSurface({ presetTheme, onClose }: { presetTheme: string | null; o
 
   const prepared = useMemo(
     () => prepareExport({ company: names.company, project: names.project, data: { discussion, kpi, analysis }, useCases, byId: loaded.byId, now }, { lang, audience, themeId, include }),
-    [names.company, names.project, discussion, kpi, analysis, useCases, now, lang, audience, themeId, include],
+    [names.company, names.project, discussion, kpi, analysis, useCases, now, lang, audience, themeId, include, packVersion],
   );
   const content = format === 'markdown' ? toMarkdown(prepared.bundle, aiUsage) : toJson(prepared.bundle);
   const defaultName = defaultFileName(names.company, names.project, now, 'discussion', format);

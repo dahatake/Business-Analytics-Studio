@@ -1,6 +1,7 @@
 import type { Lang } from '../../i18n/core.ts';
 import { IMPROVEMENT_STEPS, type ImprovementStep } from '../../state/projects.ts';
 import { loc } from '../../state/text.ts';
+import { isConfirmedUseCase } from '../usecases/store.ts';
 import {
   criterionMet, evaluateStep, progressOf, pursuedIssues, qualificationOf, STEP_DEFS, unresolvedApprovals,
   type CheckContext, type DeliverableData, type Handoff, type HandoffItem, type SignOff,
@@ -56,7 +57,7 @@ export function stepItems(step: ImprovementStep, ctx: CheckContext, lang: Lang):
       }), ...fields];
     case 'tobe':
       return [
-        ...ctx.useCases.filter((u) => u.origin === 'registered').map((u) => {
+        ...ctx.useCases.filter(isConfirmedUseCase).map((u) => {
           const { updatedAt: _at, ...content } = u;
           return item('usecase', u.id, loc(u.name, lang), content);
         }),

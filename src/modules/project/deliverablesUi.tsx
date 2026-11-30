@@ -1,9 +1,9 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Badge, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, ProgressBar,
 } from '@fluentui/react-components';
 import {
-  CheckmarkCircle20Filled, ChevronDown20Regular, ChevronUp20Regular, DatabaseSearch20Regular, DocumentText20Regular, ErrorCircle20Regular, Sparkle20Regular,
+  CheckmarkCircle20Filled, DatabaseSearch20Regular, DocumentText20Regular, ErrorCircle20Regular, Sparkle20Regular,
 } from '@fluentui/react-icons';
 import { AiLiveError, preflight, type AiResponse } from '../../ai/client.ts';
 import { PARAMS } from '../../config/params.ts';
@@ -15,7 +15,8 @@ import { useSettings } from '../../state/settings.ts';
 import { commitPackChanges, usePackVersion } from '../../state/packEdits.ts';
 import { loc } from '../../state/text.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
-import { useUseCases } from '../usecases/store.ts';
+import { CollapsePanel, CollapseToggle } from '../../ui/Collapsible.tsx';
+import { useCaseVisible, useUseCases } from '../usecases/store.ts';
 import { catalogForScope, useCatalogImport } from '../usecases/catalog.ts';
 import { reasonKey, TokensInline } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiActivity, type AiStage } from '../ai/AiProgress.tsx';
@@ -55,7 +56,8 @@ export function useCheckContext(): AppCheckContext {
   const kpiValue = useKpis((s) => s.value);
   const kpiScope = useKpis((s) => s.scope);
   const analysis = useAnalyses((s) => s.value);
-  const useCases = useUseCases((s) => s.value);
+  const allUseCases = useUseCases((s) => s.value);
+  const audience = useSettings((s) => s.audience);
   const raw = useDeliverables((s) => s.value);
   const rawStrategy = useStrategy((s) => s.value);
   const isDemo = useProjects((s) => s.target.kind === 'demo');
@@ -65,13 +67,15 @@ export function useCheckContext(): AppCheckContext {
   const alignments = project?.alignments;
   const storedCatalog = useCatalogImport((s) => s.value);
   const catalogScope = useCatalogImport((s) => s.scope);
-  const deps = [loaded, packOrigin, packVersion, discussion, kpiValue, kpiScope, analysis, useCases, raw, rawStrategy, isDemo, companyId, anchorVersion, alignments, storedCatalog, catalogScope];
+  const deps = [loaded, packOrigin, packVersion, discussion, kpiValue, kpiScope, analysis, allUseCases, audience, raw, rawStrategy, isDemo, companyId, anchorVersion, alignments, storedCatalog, catalogScope];
   return useMemo(() => {
     const shared = sharedCheckContext;
     if (shared && shared.deps.length === deps.length && shared.deps.every((d, i) => Object.is(d, deps[i]))) return shared.ctx;
     const catalog = catalogForScope(storedCatalog, catalogScope)?.items;
     const ctx: AppCheckContext = {
-      pack: loaded, discussion, kpi: kpisForScope(kpiValue, kpiScope), analysis, useCases, deliverables: normalizeDeliverables(raw), today: isDemo ? PARAMS.asOfDate : todayIn(),
+      pack: loaded, discussion, kpi: kpisForScope(kpiValue, kpiScope), analysis,
+      useCases: allUseCases.filter((u) => useCaseVisible(u, audience, loaded.byId)),
+      deliverables: normalizeDeliverables(raw), today: isDemo ? PARAMS.asOfDate : todayIn(),
       strategy: normalizeStrategy(rawStrategy), objectives: companyObjectives(companyId),
       projectObjectiveIds: [...new Set((alignments ?? []).filter((a) => a.kind !== 'unaligned').flatMap((a) => a.objectiveIds))],
       ...(catalog?.length ? { catalog } : {}),
@@ -295,7 +299,7 @@ function approveTask(id: string) {
 }
 
 /** One exit criterion: auto-checked (verdict + evidence + where to fix it) or a person's sign-off (checkbox). */
-export function TodoItem({ r, detailed = false }: { r: TodoResult; detailed?: boolean }) {
+export function TodoItem({ r, detailed = false, index }: { r: TodoResult; detailed?: boolean; index?: number }) {
   const { t, fmt } = useI18n();
   const checkboxId = useId();
   const ctx = useCheckContext();
@@ -316,7 +320,13 @@ export function TodoItem({ r, detailed = false }: { r: TodoResult; detailed?: bo
       : t('dlv.waiting'))
     : t(resultKey(r.outcome!.code), r.outcome!.vars);
   return (
-    <li className={`dlv-todo ${r.done ? 'done' : ''} ${approvedUnresolved ? 'unresolved' : ''}`} data-testid={`dlv-todo-${r.todo.id}`} data-done={r.done} data-kind={r.todo.kind}>
+    <li
+      className={`dlv-todo ${index === undefined ? '' : 'collapse-item'} ${r.done ? 'done' : ''} ${approvedUnresolved ? 'unresolved' : ''}`}
+      style={index === undefined ? undefined : { '--i': index } as CSSProperties}
+      data-testid={`dlv-todo-${r.todo.id}`}
+      data-done={r.done}
+      data-kind={r.todo.kind}
+    >
       <div className="dlv-todo-main">
         {r.todo.kind === 'manual' ? (
           <Checkbox checked={!!r.signOff} onChange={(_, d) => signOffNow(r.todo.id, d.checked === true)} label={label} id={detailed ? `dlv-sign-${r.todo.id}` : checkboxId} data-testid={`dlv-sign-${r.todo.id}`} />
@@ -411,7 +421,7 @@ function useRoomForList(head: HTMLElement | null, list: HTMLElement | null): boo
   useEffect(() => {
     if (!head) return;
     const measure = () => {
-      if (list && !list.hidden && list.offsetHeight > 0) lastListHeight = list.offsetHeight;
+      if (list && list.offsetHeight > 0) lastListHeight = list.offsetHeight;
       setRoom(shouldAutoExpand(head.getBoundingClientRect().bottom + window.scrollY, lastListHeight, window.innerHeight));
     };
     measure();
@@ -485,24 +495,24 @@ export function StepTodoBand() {
           <Button appearance="primary" className="dlv-batch-button" icon={<Sparkle20Regular />} onClick={openBatchDraft} data-testid="dlv-draft">{t('dlv.batch.button')}</Button>
           {awaiting.length > 0 && <Button appearance="secondary" icon={<CheckmarkCircle20Filled />} onClick={openTaskReview} data-testid="dlv-td-open-review">{t('dlv.td.openReview', { n: awaiting.length })}</Button>}
           <Button as="a" appearance="secondary" icon={<DocumentText20Regular />} href={hrefFor('/deliverables', { step })} data-testid="dlv-open">{t('dlv.band.open')}</Button>
-          <Button
-            appearance="subtle"
-            icon={collapsed ? <ChevronDown20Regular /> : <ChevronUp20Regular />}
-            aria-expanded={!collapsed}
-            aria-controls={listId}
-            onClick={() => setCollapsed(!collapsed)}
-            data-testid="dlv-band-toggle"
-          >
-            {t(collapsed ? 'dlv.band.expand' : 'dlv.band.collapse')}
-          </Button>
+          <CollapseToggle
+            open={!collapsed}
+            controls={listId}
+            label={t(collapsed ? 'dlv.band.expand' : 'dlv.band.collapse')}
+            onToggle={() => setCollapsed(!collapsed)}
+            testId="dlv-band-toggle"
+            className="dlv-band-toggle"
+          />
         </div>
         <StrategySummary ctx={ctx} link={false} />
       </div>
-      <div id={listId} ref={setList} className="dlv-band-scroll" hidden={collapsed} tabIndex={collapsed ? undefined : 0} role="region" aria-label={t('dlv.band.list', { step: stepName })}>
-        <ul className="dlv-band-list">
-          {openFirst(results).map((r) => <TodoItem key={r.todo.id} r={r} />)}
-        </ul>
-      </div>
+      <CollapsePanel id={listId} open={!collapsed} label={t('dlv.band.list', { step: stepName })}>
+        <div ref={setList} className="dlv-band-scroll" tabIndex={collapsed ? undefined : 0}>
+          <ul className="dlv-band-list">
+            {openFirst(results).map((r, index) => <TodoItem key={r.todo.id} r={r} index={index} />)}
+          </ul>
+        </div>
+      </CollapsePanel>
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { Play24Regular, ArrowClockwise24Regular, VideoClip24Regular, Sparkle24Re
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
 import { useSettings } from '../../state/settings.ts';
+import { usePackVersion } from '../../state/packEdits.ts';
 import { PERSONA_VIEWS, personaLabel, type PersonaView } from '../../state/personas.ts';
 import { TokensInline } from '../ai/AiCommon.tsx';
 import { AiProgress } from '../ai/AiProgress.tsx';
@@ -18,6 +19,7 @@ const QUIZ = [1, 2, 3] as const;
 export function ShowScreen() {
   const { t, lang } = useI18n();
   const audience = useSettings((s) => s.audience);
+  usePackVersion((s) => s.version);
   const useCases = useUseCases((s) => s.value);
   const start = useShowRun((s) => s.start);
   const { intensity, lastChapter, update } = useShowSettings();

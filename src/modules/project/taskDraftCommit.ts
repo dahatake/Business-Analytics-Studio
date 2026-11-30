@@ -36,6 +36,16 @@ export async function approveTaskDrafts(todoIds: string[], ctx: CheckContext, au
   if (!order.length) throw new TaskApprovalError('nothing');
   const chosen = order.map((id) => drafts[taskDraftKey(audience, id)]!) as TaskDraft[];
   const ops = chosen.flatMap((d) => d.ops);
+  const useCaseChanges = new Map(ops.flatMap((op) => op.op === 'useCase' ? [[op.value.id, op.value] as const] : []));
+  const checkUseCases = () => {
+    const current = useUseCases.getState().value;
+    for (const id of useCaseChanges.keys()) {
+      const before = ctx.useCases.find((item) => item.id === id);
+      const now = current.find((item) => item.id === id);
+      if (JSON.stringify(before) !== JSON.stringify(now)) throw new TaskApprovalError('changed', `Use case ${id} changed or is not visible`);
+    }
+  };
+  checkUseCases();
   const at = new Date().toISOString();
   const by = useProjUi.getState().editor.trim();
   const { ctx: next, changes } = applyTaskOps(ctx, ops, at, by);
@@ -71,13 +81,19 @@ export async function approveTaskDrafts(todoIds: string[], ctx: CheckContext, au
   }
   await commitPackChanges(changes, scope, ctx.pack);
   if (currentScope() !== scope) throw new TaskApprovalError('changed');
+  checkUseCases();
   if (objectiveCommit) {
     const saved = useProjects.getState().setCompanyAnchor(objectiveCommit.companyId, objectiveCommit.anchor);
     if (!saved.ok) throw new TaskApprovalError('changed', 'The project company is no longer available');
   }
   if (ops.some((op) => op.op === 'kpi' || op.op === 'okr')) useKpis.getState().set(next.kpi);
   if (ops.some((op) => op.op === 'analysis')) useAnalyses.getState().set(next.analysis);
-  if (ops.some((op) => op.op === 'useCase')) useUseCases.getState().set(next.useCases);
+  if (useCaseChanges.size) {
+    useUseCases.getState().set((current) => [
+      ...current.map((item) => useCaseChanges.get(item.id) ?? item),
+      ...[...useCaseChanges.values()].filter((item) => !current.some((existing) => existing.id === item.id)),
+    ]);
+  }
   if (ops.some((op) => op.op === 'solutionType' || op.op === 'contribution' || op.op === 'section')) useStrategy.getState().set(next.strategy!);
   const records = applyRecordOps(
     { deliverables: normalizeDeliverables(useDeliverables.getState().value), discussion: useDiscussion.getState().value }, ops, at, by,

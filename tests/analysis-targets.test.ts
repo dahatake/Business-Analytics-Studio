@@ -29,6 +29,14 @@ describe('step targets (FR-340)', () => {
     for (const list of Object.values(t)) for (const x of list) expect(x.data).toBeGreaterThanOrEqual(0), expect(x.data).toBeLessThanOrEqual(1);
   });
 
+  it('carries the draft state into analysis targets without changing their evidence identity', () => {
+    const source = useCases[0]!;
+    const draft = { ...source, id: 'uc-draft', status: 'draft' as const };
+    const targets = stepTargets({ pack, useCases: [draft, source], kpis }).tobe;
+    expect(targets[0]).toMatchObject({ id: 'uc:uc-draft', name: source.name, draft: true, nearIds: draft.relatedIds.filter((id) => pack.byId.has(id)) });
+    expect(targets[1]).toMatchObject({ draft: false });
+  });
+
   it('states the data signal by a fixed formula per kind', () => {
     const t = stepTargets({ pack, useCases, kpis });
     const lead = t.asis.find((x) => x.id === 'issue-lead-time')!;

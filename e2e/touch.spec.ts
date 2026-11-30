@@ -35,6 +35,20 @@ test.describe('F-3.2.1 / F-3.2.2 touch', () => {
     await expect(page.getByTestId('map-selection')).toContainText('Nagoya Plant');
   });
 
+  test('the peer architecture tab and comparison work by touch at 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await open(page, '/process?tab=material', { lang: 'ja' });
+    await page.getByTestId('bp-tab-architecture').tap();
+    const comparison = page.getByTestId('td-arch-comparison');
+    await expect(comparison).toBeVisible();
+    const current = comparison.locator('[data-td-id="blk-asis-experience"]');
+    await current.tap();
+    await expect(current).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('td-selected-name')).toHaveText('表計算とメール');
+    await page.getByRole('radio', { name: 'AsIs（現状）' }).tap();
+    await expect(page.getByTestId('td-table')).toContainText('表計算とメール');
+  });
+
   test('tapping outside dismisses the card', async ({ page }) => {
     await open(page, '/directory?tab=people', { lang: 'en' });
     await page.locator('main [data-entity-ref="person-sato-yui"]').first().tap();

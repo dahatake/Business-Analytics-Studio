@@ -11,6 +11,7 @@ import { describeInsight } from './analysisText.ts';
 import { activeFill, criterionMet, evaluateStep, FILL_FIELDS, fieldHintKey, fieldKey, isQualifiedOut, paybackLimit, paybackYears, qualificationOf, rankedIssues, resultKey, SCHEDULE_LAG_MAX, STEP_DEFS, todoKey, todoWhyKey, type CheckContext, type FillBasis, type FillField } from './deliverables.ts';
 import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
 import { workflowForPrompt } from '../process/workflowDraft.ts';
+import { isConfirmedUseCase, useCaseVisible } from '../usecases/store.ts';
 
 /**
  * "Draft with Copilot": a draft of each step's deliverable, grounded only in the Project pack and the project data.
@@ -206,7 +207,7 @@ export function buildDraft({ step, ctx, lang, audience }: DraftInput): Record<st
       };
     }
     case 'usecase': {
-      const ucs = ctx.useCases.filter((u) => u.origin === 'registered');
+      const ucs = ctx.useCases.filter((u) => isConfirmedUseCase(u) && useCaseVisible(u, audience, ctx.pack.byId));
       const kpiName = (id: string) => {
         const e = v.get(id);
         if (e?.kind === 'kpi') return `${name(e)} ${num(e.target, e.unit)}`;
@@ -451,7 +452,7 @@ export function draftPrompt(input: DraftInput, part: DraftPart | null = null, on
     ])),
     decisions: ctx.discussion.records.filter((r) => r.kind === 'decision').map((r) => loc(r.text, lang)),
     kpis: ctx.kpi.kpis.map((k) => ({ name: loc(k.name, lang), baseline: k.baseline, current: k.current, target: k.target, deadline: k.deadline })),
-    useCases: ctx.useCases.filter((u) => u.origin === 'registered').map((u) => ({ name: loc(u.name, lang), effect: u.effect ? loc(u.effect, lang) : '', steps: u.steps.length })),
+    useCases: ctx.useCases.filter(isConfirmedUseCase).map((u) => ({ name: loc(u.name, lang), effect: u.effect ? loc(u.effect, lang) : '', steps: u.steps.length })),
     qualifications: Object.entries(ctx.deliverables.qualifications ?? {}).filter(([id]) => ctx.pack.byId.get(id)?.kind === 'issue').map(([issueId, q]) => ({
       issueId, verdict: q.verdict, reason: q.reason, ...(q.different ? { differentThisTime: q.different } : {}),
     })),

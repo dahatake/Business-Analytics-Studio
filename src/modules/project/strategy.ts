@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { LoadedPack } from '../../data/pack.ts';
 import type { EntityOf } from '../../data/schema.ts';
-import type { UseCase } from '../usecases/store.ts';
+import { isConfirmedUseCase, type UseCase } from '../usecases/store.ts';
 import { DEFINITION_STATUSES } from './kpiOkr.ts';
 import type { KpiData, KpiOrigin } from './model.ts';
 import {
@@ -192,7 +192,7 @@ export function strategyThread(c: StrategyContext): StrategyThread {
       deliverable: DELIVERABLE_OF[t.type],
       kpiIds: [...new Set([...s.kpiIds.filter((id) => kpiIds.has(id)), ...contributionKpiIds.filter((id) => kpiIds.has(id))])],
       contributionKpiIds,
-      useCaseIds: c.useCases.filter((u) => u.origin === 'registered' && u.relatedIds.includes(s.id)).map((u) => u.id),
+      useCaseIds: c.useCases.filter((u) => isConfirmedUseCase(u) && u.relatedIds.includes(s.id)).map((u) => u.id),
       initiativeIds: inits.filter((i) => i.solutionId === s.id).map((i) => i.id),
     };
   });

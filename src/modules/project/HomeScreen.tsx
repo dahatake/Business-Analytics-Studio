@@ -5,7 +5,8 @@ import { loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { PageHeader } from '../../ui/Panel.tsx';
 import { useActiveProject, useProjects } from '../../state/projects.ts';
-import { useTargetNames } from './common.tsx';
+import { useTargetLogo, useTargetNames } from './common.tsx';
+import { CompanyLogo } from './CompanyLogo.tsx';
 import { useCheckContext } from './deliverablesUi.tsx';
 import { StrategyOverview } from './StrategyOverview.tsx';
 import './project.css';
@@ -18,8 +19,10 @@ import './project.css';
 export function HomeScreen() {
   const { t } = useI18n();
   const { step } = useActiveProject();
-  const isDemo = useProjects((s) => s.target.kind === 'demo');
+  const target = useProjects((s) => s.target);
+  const isDemo = target.kind === 'demo';
   const names = useTargetNames();
+  const logo = useTargetLogo();
   const ctx = useCheckContext();
   const [helpOpen, setHelpOpen] = useState(false);
   const company = isDemo && loaded.pack.isSample ? t('proj.launch.sampleCompany') : names.company;
@@ -29,6 +32,7 @@ export function HomeScreen() {
       <div className="screen screen-overview proj-home-main">
         <PageHeader
           title={`${company}-${names.project}`}
+          leading={logo ? <CompanyLogo key={`${target.kind === 'project' ? target.projectId : 'demo'}:${logo.image ?? logo.src}`} logo={logo} /> : undefined}
           subtitle={t('proj.home.subtitle')}
           actions={(
             <Button

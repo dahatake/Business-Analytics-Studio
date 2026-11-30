@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Tab, TabList } from '@fluentui/react-components';
 import { Dismiss16Regular, Open16Regular, Sparkle20Regular } from '@fluentui/react-icons';
-import type { MessageKey } from '../../i18n/core.ts';
+import type { Lang, MessageKey } from '../../i18n/core.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { motionMs, useReducedMotion } from '../../state/motion.ts';
 import { IMPROVEMENT_STEPS, type ImprovementStep } from '../../state/projects.ts';
@@ -21,6 +21,11 @@ const stepKey = (s: ImprovementStep) => `proj.step.${s}` as MessageKey;
 const quadKey = (q: Quadrant) => `proj.tg.q.${q}` as MessageKey;
 const quadDescKey = (q: Quadrant) => `proj.tg.qd.${q}` as MessageKey;
 const kindKey = (k: ScoredTarget['kind']) => `proj.tg.kind.${k}` as MessageKey;
+
+export function targetDisplayName(target: ScoredTarget, lang: Lang, t: T): string {
+  const name = loc(target.name, lang);
+  return target.draft ? `${name} (${t('uc.origin.draft')})` : name;
+}
 
 export function basisText(b: Basis, t: T): string {
   if (b.kind === 'kpi') return b.progress === null ? t('proj.tg.basisKpiNone') : t('proj.tg.basis.kpi', { progress: pct(b.progress) });
@@ -51,7 +56,7 @@ export function TargetOverview({ facts, onPick }: { facts: OverviewFacts; onPick
   const { t, lang } = useI18n();
   const step = facts.step;
   const pick = (x: ScoredTarget) => (
-    <button type="button" className="proj-tg-namelink" onClick={() => onPick(x)} data-testid={`proj-tg-name-${x.id}`}>{loc(x.name, lang)}</button>
+    <button type="button" className="proj-tg-namelink" onClick={() => onPick(x)} data-testid={`proj-tg-name-${x.id}`}>{targetDisplayName(x, lang, t)}</button>
   );
   return (
     <section className="proj-tg-overview" aria-labelledby="proj-tg-ov-h" data-testid="proj-tg-overview">
@@ -168,7 +173,7 @@ function PriorityField({ list, step, sel }: { list: ScoredTarget[]; step: Improv
       mark: (n) => mark(n.id),
       label: (n) => {
         const x = byId.get(n.id)!;
-        return t('proj.tg.bubble', { rank: x.rank, name: loc(x.name, lang), quadrant: t(quadKey(x.quadrant)), data: pct(x.data), support: pct(x.supportN), count: x.evidence.length });
+        return t('proj.tg.bubble', { rank: x.rank, name: targetDisplayName(x, lang, t), quadrant: t(quadKey(x.quadrant)), data: pct(x.data), support: pct(x.supportN), count: x.evidence.length });
       },
       tabStop,
     });
@@ -251,7 +256,7 @@ function PriorityField({ list, step, sel }: { list: ScoredTarget[]; step: Improv
           style={{ left: `${(tipNode.x / FIELD.width) * 100}%`, top: `${(tipNode.y / FIELD.height) * 100}%` }}
           data-testid="proj-tg-tip"
         >
-          <strong>{t('proj.tg.tipTitle', { rank: tip.rank, name: loc(tip.name, lang) })}</strong>
+          <strong>{t('proj.tg.tipTitle', { rank: tip.rank, name: targetDisplayName(tip, lang, t) })}</strong>
           <span className={`proj-tg-tip-q q-${tip.quadrant}`}>{t(quadKey(tip.quadrant))}</span>
           <span>{t('proj.tg.signals', { data: pct(tip.data), support: pct(tip.supportN), count: tip.evidence.length })}</span>
         </div>
@@ -277,7 +282,7 @@ function TargetDetail({ target, analyses, onClose, onOpen }: { target: ScoredTar
       <header className="proj-tg-detail-head">
         <div>
           <span className="proj-tg-detail-q">{t('proj.tg.detailMeta', { rank: target.rank, quadrant: t(quadKey(target.quadrant)) })}</span>
-          <h3 id="proj-tg-detail-h" className="proj-tg-detail-title">{loc(target.name, lang)}</h3>
+          <h3 id="proj-tg-detail-h" className="proj-tg-detail-title">{targetDisplayName(target, lang, t)}</h3>
           <span className="muted">{t(kindKey(target.kind))}</span>
         </div>
         <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} aria-label={t('proj.link.clear')} onClick={onClose} data-testid="proj-tg-detail-close" />
@@ -339,7 +344,7 @@ function TargetTable({ list, sel }: { list: ScoredTarget[]; sel: TargetSelection
                 <tr key={x.id} className={`${on ? 'is-selected' : ''}${linked ? ' is-related' : ''}`}>
                   <td>{x.rank}</td>
                   <td>
-                    <button type="button" className="proj-tg-namelink" aria-pressed={on} onClick={() => sel.select(on ? null : x.id)} data-testid={`proj-tg-row-${x.id}`}>{loc(x.name, lang)}</button>
+                    <button type="button" className="proj-tg-namelink" aria-pressed={on} onClick={() => sel.select(on ? null : x.id)} data-testid={`proj-tg-row-${x.id}`}>{targetDisplayName(x, lang, t)}</button>
                     <span className="muted proj-tg-kind">{t(kindKey(x.kind))}</span>
                   </td>
                   <td><span className={`proj-tg-chip q-${x.quadrant}`}>{t(quadKey(x.quadrant))}</span></td>

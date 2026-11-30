@@ -9,6 +9,7 @@
 .proj-company-logo[data-background="light"] { background: #FFFFFF; }
 .proj-company-logo[data-background="dark"] { background: #292929; }
 .proj-company-logo img { display: block; flex-shrink: 0; }
+.page-title-leading { display: inline-flex; align-items: center; vertical-align: middle; margin-inline-end: 8px; }
 .proj-target-prefix { color: var(--colorNeutralForeground3); margin-inline-end: 4px; }
 .proj-target-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; display: inline-block; vertical-align: bottom; }
 

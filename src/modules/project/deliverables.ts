@@ -7,7 +7,7 @@ import { DEFAULT_WEIGHTS } from '../../domain/summary.ts';
 import type { MessageKey } from '../../i18n/core.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
 import type { Localizable } from '../../state/text.ts';
-import type { UseCase } from '../usecases/store.ts';
+import { isConfirmedUseCase, type UseCase } from '../usecases/store.ts';
 import type { CatalogItem } from '../usecases/catalogSchema.ts';
 import { categoriesOf } from './analysis.ts';
 import { validateKpi, kpiBasis, kpiDefinitionState, needsReview } from './kpiOkr.ts';
@@ -826,14 +826,14 @@ export const STEP_DEFS: Record<ImprovementStep, StepDef> = {
       {
         id: 'uc-registered', kind: 'auto', href: '/usecases',
         check: (c) => {
-          const n = c.useCases.filter((u) => u.origin === 'registered').length;
+          const n = c.useCases.filter(isConfirmedUseCase).length;
           return n > 0 ? pass('useCasesRegistered', { n }) : fail('noUseCases');
         },
       },
       {
         id: 'uc-complete', kind: 'auto', href: '/usecases',
         check: (c) => {
-          const ucs = c.useCases.filter((u) => u.origin === 'registered');
+          const ucs = c.useCases.filter(isConfirmedUseCase);
           if (ucs.length === 0) return fail('noUseCases');
           const bad = ucs.filter((u) => u.steps.length < 3 || !u.effect || textOf(u.effect).every((s) => !s.trim()));
           return bad.length ? fail('useCasesThin', bad.map((u) => ({ type: 'text' as const, text: u.name })), { n: bad.length }) : pass('useCasesComplete', { n: ucs.length });
@@ -842,7 +842,7 @@ export const STEP_DEFS: Record<ImprovementStep, StepDef> = {
       {
         id: 'uc-trace', kind: 'auto', href: '/usecases',
         check: (c) => {
-          const ucs = c.useCases.filter((u) => u.origin === 'registered');
+          const ucs = c.useCases.filter(isConfirmedUseCase);
           if (ucs.length === 0) return fail('noUseCases');
           const projectKpis = new Set(c.kpi.kpis.map((k) => k.id));
           const linked = (id: string) => projectKpis.has(id) || ['issue', 'kpi', 'solution'].includes(c.pack.byId.get(id)?.kind ?? '');
@@ -857,7 +857,7 @@ export const STEP_DEFS: Record<ImprovementStep, StepDef> = {
           const top = pursuedIssues(c)[0];
           if (!top) return fail('noPursuedIssues');
           const solutions = kindOf(c.pack, 'solution').filter((s) => s.issueIds.includes(top.id)).map((s) => s.id);
-          const covered = c.useCases.some((u) => u.origin === 'registered' && u.relatedIds.some((id) => id === top.id || solutions.includes(id)));
+          const covered = c.useCases.some((u) => isConfirmedUseCase(u) && u.relatedIds.some((id) => id === top.id || solutions.includes(id)));
           return covered ? pass('topIssueCovered', { issue: top.id }) : fail('topIssueUncovered', [{ type: 'entity', id: top.id }]);
         },
       },

@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
 import { Badge, Button, Link, Radio, RadioGroup, Select, Switch, Tab, TabList } from '@fluentui/react-components';
-import { Add20Regular, ArrowRedo20Regular, ArrowUndo20Regular, FullScreenMaximize20Regular, Play20Regular } from '@fluentui/react-icons';
-import { getEntity } from '../../data/pack.ts';
+import { Add20Regular, ArrowRedo20Regular, ArrowUndo20Regular, FullScreenMaximize20Regular, Play20Regular, Sparkle20Regular } from '@fluentui/react-icons';
+import { getEntity, loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { UndoStack } from '../../state/history.ts';
+import { usePackVersion } from '../../state/packEdits.ts';
 import { PERSONA_VIEWS, personaLabel, type Persona } from '../../state/personas.ts';
 import { useCurrentScope } from '../../state/projects.ts';
 import { replaceQuery, useRoute } from '../../state/router.ts';
@@ -17,18 +18,20 @@ import { openAiSettings } from '../ai/uiStore.ts';
 import { AnimationPlayer } from './AnimationPlayer.tsx';
 import { MockApp } from './MockApp.tsx';
 import { StoryPlayer } from './StoryPlayer.tsx';
+import { UseCaseDraftDialog } from './UseCaseDraftDialog.tsx';
 import { UseCaseEditor } from './UseCaseEditor.tsx';
+import { UseCaseOverview } from './UseCaseOverview.tsx';
 import { openCandidates } from './derive.ts';
 import { generateMockApp } from './mockapp.ts';
 import { buildAnimation, buildStoryboard, SCENE_MS } from './scenes.ts';
 import { speechSupported, useReadAloud } from './speech.ts';
 import {
-  madeState, newUseCaseId, STORY_STYLES, useAnimations, useStoryboards, useUseCases, type StoryStyle, type UseCase,
+  madeState, newUseCaseId, STORY_STYLES, useAnimations, useCaseVisible, useStoryboards, useUseCases, type StoryStyle, type UseCase,
 } from './store.ts';
 import './usecases.css';
 
-type TabKey = 'edit' | 'animation' | 'storyboard' | 'mock';
-const TABS: TabKey[] = ['edit', 'animation', 'storyboard', 'mock'];
+type TabKey = 'overview' | 'edit' | 'animation' | 'storyboard' | 'mock';
+const TABS: TabKey[] = ['overview', 'edit', 'animation', 'storyboard', 'mock'];
 
 const stacks = new Map<string, UndoStack<UseCase[]>>();
 
@@ -147,26 +150,30 @@ export function UseCasesScreen() {
   const { t, lang } = useI18n();
   const scope = useCurrentScope();
   const audience = useSettings((s) => s.audience);
+  const packVersion = usePackVersion((s) => s.version);
   const reduced = useReducedMotion();
   const list = useUseCases((s) => s.value);
   const setList = useUseCases((s) => s.set);
   const route = useRoute();
   const [, bump] = useState(0);
   const [status, setStatus] = useState('');
+  const [draftOpen, setDraftOpen] = useState(false);
   const [personaFilter, setPersonaFilter] = useState<'all' | Persona>('all');
   const [readAloud, setReadAloud] = useReadAloud();
   const detailRef = useRef<HTMLDivElement>(null);
 
   const selectedId = route.query.get('uc') ?? '';
-  const tab: TabKey = (TABS as string[]).includes(route.query.get('tab') ?? '') ? (route.query.get('tab') as TabKey) : 'edit';
+  const requestedTab: TabKey = (TABS as string[]).includes(route.query.get('tab') ?? '') ? (route.query.get('tab') as TabKey) : 'edit';
   const candidates = useMemo(
     () => openCandidates(list).filter((c) => {
       const src = c.derivedFrom ? getEntity(c.derivedFrom) : undefined;
       return !src || !isHidden(src, audience);
     }),
-    [list, audience],
+    [list, audience, packVersion],
   );
-  const selected = selectedId === 'new' ? null : list.find((u) => u.id === selectedId) ?? candidates.find((c) => c.id === selectedId);
+  const visibleList = list.filter((u) => useCaseVisible(u, audience, loaded.byId));
+  const selected = selectedId === 'new' ? null : visibleList.find((u) => u.id === selectedId) ?? candidates.find((c) => c.id === selectedId);
+  const tab: TabKey = requestedTab === 'overview' && !selected?.presentation ? 'edit' : requestedTab;
 
   let stack = stacks.get(scope);
   if (!stack) {
@@ -188,8 +195,19 @@ export function UseCasesScreen() {
 
   const save = (uc: UseCase) => {
     const exists = list.some((u) => u.id === uc.id);
-    commit(exists ? list.map((u) => (u.id === uc.id ? uc : u)) : [...list, uc], t('uc.status.saved', { name: loc(uc.name, lang) }));
+    const confirmed = list.some((u) => u.id === uc.id && u.status === 'draft') && uc.status !== 'draft';
+    commit(exists ? list.map((u) => (u.id === uc.id ? uc : u)) : [...list, uc], t(confirmed ? 'uc.status.confirmed' : 'uc.status.saved', { name: loc(uc.name, lang) }));
     replaceQuery({ uc: uc.id });
+  };
+  const saveDraft = (uc: UseCase) => {
+    const current = useUseCases.getState();
+    if (current.scope !== scope) throw new Error(t('uc.ai.stale'));
+    if (!Object.is(history.value, current.value)) history.reset(current.value);
+    let draft = uc;
+    while (current.value.some((u) => u.id === draft.id)) draft = { ...draft, id: newUseCaseId() };
+    commit([...current.value, draft], t('uc.status.draftSaved', { name: loc(draft.name, lang) }));
+    setPersonaFilter('all');
+    replaceQuery({ uc: draft.id, tab: 'overview' });
   };
   const registerAsIs = (c: UseCase) => {
     const uc: UseCase = { ...c, id: newUseCaseId(), origin: 'registered', updatedAt: new Date().toISOString() };
@@ -207,8 +225,14 @@ export function UseCasesScreen() {
     bump((n) => n + 1);
   };
 
-  const visible = list.filter((u) => personaFilter === 'all' || u.persona === personaFilter);
+  const visible = visibleList.filter((u) => personaFilter === 'all' || u.persona === personaFilter);
+  const visibleDrafts = visible.filter((u) => u.status === 'draft');
+  const visibleRegistered = visible.filter((u) => u.status !== 'draft');
   const visibleCandidates = candidates.filter((u) => personaFilter === 'all' || u.persona === personaFilter);
+  const initialSource = selected?.derivedFrom ?? selected?.relatedIds.find((id) => {
+    const e = getEntity(id);
+    return e && !isHidden(e, audience) && (e.kind === 'issue' || e.kind === 'solution');
+  }) ?? '';
   const item = (u: UseCase) => (
     <li key={u.id}>
       <button
@@ -219,7 +243,7 @@ export function UseCasesScreen() {
         data-uc-id={u.id}
       >
         <span className="uc-list-name">{loc(u.name, lang)}</span>
-        <span className="uc-list-meta">{t('uc.list.meta', { persona: t(personaLabel(u.persona)), n: u.steps.length })}</span>
+        <span className="uc-list-meta">{t('uc.list.meta', { persona: t(personaLabel(u.persona)), n: u.steps.length })}{u.status === 'draft' ? ` · ${t('uc.origin.draft')}` : ''}</span>
       </button>
     </li>
   );
@@ -232,11 +256,13 @@ export function UseCasesScreen() {
         actions={
           <>
             <Button appearance="primary" icon={<Add20Regular />} onClick={() => select('new', 'edit')}>{t('uc.new')}</Button>
+            <Button icon={<Sparkle20Regular />} onClick={() => setDraftOpen(true)} data-testid="uc-ai-open">{t('uc.ai.title')}</Button>
             <Button icon={<ArrowUndo20Regular />} disabled={!history.canUndo} onClick={() => travel('undo')}>{t('uc.undo')}</Button>
             <Button icon={<ArrowRedo20Regular />} disabled={!history.canRedo} onClick={() => travel('redo')}>{t('uc.redo')}</Button>
           </>
         }
       />
+      <UseCaseDraftDialog open={draftOpen} initialSource={initialSource} onClose={() => setDraftOpen(false)} onSave={saveDraft} />
       <p role="status" className="uc-status" data-testid="uc-status">{status}</p>
       <div className="uc-layout">
         <Panel title={t('uc.list.title')} rationale="uc.list.rationale" testId="uc-list" id="uc-list">
@@ -247,8 +273,11 @@ export function UseCasesScreen() {
               {PERSONA_VIEWS.map((p) => <option key={p} value={p}>{t(personaLabel(p))}</option>)}
             </Select>
           </div>
-          <h3 className="subhead">{t('uc.list.registered', { n: visible.length })}</h3>
-          {visible.length === 0 ? <p className="muted">{t('uc.list.empty')}</p> : <ul className="uc-list">{visible.map(item)}</ul>}
+          {visibleDrafts.length > 0 && (
+            <><h3 className="subhead">{t('uc.list.drafts', { n: visibleDrafts.length })}</h3><ul className="uc-list">{visibleDrafts.map(item)}</ul></>
+          )}
+          <h3 className="subhead">{t('uc.list.registered', { n: visibleRegistered.length })}</h3>
+          {visibleRegistered.length === 0 ? <p className="muted">{t('uc.list.empty')}</p> : <ul className="uc-list">{visibleRegistered.map(item)}</ul>}
           <h3 className="subhead">{t('uc.list.candidates', { n: visibleCandidates.length })}</h3>
           <p className="muted">{t('uc.list.candidatesHint')}</p>
           {visibleCandidates.length === 0 ? <p className="muted">{t('uc.list.noCandidates')}</p> : <ul className="uc-list uc-candidates">{visibleCandidates.map(item)}</ul>}
@@ -263,7 +292,7 @@ export function UseCasesScreen() {
             <Panel title={loc(selected.name, lang)} testId="uc-detail" rationale="uc.detail.rationale">
               <div className="uc-detail-meta">
                 <Badge appearance="tint">{t(personaLabel(selected.persona))}</Badge>
-                <Badge appearance="outline">{selected.origin === 'derived' ? t('uc.origin.derived') : t('uc.origin.registered')}</Badge>
+                <Badge appearance="outline" color={selected.status === 'draft' ? 'warning' : 'informative'}>{t(selected.status === 'draft' ? 'uc.origin.draft' : selected.origin === 'derived' ? 'uc.origin.derived' : 'uc.origin.registered')}</Badge>
                 {selected.origin === 'derived' && <Button size="small" appearance="primary" onClick={() => registerAsIs(selected)}>{t('uc.registerAsIs')}</Button>}
               </div>
               {selected.relatedIds.some((id) => getEntity(id)) && (
@@ -278,9 +307,10 @@ export function UseCasesScreen() {
                 <Link inline className="text-action" onClick={openAiSettings}>{t('uc.speech.azureLink')}</Link>
               </div>
               <TabList selectedValue={tab} onTabSelect={(_, d) => replaceQuery({ tab: d.value === 'edit' ? undefined : String(d.value) })}>
-                {TABS.map((k) => <Tab key={k} value={k}>{t(`uc.tab.${k}`)}</Tab>)}
+                {TABS.filter((k) => k !== 'overview' || selected.presentation).map((k) => <Tab key={k} value={k}>{t(`uc.tab.${k}`)}</Tab>)}
               </TabList>
               <div className="uc-tab-body" role="tabpanel" aria-label={t(`uc.tab.${tab}`)}>
+                {tab === 'overview' && <UseCaseOverview uc={selected} />}
                 {tab === 'edit' && (
                   <UseCaseEditor
                     key={`${selected.id}-${selected.updatedAt}-${lang}`}

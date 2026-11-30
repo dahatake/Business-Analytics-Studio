@@ -59,11 +59,15 @@ test.describe('F-3.3 visuals', () => {
     await expect(page.getByTestId('optimize-summary')).toContainText('Demand 5%, carbon price 20,000');
   });
 
-  test('the material flow is a tab of the business process screen and the old flows link opens it', async ({ page }) => {
-    await open(page, '/flows?section=architecture', { lang: 'en' });
+  test('the old architecture link opens the peer tab with its view and selection', async ({ page }) => {
+    await open(page, '/flows?section=architecture&mode=2d&arch=asis&sel=blk-asis-data', { lang: 'en' });
     await expect(page).toHaveURL(/#\/process\?/);
-    await expect(page).toHaveURL(/tab=material/);
-    await expect(page.getByTestId('td-arch-switch')).toBeVisible();
+    await expect(page).toHaveURL(/tab=architecture/);
+    await expect(page).toHaveURL(/arch=asis/);
+    await expect(page).toHaveURL(/sel=blk-asis-data/);
+    await expect(page.getByTestId('bp-tab-architecture')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('radio', { name: 'AsIs (current)' })).toBeChecked();
+    await expect(page.getByTestId('td-selected-name')).toHaveText('Data split by site');
     await page.getByRole('tab', { name: 'Process map and analysis', exact: true }).click();
     await expect(page.getByTestId('bp-map')).toBeVisible();
     await expect(page).not.toHaveURL(/tab=/);

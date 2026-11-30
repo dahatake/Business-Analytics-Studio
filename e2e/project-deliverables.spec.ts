@@ -1162,6 +1162,29 @@ test.describe('step deliverables and to-do band', () => {
     await expect(outcomesRegion).toBeVisible();
     await expect(newsRegion).toBeVisible();
     await expect(band).toBeVisible();
+    const outcomeToggle = outcomesRegion.getByTestId('outcomes-expand');
+    const todoToggle = band.getByTestId('dlv-band-toggle');
+    const toggleStyles = await page.evaluate(() => {
+      const read = (selector: string) => {
+        const element = document.querySelector<HTMLElement>(selector)!;
+        const style = getComputedStyle(element);
+        const panel = document.getElementById(element.getAttribute('aria-controls')!)!;
+        return {
+          fontSize: parseFloat(style.fontSize),
+          lineHeight: parseFloat(style.lineHeight),
+          minHeight: parseFloat(style.minHeight),
+          iconWidth: element.querySelector('svg')!.getBoundingClientRect().width,
+          panelClass: panel.classList.contains('collapse-panel'),
+          panelMotion: getComputedStyle(panel).transitionTimingFunction.split(',')[0],
+        };
+      };
+      return { outcomes: read('[data-testid="outcomes-expand"]'), todo: read('[data-testid="dlv-band-toggle"]') };
+    });
+    expect(toggleStyles.outcomes.fontSize).toBeGreaterThan(14);
+    expect(toggleStyles.todo).toEqual(toggleStyles.outcomes);
+    expect(toggleStyles.todo.panelClass).toBe(true);
+    await expect(outcomeToggle).toBeVisible();
+    await expect(todoToggle).toBeVisible();
     const outcomes = await outcomesRegion.boundingBox();
     const news = await newsRegion.boundingBox();
     const box = await band.boundingBox();
@@ -1634,8 +1657,10 @@ test.describe('step deliverables and to-do band', () => {
     await go(page, '/home');
     const toggle = page.getByTestId('dlv-band-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const fillOpen = await toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => toggle.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(fillOpen);
     await expect(page.getByTestId('dlv-todo-asis-doc')).toBeHidden();
     await page.reload();
     await expect(page.getByTestId('dlv-band-toggle')).toHaveAttribute('aria-expanded', 'false');

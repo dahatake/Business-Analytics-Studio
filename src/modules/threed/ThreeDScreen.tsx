@@ -9,7 +9,7 @@ import { useSettings } from '../../state/settings.ts';
 import { cardController } from '../../ui/cardController.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import { Panel } from '../../ui/Panel.tsx';
-import { buildArchitecture, ARCH_MODES, type ArchMode } from './architecture.ts';
+import { buildArchitecture, ARCH_VIEWS, resolveArchView, type ArchView } from './architecture.ts';
 import { detectWebGL, ORBIT_STEP, ZOOM_STEP } from './engine.ts';
 import { ancestry, labelText, objectById, type SceneModel, type SceneObject, type TabKey, type Vec3 } from './model.ts';
 import { buildArchModel, buildMapModel, type ArchScene, type MapScene } from './models.ts';
@@ -18,6 +18,7 @@ import { dofBlockReason } from './dof.ts';
 import { SCENE_BUILDERS } from './scenes.ts';
 import { SceneView, type OverlayLabel, type SceneApi } from './SceneView.tsx';
 import { Arch2D, Map2D } from './views2d.tsx';
+import { ArchComparison } from './ArchComparison.tsx';
 import type { ViewMode } from './ViewSwitch.tsx';
 import type { UnavailableReason } from './ContextualScene.tsx';
 import './threed.css';
@@ -47,11 +48,12 @@ export function ThreeDScreen({ tab, onUnavailable }: {
   const audience = useSettings((s) => s.audience);
   const reducedMotion = useReducedMotion();
   const q = route.query;
-  const archMode: ArchMode = q.get('arch') === 'asis' ? 'asis' : 'tobe';
+  const archView = resolveArchView(q.get('arch'), q.get('mode'));
+  const comparing = tab === 'arch' && archView === 'compare';
   const [webgl] = useState(() => detectWebGL());
   const [engineFailed, setEngineFailed] = useState(false);
   const can3d = webgl && !engineFailed;
-  const mode: ViewMode = can3d && q.get('mode') === '3d' ? '3d' : '2d';
+  const mode: ViewMode = can3d && !comparing && q.get('mode') === '3d' ? '3d' : '2d';
   useEffect(() => {
     if (!can3d) onUnavailable?.(webgl ? 'engineFailed' : 'webglUnavailable');
   }, [can3d, webgl, onUnavailable]);
@@ -67,10 +69,15 @@ export function ThreeDScreen({ tab, onUnavailable }: {
   const helpId = useId();
   const fallbackId = useId();
 
-  const model: SceneModel = useMemo(
-    () => (tab === 'map' ? buildMapModel(undefined, audience) : buildArchModel(buildArchitecture(archMode, undefined, audience))),
-    [tab, audience, archMode],
-  );
+  const archScenes = useMemo(() => tab === 'arch' ? {
+    asis: buildArchModel(buildArchitecture('asis', undefined, audience)),
+    tobe: buildArchModel(buildArchitecture('tobe', undefined, audience)),
+  } : null, [tab, audience]);
+  const mapModel = useMemo(() => tab === 'map' ? buildMapModel(undefined, audience) : null, [tab, audience]);
+  const querySelection = q.get('sel');
+  const compareAsIsSelected = comparing && archScenes?.asis.blocks.some((b) => b.id === querySelection || b.entityId === querySelection);
+  const activeArchMode = archView === 'asis' || compareAsIsSelected ? 'asis' : 'tobe';
+  const model: SceneModel = tab === 'map' ? mapModel! : archScenes![activeArchMode];
 
   const selected = objectById(model, q.get('sel'))?.id
     ?? model.objects.find((o) => o.entityId === q.get('sel'))?.id
@@ -82,13 +89,15 @@ export function ThreeDScreen({ tab, onUnavailable }: {
     [model, text],
   );
 
+  const pickedObject = (id: string | null) => objectById(model, id)
+    ?? (comparing && archScenes ? objectById(archScenes.asis, id) ?? objectById(archScenes.tobe, id) : undefined);
   const select = (id: string | null) => {
-    const object = objectById(model, id);
-    replaceQuery({ sel: (object?.entityId ?? id) ?? undefined });
+    const object = pickedObject(id);
+    replaceQuery({ sel: (comparing && object?.kind === 'block' ? object.id : object?.entityId ?? id) ?? undefined });
   };
   const onPick = (id: string | null, anchor: Element) => {
     select(id);
-    const o = objectById(model, id);
+    const o = pickedObject(id);
     if (o?.entityId && getEntity(o.entityId)) cardController.openNow(o.entityId, anchor, 'touch');
   };
 
@@ -129,7 +138,7 @@ export function ThreeDScreen({ tab, onUnavailable }: {
 
       <div className="td-toolbar" role="group" aria-label={t('td.toolbar')}>
         {tab === 'arch' && (
-          <ArchSwitch value={archMode} onChange={(v) => replaceQuery({ arch: v === 'tobe' ? undefined : v, sel: undefined })} />
+          <ArchSwitch value={archView} onChange={(v) => replaceQuery({ arch: v, ...(v === 'compare' ? { mode: '2d' } : {}), sel: undefined })} />
         )}
         {mode === '3d' && (
           <>
@@ -167,7 +176,22 @@ export function ThreeDScreen({ tab, onUnavailable }: {
         <Panel title={title} rationale={RATIONALE[tab]} className="td-main" testId="td-main">
           <nav aria-label={t('td.breadcrumb')} className="td-breadcrumb" data-testid="td-breadcrumb">
             <ol>
-              {crumbs.map((c, i) => (
+              {comparing ? (
+                <>
+                  <li>
+                    <Button size="small" appearance="subtle" aria-current={!selectedObj ? 'location' : undefined} onClick={() => select(null)}>
+                      {t('td.arch.compare')}
+                    </Button>
+                  </li>
+                  {selectedObj && (
+                    <li>
+                      <Button size="small" appearance="subtle" aria-current="location" onClick={() => select(selectedObj.id)}>
+                        {text(selectedObj)}
+                      </Button>
+                    </li>
+                  )}
+                </>
+              ) : crumbs.map((c, i) => (
                 <li key={c.id}>
                   <Button size="small" appearance="subtle" aria-current={i === crumbs.length - 1 ? 'location' : undefined} onClick={() => select(c.id === model.rootId ? null : c.id)}>
                     {text(c)}
@@ -209,10 +233,12 @@ export function ThreeDScreen({ tab, onUnavailable }: {
           ) : (
             <div className="td-2d-wrap" data-testid="td-2d">
               {tab === 'map' && <Map2D model={model} selected={selected} onPick={onPick} text={text} title={view2dTitle} />}
-              {tab === 'arch' && <Arch2D model={model} selected={selected} onPick={onPick} text={text} title={view2dTitle} roleText={(r) => t(`td.arch.role.${r as 'product' | 'current' | 'painPoint'}`)} />}
+              {tab === 'arch' && (comparing
+                ? <ArchComparison asis={archScenes!.asis} tobe={archScenes!.tobe} selected={selected} onPick={onPick} />
+                : <Arch2D model={model} selected={selected} onPick={onPick} text={text} title={view2dTitle} roleText={(r) => t(`td.arch.role.${r as 'product' | 'current' | 'painPoint'}`)} />)}
             </div>
           )}
-          <Legend tab={tab} />
+          {!comparing && <Legend tab={tab} />}
         </Panel>
 
         <div className="td-side">
@@ -231,7 +257,7 @@ export function ThreeDScreen({ tab, onUnavailable }: {
         </div>
       </div>
 
-      <Panel title={t('td.table.title', { name: title })} rationale="td.table.rationale" className="td-table-panel" testId="td-table">
+      {!comparing && <Panel title={t('td.table.title', { name: title })} rationale="td.table.rationale" className="td-table-panel" testId="td-table">
         <div className="table-scroll" tabIndex={0} role="region" aria-label={t('td.table.caption')}>
           <table className="data-table compact">
             <caption>{t('td.table.caption')}</caption>
@@ -265,19 +291,21 @@ export function ThreeDScreen({ tab, onUnavailable }: {
           </table>
         </div>
         {tab === 'map' && <FlowTable model={model as MapScene} />}
-      </Panel>
+      </Panel>}
     </div>
   );
 }
 
-function ArchSwitch({ value, onChange }: { value: ArchMode; onChange: (v: ArchMode) => void }) {
+function ArchSwitch({ value, onChange }: { value: ArchView; onChange: (v: ArchView) => void }) {
   const { t } = useI18n();
   const id = useId();
   return (
     <div className="td-viewswitch">
       <span id={id} className="td-control-label">{t('td.arch.switch')}</span>
-      <RadioGroup layout="horizontal" value={value} aria-labelledby={id} onChange={(_, d) => onChange(d.value === 'asis' ? 'asis' : 'tobe')} data-testid="td-arch-switch">
-        {ARCH_MODES.map((m) => <Radio key={m} value={m} label={t(`td.arch.${m}`)} />)}
+      <RadioGroup layout="horizontal" value={value} aria-labelledby={id} onChange={(_, d) => {
+        if (d.value === 'asis' || d.value === 'tobe' || d.value === 'compare') onChange(d.value);
+      }} data-testid="td-arch-switch">
+        {ARCH_VIEWS.map((m) => <Radio key={m} value={m} label={t(`td.arch.${m}`)} />)}
       </RadioGroup>
     </div>
   );

@@ -7,7 +7,14 @@ import type { MessageKey } from '../../i18n/core.ts';
 import type { Label } from './model.ts';
 
 export type ArchMode = 'asis' | 'tobe';
-export const ARCH_MODES: ArchMode[] = ['asis', 'tobe'];
+export type ArchView = ArchMode | 'compare';
+export const ARCH_VIEWS: ArchView[] = ['compare', 'asis', 'tobe'];
+
+/** Existing 3D links without an architecture state continue to open the future model. */
+export function resolveArchView(arch: string | null, format: string | null): ArchView {
+  if (arch === 'asis' || arch === 'tobe' || arch === 'compare') return arch;
+  return format === '3d' ? 'tobe' : 'compare';
+}
 
 /** C4-like container layers, bottom (devices) to top (people-facing). */
 export type ArchLayerId = 'edge' | 'data' | 'intelligence' | 'process' | 'experience';
@@ -17,7 +24,7 @@ export interface ArchBlock {
   id: string;
   layer: ArchLayerId;
   label: Label;
-  /** 'product' = a Microsoft product (ToBe); 'current' = an existing system; 'painPoint' = an issue to resolve. */
+  /** 'product' = a future component; 'current' = a current component; 'painPoint' = an issue to resolve. */
   role: 'product' | 'current' | 'painPoint';
   /** Solutions that use (ToBe) or will replace (AsIs) the block. */
   solutionIds: string[];
@@ -33,6 +40,7 @@ export interface ArchLayer {
 
 export interface Architecture {
   mode: ArchMode;
+  source: 'pack' | 'derived';
   layers: ArchLayer[];
   /** Pairs of block ids that work together for one solution (drawn as links). */
   links: { from: string; to: string; solutionId: string }[];
@@ -73,6 +81,12 @@ export function productLayer(product: string): ArchLayerId {
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 
+function uniqueBlockId(base: string, blocks: Map<string, ArchBlock>): string {
+  let id = base;
+  for (let suffix = 2; blocks.has(id); suffix++) id = `${base}-${suffix}`;
+  return id;
+}
+
 const AS_IS_GENERIC: Record<ArchLayerId, MessageKey> = {
   experience: 'td.arch.asis.experience',
   process: 'td.arch.asis.process',
@@ -101,17 +115,23 @@ export function buildArchitecture(mode: ArchMode, data: LoadedPack = loaded, aud
   const links: Architecture['links'] = [];
   const ext = ArchitectureExtension.safeParse(data.pack.extensions?.architecture);
   const override = ext.success ? (mode === 'asis' ? ext.data.asIs : ext.data.toBe) : undefined;
+  const source = override && override.length > 0 ? 'pack' : 'derived';
 
-  if (override && override.length > 0) {
+  if (source === 'pack' && override) {
     for (const item of override) {
-      const id = `blk-${mode}-${slug(item.name)}`;
-      if (!blocks.has(id)) blocks.set(id, { id, layer: item.layer, label: { text: item.name }, role: mode === 'tobe' ? 'product' : 'current', solutionIds: [] });
+      const id = uniqueBlockId(`blk-${mode}-${slug(item.name)}`, blocks);
+      blocks.set(id, { id, layer: item.layer, label: { text: item.name }, role: mode === 'tobe' ? 'product' : 'current', solutionIds: [] });
     }
   } else if (mode === 'tobe') {
+    const productIds = new Map<string, string>();
     for (const s of solutions) {
       const ids: string[] = [];
       for (const p of s.msProducts) {
-        const id = `blk-tobe-${slug(p)}`;
+        let id = productIds.get(p);
+        if (!id) {
+          id = uniqueBlockId(`blk-tobe-${slug(p)}`, blocks);
+          productIds.set(p, id);
+        }
         const b = blocks.get(id) ?? { id, layer: productLayer(p), label: { text: p }, role: 'product' as const, solutionIds: [], product: p };
         if (!b.solutionIds.includes(s.id)) b.solutionIds.push(s.id);
         blocks.set(id, b);
@@ -140,5 +160,67 @@ export function buildArchitecture(mode: ArchMode, data: LoadedPack = loaded, aud
   }
 
   const layers: ArchLayer[] = ARCH_LAYERS.map((id) => ({ id, label: LAYER_LABEL[id], blocks: [...blocks.values()].filter((b) => b.layer === id) }));
-  return { mode, layers, links };
+  return { mode, source, layers, links };
+}
+
+export type ArchComparisonStatus = 'same' | 'asisOnly' | 'tobeOnly' | 'unmatched';
+export type ArchComparisonRow =
+  | { status: 'same'; asis: ArchBlock; tobe: ArchBlock }
+  | { status: 'asisOnly' | 'unmatched'; asis: ArchBlock; tobe?: never }
+  | { status: 'tobeOnly' | 'unmatched'; asis?: never; tobe: ArchBlock };
+export interface ArchComparisonLayer {
+  id: ArchLayerId;
+  rows: ArchComparisonRow[];
+}
+export interface ArchComparison {
+  layers: ArchComparisonLayer[];
+  counts: Record<ArchComparisonStatus, number>;
+}
+
+function comparableName(block: ArchBlock): string | null {
+  if (block.role === 'painPoint' || !('text' in block.label) || typeof block.label.text !== 'string') return null;
+  return block.label.text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Match only an unambiguous name in the same layer; absence is not evidence of removal or adoption. */
+export function compareArchitecture(asis: Architecture, tobe: Architecture): ArchComparison {
+  const counts: ArchComparison['counts'] = { same: 0, asisOnly: 0, tobeOnly: 0, unmatched: 0 };
+  const layers = [...ARCH_LAYERS].reverse().map((id) => {
+    const before = asis.layers.find((l) => l.id === id)?.blocks ?? [];
+    const after = tobe.layers.find((l) => l.id === id)?.blocks ?? [];
+    const frequencies = (blocks: ArchBlock[]) => {
+      const result = new Map<string, number>();
+      for (const block of blocks) {
+        const name = comparableName(block);
+        if (name) result.set(name, (result.get(name) ?? 0) + 1);
+      }
+      return result;
+    };
+    const beforeCounts = frequencies(before);
+    const afterCounts = frequencies(after);
+    const beforeHasUncomparable = before.some((b) => !comparableName(b));
+    const afterHasUncomparable = after.some((b) => !comparableName(b));
+    const afterByName = new Map(after.flatMap((b) => {
+      const name = comparableName(b);
+      return name ? [[name, b] as const] : [];
+    }));
+    const matched = new Set<string>();
+    const rows: ArchComparisonRow[] = before.map((b) => {
+      const name = comparableName(b);
+      if (!name || beforeCounts.get(name) !== 1) return { status: 'unmatched', asis: b };
+      if (!afterCounts.has(name)) return { status: afterHasUncomparable ? 'unmatched' : 'asisOnly', asis: b };
+      if (afterCounts.get(name) !== 1) return { status: 'unmatched', asis: b };
+      const counterpart = afterByName.get(name)!;
+      matched.add(counterpart.id);
+      return { status: 'same', asis: b, tobe: counterpart };
+    });
+    for (const b of after) {
+      if (matched.has(b.id)) continue;
+      const name = comparableName(b);
+      rows.push({ status: !name || afterCounts.get(name) !== 1 || beforeCounts.has(name) || beforeHasUncomparable ? 'unmatched' : 'tobeOnly', tobe: b });
+    }
+    for (const row of rows) counts[row.status]++;
+    return { id, rows };
+  });
+  return { layers, counts };
 }

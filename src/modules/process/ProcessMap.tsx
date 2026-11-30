@@ -6,11 +6,12 @@ import { useI18n } from '../../i18n/index.ts';
 import { useReducedMotion } from '../../state/motion.ts';
 import { loc } from '../../state/text.ts';
 import {
-  effortHours, flowEdges, GEO, leadHours, loopIn, metricsIn, phaseSummary, presentIn, stepDelta,
+  effortHours, flowEdges, GEO, layoutProcess, leadHours, loopIn, metricsIn, phaseSummary, presentIn, stepDelta,
   type Layout, type ProcessView, type ProcState, type PStep,
 } from './model.ts';
 import { duration, hoursMonth, loopShort, loopText, signedPercent } from './format.ts';
 import { HoverCard, type HoverTarget } from './HoverCard.tsx';
+import { FitText } from './FitText.tsx';
 
 export type ZoomLevel = 'overview' | 'steps' | 'detail';
 export const ZOOM_LEVELS: ZoomLevel[] = ['overview', 'steps', 'detail'];
@@ -35,7 +36,6 @@ export function stepsThreshold(fitScale: number): number {
 
 interface Props {
   view: ProcessView;
-  layout: Layout;
   state: ProcState;
   compare: boolean;
   /** null: the whole map fitted to the canvas (the default view, refitted when the canvas resizes). */
@@ -49,8 +49,12 @@ interface Props {
 type Rect = { x: number; y: number; w: number; h: number };
 const rectOf = (layout: Layout, id: string): Rect | null => {
   const s = layout.steps.get(id);
-  return s ? { x: s.x, y: s.y, w: GEO.cardW, h: GEO.cardH } : null;
+  return s ? { x: s.x, y: s.y, w: layout.cardW, h: GEO.cardH } : null;
 };
+
+let textSeq = 0;
+/** A new key per process view: the boxes measure their text again when the data behind it changes. */
+const nextTextKey = () => String(++textSeq);
 
 function flowPath(a: Rect, b: Rect): string {
   if (b.x > a.x + a.w / 2) {
@@ -79,7 +83,7 @@ function barScale(max: number) {
   return (h: number) => (max > 0 ? Math.sqrt(Math.max(0, h)) / Math.sqrt(max) : 0);
 }
 
-export function ProcessMap({ view, layout, state, compare, level: requested, onLevel, selected, onSelect, criticalIds }: Props) {
+export function ProcessMap({ view, state, compare, level: requested, onLevel, selected, onSelect, criticalIds }: Props) {
   const { t, lang, fmt } = useI18n();
   const reduced = useReducedMotion();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -109,6 +113,9 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
     return () => ro.disconnect();
   }, []);
 
+  // The columns stretch to the canvas, so the fitted map uses the whole width of a wide screen.
+  const layout = useMemo(() => layoutProcess(view, size.w / size.h), [view, size.w, size.h]);
+  const textKey = useMemo(() => nextTextKey(), [view]);
   const fitScale = Math.min(size.w / layout.width, size.h / layout.height);
   const stepsFrom = stepsThreshold(fitScale);
   const fitted = requested === null;
@@ -158,9 +165,9 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
       return;
     }
     const focus = selected ? layout.steps.get(selected) : undefined;
-    const scale = lv === 'overview' ? Math.min(fitScale, TARGET_SCALE.overview, stepsFrom * 0.95) : TARGET_SCALE[lv];
+    const scale = lv === 'overview' ? Math.min(fitScale, TARGET_SCALE.overview, stepsFrom * 0.99) : TARGET_SCALE[lv];
     if (lv === 'overview') transformTo(scale, undefined, undefined, false);
-    else if (focus) transformTo(scale, Math.max(focus.x + GEO.cardW / 2, size.w / 2 / scale), focus.y + GEO.cardH / 2, false);
+    else if (focus) transformTo(scale, Math.max(focus.x + layout.cardW / 2, size.w / 2 / scale), focus.y + GEO.cardH / 2, false);
     else {
       // Reading starts at the top left: the lane names and the first phase stay in view.
       const fitsHeight = layout.height * scale <= size.h;
@@ -282,6 +289,9 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
     const l = lane.get(id)!;
     return loc(l.name, lang) || t('bp.lane.unassigned');
   };
+  // Phase and lane names keep a readable size on screen when zoomed out; FitText shrinks them only if they would not fit.
+  const headSize = Math.round(Math.max(14, 11 / k));
+  const laneSize = Math.round(Math.max(13, 10 / k));
 
   return (
     <div className="bp-map" data-testid="bp-map" data-level={level} data-fit={String(fitted)} data-state={compare ? 'compare' : state}>
@@ -322,7 +332,9 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
               <g key={ll.id} className={`bp-lane is-${ll.side}`}>
                 <rect x={0} y={ll.y} width={layout.width} height={ll.h} className={`bp-lane-bg ${i % 2 ? 'is-alt' : ''}`} />
                 <foreignObject x={0} y={ll.y} width={GEO.labelW - 8} height={ll.h}>
-                  <div
+                  <FitText
+                    base={laneSize}
+                    fitKey={`${textKey}|${lang}|${ll.h}`}
                     className="bp-lane-label bp-node"
                     tabIndex={overview ? -1 : 0}
                     data-testid={`bp-lane-${ll.id}`}
@@ -332,7 +344,7 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
                       ? <span className={`bp-side-tag is-${ll.side}`}>{t(`bp.side.${ll.side}`)}</span>
                       : <span className="visually-hidden">{t(`bp.side.${ll.side}`)}</span>}
                     <span className="bp-lane-name">{laneLabel(ll.id)}</span>
-                  </div>
+                  </FitText>
                 </foreignObject>
               </g>
             ))}
@@ -350,10 +362,14 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
               const first = i === 0, last = i === layout.phases.length - 1;
               const tip = 14, y0 = 8, h = GEO.headerH - 20;
               const pts = [[p.x + 4, y0], [p.x + p.w - 4 - (last ? 0 : tip), y0], [p.x + p.w - 4, y0 + h / 2], [p.x + p.w - 4 - (last ? 0 : tip), y0 + h], [p.x + 4, y0 + h], [p.x + 4 + (first ? 0 : tip), y0 + h / 2]];
+              const textX = p.x + 4 + (first ? 10 : tip + 6);
+              const textW = p.x + p.w - 4 - (last ? 8 : tip + 4) - textX;
               return (
                 <g key={p.id} className="bp-phase">
                   <polygon points={pts.map((q) => q.join(',')).join(' ')} className="bp-phase-chevron" />
-                  <text x={p.x + 4 + (first ? 12 : tip + 10)} y={y0 + h / 2 + 5} className="bp-phase-name">{name}</text>
+                  <foreignObject x={textX} y={y0} width={textW} height={h}>
+                    <FitText base={headSize} fitKey={`${textKey}|${lang}|${textW}`} className="bp-phase-name" data-testid={`bp-phasename-${p.id}`}>{name}</FitText>
+                  </foreignObject>
                   <line x1={p.x} x2={p.x} y1={GEO.headerH - 6} y2={layout.height} className="bp-phase-line" />
                 </g>
               );
@@ -393,10 +409,10 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
                   <g key={l.id} className={`bp-loop is-${l.kind}`} data-testid={`bp-loop-${l.id}`}>
                     <path d={p.d} className="bp-loop-path" markerEnd="url(#bp-arrow-loop)" />
                     {!overview && (
-                      <foreignObject x={p.mx - 90} y={p.my - 12} width={180} height={24}>
-                        <div className="bp-loop-label bp-node" tabIndex={0} aria-label={loopText(l, t, lang, fmt)} {...hoverProps({ type: 'loop', id: l.id })}>
+                      <foreignObject x={p.mx - 100} y={p.my - 12} width={200} height={24}>
+                        <FitText base={11} fitKey={`${textKey}|${lang}|${drawState}`} className="bp-loop-label bp-node" tabIndex={0} aria-label={loopText(l, t, lang, fmt)} {...hoverProps({ type: 'loop', id: l.id })}>
                           <span aria-hidden>↻</span> {loopShort(l, t, lang, fmt)}
-                        </div>
+                        </FitText>
                       </foreignObject>
                     )}
                   </g>
@@ -414,10 +430,12 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
               const d = stepDelta(s);
               const changed = drawState === 'toBe' && s.change !== 'keep';
               // The bird's-eye view keeps only the shape of the steps; the phase blocks carry the text.
-              if (overview) return <rect key={s.id} x={r.x} y={r.y} width={GEO.cardW} height={GEO.cardH} rx={8} className={`bp-mini is-${lane.get(s.laneId)!.side} ${gone ? 'is-gone' : ''}`} aria-hidden />;
+              if (overview) return <rect key={s.id} x={r.x} y={r.y} width={layout.cardW} height={GEO.cardH} rx={8} className={`bp-mini is-${lane.get(s.laneId)!.side} ${gone ? 'is-gone' : ''}`} aria-hidden />;
               return (
-                <foreignObject key={s.id} x={r.x} y={r.y} width={GEO.cardW} height={GEO.cardH}>
-                  <div
+                <foreignObject key={s.id} x={r.x} y={r.y} width={layout.cardW} height={GEO.cardH}>
+                  <FitText
+                    base={13}
+                    fitKey={`${textKey}|${lang}|${level}|${drawState}|${compare}|${layout.cardW}`}
                     role="button"
                     tabIndex={0}
                     aria-pressed={selected === s.id}
@@ -447,7 +465,7 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
                     )}
                     {level !== 'detail' && !gone && <div className="bp-card-foot">{lead === null ? t('bp.unknown') : duration(lead, t, fmt)}{compare && d.lead !== null && s.change !== 'keep' ? ` (${signedPercent(d.lead, fmt)})` : ''}</div>}
                     {gone && <div className="bp-card-foot">{s.change === 'combine' && s.into ? t('bp.change.into', { name: loc(view.byId.get(s.into)!.name, lang) }) : t('bp.change.removedNote')}</div>}
-                  </div>
+                  </FitText>
                 </foreignObject>
               );
             })}
@@ -456,7 +474,7 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
             {overview && layout.phases.map((p) => {
               const ph = view.phases.find((x) => x.id === p.id)!;
               const name = ph.name ? loc(ph.name, lang) : t('bp.phase.all');
-              const fs = Math.max(13, 15 / k);
+              const fs = Math.round(Math.max(13, 15 / k));
               const bands = (['external', 'internal'] as const).map((side) => {
                 const ls = layout.lanes.filter((l) => l.side === side);
                 return ls.length ? { side, top: ls[0]!.y, bottom: ls[ls.length - 1]!.y + ls[ls.length - 1]!.h } : null;
@@ -479,16 +497,17 @@ export function ProcessMap({ view, layout, state, compare, level: requested, onL
                     {sum.loops > 0 && <span className="bp-pb-row">↻ {t('bp.phase.loops', { n: sum.loops })}</span>}
                   </>
                 );
+                const blockKey = `${textKey}|${lang}|${drawState}|${compare}|${p.w}`;
                 return (
                   <foreignObject key={`ov-${p.id}-${band.side}`} x={p.x + 6} y={band.top + 4} width={p.w - 12} height={band.bottom - band.top - 8}>
                     {band.side === 'internal' ? (
-                      <button type="button" className="bp-phase-block is-internal" style={{ fontSize: `${fs}px` }} data-testid={`bp-phase-${p.id}`} onClick={zoomIn}>
+                      <FitText as="button" type="button" base={fs} fitKey={blockKey} className="bp-phase-block is-internal" data-testid={`bp-phase-${p.id}`} onClick={zoomIn}>
                         {bi > 0 && <span className="visually-hidden">{name}</span>}
                         {rows}
                         <span className="visually-hidden">{t('bp.phase.open')}</span>
-                      </button>
+                      </FitText>
                     ) : (
-                      <div className="bp-phase-block is-external" style={{ fontSize: `${fs}px` }} data-testid={`bp-phase-${p.id}-external`}>{rows}</div>
+                      <FitText base={fs} fitKey={blockKey} className="bp-phase-block is-external" data-testid={`bp-phase-${p.id}-external`}>{rows}</FitText>
                     )}
                   </foreignObject>
                 );

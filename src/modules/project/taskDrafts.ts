@@ -24,7 +24,8 @@ import { AnalysisSchema, KpiDefSchema, OkrSchema, type Analysis } from './model.
 import { categoriesOf } from './analysis.ts';
 import { ContributionSchema, SOLUTION_TYPES, emptyStrategy, upsertContribution, setSection, setSolutionType } from './strategy.ts';
 import { validRange } from './simulate.ts';
-import type { UseCase } from '../usecases/store.ts';
+import { isConfirmedUseCase, type UseCase } from '../usecases/store.ts';
+import { UseCasePresentationSchema } from '../usecases/illustration.ts';
 import type { ObjectiveInput } from './strategyPortal.ts';
 import { objectiveTarget, PROVISIONAL_HORIZON } from './objectiveDraft.ts';
 import { useObjectiveDrafts } from './stores.ts';
@@ -55,6 +56,7 @@ const UseCaseDraft = z.object({
   id: z.string().min(1), name: LText, summary: LText, persona: z.enum(ALL_PERSONAS),
   steps: z.array(z.object({ title: LText, description: LText })).min(3), effect: LText.optional(),
   relatedIds: z.array(z.string()), origin: z.literal('registered'), updatedAt: z.string(), derivedFrom: z.string().optional(),
+  status: z.literal('draft').optional(), classification: z.enum(['internal', 'shareable']).optional(), presentation: UseCasePresentationSchema.optional(),
 });
 export const TaskOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('create'), entity: Entity }),
@@ -894,7 +896,7 @@ function gapDraft(input: TaskDraftInput, result: TodoResult): Draft | null {
       add({ op: 'companyObjective', value: objective });
     }
   } else if (todoId === 'uc-registered') {
-    if (ctx.useCases.some((u) => u.origin === 'registered')) return null;
+    if (ctx.useCases.some(isConfirmedUseCase)) return null;
     const issue = issues[0] ?? ctx.pack.pack.entities.find((e): e is EntityOf<'issue'> => e.kind === 'issue');
     if (!issue) return null;
     const id = freshId('uc', issue.id, (value) => ctx.useCases.some((u) => u.id === value));
@@ -1063,7 +1065,7 @@ function gapDraft(input: TaskDraftInput, result: TodoResult): Draft | null {
       } });
     }
   } else if (todoId === 'dlv-trace') {
-    const useCase = ctx.useCases.find((u) => u.origin === 'registered');
+    const useCase = ctx.useCases.find(isConfirmedUseCase);
     if (useCase) {
       let updated = UseCaseDraft.parse({ ...useCase, origin: 'registered' });
       for (const solution of solutions()) {

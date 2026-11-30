@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, MessageBar, MessageBarBody, Tab, TabList,
 } from '@fluentui/react-components';
@@ -9,10 +9,11 @@ import { replaceQuery, useRoute, useRouteTarget, hrefFor } from '../../state/rou
 import { loc } from '../../state/text.ts';
 import { usePackVersion } from '../../state/packEdits.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
+import { cardController } from '../../ui/cardController.ts';
 import type { Formatters, Lang } from '../../i18n/core.ts';
 import { normalizeDeliverables, setField } from '../project/deliverables.ts';
 import { useDeliverables } from '../project/stores.ts';
-import { buildProcess, layoutProcess, metricStatus, presentIn, totals, type ProcessView, type ProcState } from './model.ts';
+import { buildProcess, metricStatus, presentIn, totals, type ProcessView, type ProcState } from './model.ts';
 import { ProcessMap, ZOOM_LEVELS, type ZoomLevel } from './ProcessMap.tsx';
 import { StepSummary } from './HoverCard.tsx';
 import { IoPanel, ReconcilePanel, ResourcePanel, StepTable, SummaryTiles, TimelinePanel } from './ProcessPanels.tsx';
@@ -23,13 +24,14 @@ import './process.css';
 import { ProcessAiPanel } from './ProcessAiPanel.tsx';
 import { useSettings } from '../../state/settings.ts';
 
-// The material flow (Sankey) and the system architecture keep their own view, loaded on demand.
+// The material flow and system architecture are loaded only when their tabs are opened.
 const FlowsView = lazy(() => import('../../screens/Flows.tsx').then((m) => ({ default: m.Flows })));
+const ArchitectureView = lazy(() => import('../threed/ContextualScene.tsx').then((m) => ({ default: m.ContextualScene })));
 
 type ViewState = ProcState | 'compare';
 const VIEW_STATES: ViewState[] = ['asIs', 'toBe', 'compare'];
-type Section = 'map' | 'table' | 'material';
-const SECTIONS: Section[] = ['map', 'table', 'material'];
+type Section = 'map' | 'table' | 'material' | 'architecture';
+const SECTIONS: Section[] = ['map', 'table', 'material', 'architecture'];
 
 /** Step 1 reads the as-is, step 2 the to-be; later steps compare the two. */
 const defaultState = (step: string): ViewState => (step === 'asis' ? 'asIs' : step === 'tobe' ? 'toBe' : 'compare');
@@ -76,11 +78,11 @@ export function ProcessScreen() {
   const { step } = useActiveProject();
   const { workflow, origin, stale } = effectiveWorkflow(stored);
   const view = useMemo(() => (workflow ? buildProcess(workflow) : null), [workflow]);
-  const layout = useMemo(() => (view ? layoutProcess(view) : null), [view]);
 
   const q = route.query;
   const viewState: ViewState = (VIEW_STATES as string[]).includes(q.get('state') ?? '') ? (q.get('state') as ViewState) : defaultState(step);
-  const section: Section = (SECTIONS as string[]).includes(q.get('tab') ?? '') ? (q.get('tab') as Section) : 'map';
+  const legacyArchitecture = q.get('tab') === 'material' && q.get('section') === 'architecture';
+  const section: Section = legacyArchitecture ? 'architecture' : (SECTIONS as string[]).includes(q.get('tab') ?? '') ? (q.get('tab') as Section) : 'map';
   // No level in the URL: the whole map fitted to the canvas (FR-388).
   const level: ZoomLevel | null = (ZOOM_LEVELS as string[]).includes(q.get('level') ?? '') ? (q.get('level') as ZoomLevel) : null;
   const selected = view?.byId.has(q.get('sel') ?? '') ? q.get('sel') : null;
@@ -93,6 +95,9 @@ export function ProcessScreen() {
   const deliverables = useDeliverables((s) => s.value);
   const onLevel = useCallback((lv: ZoomLevel | null) => replaceQuery({ level: lv ?? undefined }), []);
   const onSelect = useCallback((id: string | null) => replaceQuery({ sel: id ?? undefined, ...(id && section !== 'map' ? { tab: undefined } : {}) }), [section]);
+  useEffect(() => {
+    if (legacyArchitecture) replaceQuery({ tab: 'architecture', section: undefined });
+  }, [legacyArchitecture]);
 
   const docStep = state === 'asIs' ? 'asis' : 'tobe';
   const docField = state === 'asIs' ? 'currentProcess' : 'toBeProcess';
@@ -133,12 +138,7 @@ export function ProcessScreen() {
         </MessageBar>
       )}
 
-      {!view || !layout ? (
-        <Panel title={t('bp.empty.title')} testId="bp-empty">
-          <p>{t('bp.empty.body')}</p>
-          <Button appearance="primary" onClick={() => saveWorkflow(starterWorkflow(t('bp.empty.firstStep'), t('bp.empty.firstLane')))} data-testid="bp-start">{t('bp.empty.start')}</Button>
-        </Panel>
-      ) : (
+      {view && (section === 'map' || section === 'table') && (
         <>
           <div className="bp-statebar">
             <div role="radiogroup" aria-label={t('bp.state.label')} className="bp-states">
@@ -153,18 +153,36 @@ export function ProcessScreen() {
           {!view.hasToBe && viewState !== 'asIs' && <MessageBar intent="info" data-testid="bp-no-tobe"><MessageBarBody>{t('bp.noToBe')}</MessageBarBody></MessageBar>}
 
           <SummaryTiles view={view} />
+        </>
+      )}
 
-          <TabList selectedValue={section} onTabSelect={(_, d) => replaceQuery({ tab: d.value === 'map' ? undefined : String(d.value), section: undefined })} aria-label={t('bp.sections')}>
-            <Tab value="map" data-testid="bp-tab-map">{t('bp.section.map')}</Tab>
-            <Tab value="table" data-testid="bp-tab-table">{t('bp.section.table')}</Tab>
-            <Tab value="material" data-testid="bp-tab-material">{t('bp.section.material')}</Tab>
-          </TabList>
+      <TabList selectedValue={section} onTabSelect={(_, d) => {
+        cardController.closeNow();
+        replaceQuery({
+          tab: d.value === 'map' ? undefined : String(d.value),
+          section: undefined,
+          ...(d.value !== section && (d.value === 'architecture' || section === 'architecture') ? { sel: undefined } : {}),
+        });
+      }} aria-label={t('bp.sections')} className="bp-sections">
+        <Tab value="map" data-testid="bp-tab-map">{t('bp.section.map')}</Tab>
+        <Tab value="table" data-testid="bp-tab-table">{t('bp.section.table')}</Tab>
+        <Tab value="material" data-testid="bp-tab-material">{t('bp.section.material')}</Tab>
+        <Tab value="architecture" data-testid="bp-tab-architecture">{t('td.tab.arch')}</Tab>
+      </TabList>
 
+      {!view && (section === 'map' || section === 'table') && (
+        <Panel title={t('bp.empty.title')} testId="bp-empty">
+          <p>{t('bp.empty.body')}</p>
+          <Button appearance="primary" onClick={() => saveWorkflow(starterWorkflow(t('bp.empty.firstStep'), t('bp.empty.firstLane')))} data-testid="bp-start">{t('bp.empty.start')}</Button>
+        </Panel>
+      )}
+      {view && (
+        <>
           {section === 'map' && (
             <>
               <div className={`bp-split ${selected ? 'has-detail' : ''}`}>
                 <Panel title={view.title ? loc(view.title, lang) : t('bp.map.title')} rationale="bp.rationale.map" testId="bp-map-panel" expandable>
-                  <ProcessMap view={view} layout={layout} state={state} compare={viewState === 'compare'} level={level} onLevel={onLevel} selected={selected} onSelect={onSelect} criticalIds={critical} />
+                  <ProcessMap view={view} state={state} compare={viewState === 'compare'} level={level} onLevel={onLevel} selected={selected} onSelect={onSelect} criticalIds={critical} />
                 </Panel>
                 {selected && (
                   <Panel
@@ -190,6 +208,7 @@ export function ProcessScreen() {
         </>
       )}
       {section === 'material' && <Suspense fallback={null}><FlowsView embedded /></Suspense>}
+      {section === 'architecture' && <Suspense fallback={null}><ArchitectureView tab="arch" /></Suspense>}
 
       {editing && workflow && (
         <StepEditor

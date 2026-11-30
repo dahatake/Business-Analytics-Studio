@@ -4,6 +4,7 @@ import { activatePack } from '../src/data/pack.ts';
 import { samplePack } from '../src/data/sample.ts';
 import type { LogoUsage } from '../src/modules/ops/brand.ts';
 import { TopBarSlot } from '../src/modules/project/global.tsx';
+import { HomeScreen } from '../src/modules/project/HomeScreen.tsx';
 import { useProjects } from '../src/state/projects.ts';
 import { useSettings } from '../src/state/settings.ts';
 
@@ -45,6 +46,13 @@ afterEach(() => {
 });
 
 describe('company logo in the shared project header', () => {
+  it('shows the current project logo before the company and project name on the main screen', () => {
+    render(<HomeScreen />);
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toBe('Acme-A project');
+    expect(heading.firstElementChild?.contains(heading.querySelector('[data-testid="proj-company-logo"]'))).toBe(true);
+  });
+
   it('shows the owning logo beside the work target, preserving proportions and usage conditions', () => {
     render(<TopBarSlot restricted />);
     const image = screen.getByTestId('proj-company-logo') as HTMLImageElement;

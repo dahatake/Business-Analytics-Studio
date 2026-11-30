@@ -16,6 +16,9 @@ interface Draft {
   persona: Persona;
   effect: string;
   steps: { title: string; description: string }[];
+  executiveSummary: string;
+  narrative: string;
+  illustrationAlt: string;
 }
 
 /** Keep the bilingual original when the user did not change the text shown in the current language. */
@@ -38,6 +41,9 @@ export function UseCaseEditor({ initial, onSave, onCancel, onDelete }: {
     persona: initial?.persona ?? 'business',
     effect: initial?.effect ? loc(initial.effect, lang) : '',
     steps: initial ? initial.steps.map((s) => ({ title: loc(s.title, lang), description: loc(s.description, lang) })) : [],
+    executiveSummary: initial?.presentation ? loc(initial.presentation.executiveSummary, lang) : '',
+    narrative: initial?.presentation ? loc(initial.presentation.narrative, lang) : '',
+    illustrationAlt: initial?.presentation ? loc(initial.presentation.illustration.alt, lang) : '',
   }));
   const [tried, setTried] = useState(false);
   const nameError = tried && draft.name.trim() === '';
@@ -59,9 +65,9 @@ export function UseCaseEditor({ initial, onSave, onCancel, onDelete }: {
   const issues = inputLabels('asis', 'issue', ctx, lang).slice(0, 5);
   const draftContext = { name: draft.name, summary: draft.summary, issues, persona: t(personaLabel(draft.persona)) };
 
-  const save = () => {
+  const save = (confirmDraft = false) => {
     setTried(true);
-    if (draft.name.trim() === '' || draft.steps.some((s) => s.title.trim() === '')) return;
+    if (draft.name.trim() === '' || draft.steps.some((s) => s.title.trim() === '') || (initial?.presentation && !draft.illustrationAlt.trim())) return;
     const base = initial?.origin === 'registered' ? initial : null;
     const src = initial;
     onSave({
@@ -78,6 +84,14 @@ export function UseCaseEditor({ initial, onSave, onCancel, onDelete }: {
       origin: 'registered',
       updatedAt: new Date().toISOString(),
       derivedFrom: src?.derivedFrom,
+      ...(src?.status === 'draft' && !confirmDraft ? { status: 'draft' as const } : {}),
+      ...(src?.classification || src?.status === 'draft' ? { classification: src.classification ?? 'internal' } : {}),
+      ...(src?.presentation ? { presentation: {
+        ...src.presentation,
+        executiveSummary: keep(src.presentation.executiveSummary, draft.executiveSummary, lang),
+        narrative: keep(src.presentation.narrative, draft.narrative, lang),
+        illustration: { ...src.presentation.illustration, alt: keep(src.presentation.illustration.alt, draft.illustrationAlt, lang) },
+      } } : {}),
     });
   };
 
@@ -157,8 +171,22 @@ export function UseCaseEditor({ initial, onSave, onCancel, onDelete }: {
       <Field label={t('uc.field.effect')} hint={t('uc.field.effectHint')}>
         <Textarea id="uc-effect" value={draft.effect} resize="vertical" onChange={(_, d) => setDraft((x) => ({ ...x, effect: d.value }))} />
       </Field>
+      {initial?.presentation && (
+        <>
+          <Field label={t('uc.overview.executive')}>
+            <Textarea id="uc-executive" value={draft.executiveSummary} resize="vertical" onChange={(_, d) => setDraft((x) => ({ ...x, executiveSummary: d.value }))} />
+          </Field>
+          <Field label={t('uc.overview.narrative')}>
+            <Textarea id="uc-narrative-edit" value={draft.narrative} resize="vertical" onChange={(_, d) => setDraft((x) => ({ ...x, narrative: d.value }))} />
+          </Field>
+          <Field label={t('uc.ai.imageDescription')} required validationMessage={tried && !draft.illustrationAlt.trim() ? t('uc.ai.imageDescriptionRequired') : undefined}>
+            <Input id="uc-image-alt" value={draft.illustrationAlt} onChange={(_, d) => setDraft((x) => ({ ...x, illustrationAlt: d.value }))} />
+          </Field>
+        </>
+      )}
       <div className="toolbar">
         <Button appearance="primary" type="submit">{initial?.origin === 'registered' ? t('uc.editor.save') : t('uc.editor.register')}</Button>
+        {initial?.status === 'draft' && <Button type="button" onClick={() => save(true)} data-testid="uc-confirm-draft">{t('uc.ai.confirm')}</Button>}
         <Button onClick={onCancel}>{t('uc.editor.cancel')}</Button>
         {onDelete && <Button icon={<Delete16Regular />} onClick={onDelete}>{t('uc.editor.delete')}</Button>}
       </div>

@@ -3,10 +3,12 @@ import {
   Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
 } from '@fluentui/react-components';
 import { ArrowLeft20Regular } from '@fluentui/react-icons';
-import { loaded } from '../../data/pack.ts';
+import { loaded, packOrigin } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { hrefFor } from '../../state/router.ts';
 import { useActiveProject, useProjects } from '../../state/projects.ts';
+import { useResolvedBrand } from '../ops/theme.ts';
+import type { LogoUsage } from '../ops/brand.ts';
 import './project.css';
 
 /** FR-187: on analysis screens, a button that returns to the main screen. Other modules may reuse it. */
@@ -74,6 +76,18 @@ export function useTargetNames(): { company: string; project: string; isDemo: bo
   const isDemo = useProjects((s) => s.target.kind === 'demo');
   if (isDemo || !project) return { company: loaded.pack.company.name[lang], project: t('proj.demo'), isDemo: true };
   return { company: company?.name ?? '', project: project.name, isDemo: false };
+}
+
+export function useTargetLogo(): LogoUsage | undefined {
+  const target = useProjects((s) => s.target);
+  const { project, company } = useActiveProject();
+  const brand = useResolvedBrand();
+  const ownsLogo = target.kind === 'project' && project && company && (
+    packOrigin.kind === 'imported'
+      ? packOrigin.projectId === project.id
+      : !loaded.pack.isSample && Object.values(loaded.pack.company.name).some((name) => name.trim() === company.name.trim())
+  );
+  return ownsLogo ? brand.logo : undefined;
 }
 
 export function downloadText(fileName: string, text: string, mime: string) {

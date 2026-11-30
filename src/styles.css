@@ -133,41 +133,109 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
 @keyframes outcome-preview-in { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } }
 .outcome-preview:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }
 .outcomes-toggle { flex: none; }
-.outcomes-toggle-icon { transition: transform var(--durationSlow) var(--curveEasyEase); }
-.outcomes-toggle[data-open='true'] .outcomes-toggle-icon { transform: rotate(180deg); }
+.dlv-band-toggle { flex: none; }
+/* One toggle for both bars: collapsed = tinted outline, expanded = solid brand fill; the chevron chip turns to point up. */
+.collapse-toggle.fui-Button {
+  min-height: 44px;
+  padding-inline: 10px 14px;
+  gap: 8px;
+  font-size: 14.67px;
+  line-height: 20px;
+  border: 1px solid var(--colorBrandStroke1);
+  background: var(--colorBrandBackground2);
+  color: var(--colorBrandForeground1);
+  font-weight: var(--fontWeightSemibold);
+  box-shadow: var(--shadow2);
+  transition:
+    background-color var(--durationFast) var(--curveEasyEase), border-color var(--durationFast) var(--curveEasyEase),
+    color var(--durationFast) var(--curveEasyEase), box-shadow var(--durationFast) var(--curveEasyEase);
+}
+.collapse-toggle.fui-Button:hover {
+  border-color: var(--colorBrandStroke1Hover);
+  background: var(--colorBrandBackground2Hover);
+  color: var(--colorBrandForeground1);
+  box-shadow: var(--shadow4);
+}
+.collapse-toggle.fui-Button:active {
+  border-color: var(--colorBrandStroke1Pressed);
+  background: var(--colorBrandBackground2Pressed);
+  color: var(--colorBrandForeground1);
+  box-shadow: none;
+}
+.collapse-toggle.fui-Button[aria-expanded='true'] {
+  border-color: var(--colorBrandBackground);
+  background: var(--colorBrandBackground);
+  color: var(--colorNeutralForegroundOnBrand);
+  box-shadow: var(--shadow4);
+}
+.collapse-toggle.fui-Button[aria-expanded='true']:hover {
+  border-color: var(--colorBrandBackgroundHover);
+  background: var(--colorBrandBackgroundHover);
+  color: var(--colorNeutralForegroundOnBrand);
+}
+.collapse-toggle.fui-Button[aria-expanded='true']:active {
+  border-color: var(--colorBrandBackgroundPressed);
+  background: var(--colorBrandBackgroundPressed);
+  color: var(--colorNeutralForegroundOnBrand);
+}
+.collapse-toggle.fui-Button:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: 2px;
+}
+.collapse-toggle .fui-Button__icon { color: inherit; margin: 0; }
+.collapse-toggle-chip {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--borderRadiusCircular);
+  background: color-mix(in srgb, var(--colorBrandForeground1) 16%, transparent);
+  transition: background-color var(--durationFast) var(--curveEasyEase);
+}
+.collapse-toggle[aria-expanded='true'] .collapse-toggle-chip { background: color-mix(in srgb, var(--colorNeutralForegroundOnBrand) 24%, transparent); }
+.collapse-toggle .fui-Button__icon svg.collapse-toggle-icon,
+.collapse-toggle-icon { width: 18px; height: 18px; transition: transform var(--durationNormal) var(--curveEasyEase); }
+.collapse-toggle[aria-expanded='true'] .collapse-toggle-icon { transform: rotate(180deg); }
 .outcomes-count {
   display: inline-block; margin-inline-start: 6px; padding: 0 6px; border-radius: var(--borderRadiusCircular);
   background: var(--colorNeutralBackground3); color: var(--colorNeutralForeground2); font-variant-numeric: tabular-nums;
   animation: outcome-pop var(--durationSlow) var(--curveDecelerateMid);
 }
-/* Inline expansion like the ToDo band: the row unfolds (0fr → 1fr), then the cards rise in one by one. */
-.outcome-strip {
+/* Shared by the outcomes bar and the to-do band: the row unfolds (0fr → 1fr), then the items rise in one by one (Fluent 2: enter = decelerate, exit = accelerate). */
+.collapse-panel {
   display: grid; grid-template-rows: 0fr; visibility: hidden;
   background: color-mix(in srgb, var(--colorNeutralBackground1) 88%, transparent);
   backdrop-filter: blur(20px);
   transition: grid-template-rows var(--durationSlower) var(--curveAccelerateMid), visibility 0s linear var(--durationSlower);
 }
-.outcome-strip[data-open='true'] {
-  grid-template-rows: 1fr; visibility: visible; border-bottom: 1px solid var(--colorNeutralStroke2);
+.collapse-panel[data-open='true'] {
+  grid-template-rows: 1fr; visibility: visible;
   transition: grid-template-rows var(--durationSlower) var(--curveDecelerateMid), visibility 0s;
 }
-.outcome-strip-inner { min-height: 0; overflow: hidden; }
+.collapse-panel-inner { min-height: 0; overflow: hidden; }
+/* Inside the to-do band the panel sits after a grid gap; fold the gap away while closed. */
+.dlv-band > .collapse-panel { background: none; backdrop-filter: none; margin-top: 0; transition: grid-template-rows var(--durationSlower) var(--curveAccelerateMid), margin-top var(--durationSlower) var(--curveAccelerateMid), visibility 0s linear var(--durationSlower); }
+.dlv-band > .collapse-panel[data-open='false'] { margin-top: -8px; }
+.dlv-band > .collapse-panel[data-open='true'] { transition: grid-template-rows var(--durationSlower) var(--curveDecelerateMid), margin-top var(--durationSlower) var(--curveDecelerateMid), visibility 0s; }
+.collapse-item { opacity: 0; transform: translateY(-8px) scale(0.98); }
+.collapse-panel[data-open='true'] .collapse-item {
+  opacity: 1; transform: none;
+  animation: collapse-item-in var(--durationSlower) var(--curveDecelerateMid) both;
+  animation-delay: calc(min(var(--i, 0), 10) * 45ms + 80ms);
+}
+@keyframes collapse-item-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) {
+  .collapse-panel, .dlv-band > .collapse-panel, .collapse-toggle-icon, .collapse-toggle-chip, .collapse-toggle.fui-Button { transition: none !important; }
+  .collapse-item, .collapse-panel[data-open='true'] .collapse-item { animation: none !important; transform: none; }
+  .collapse-panel[data-open='true'] .collapse-item { opacity: 1; }
+}
+[data-motion='reduced'] .collapse-panel, [data-motion='reduced'] .dlv-band > .collapse-panel, [data-motion='reduced'] .collapse-toggle-icon,
+[data-motion='reduced'] .collapse-toggle-chip, [data-motion='reduced'] .collapse-toggle.fui-Button { transition: none !important; }
+[data-motion='reduced'] .collapse-item, [data-motion='reduced'] .collapse-panel[data-open='true'] .collapse-item { animation: none !important; transform: none; }
+[data-motion='reduced'] .collapse-panel[data-open='true'] .collapse-item { opacity: 1; }
+.outcome-strip[data-open='true'] { border-bottom: 1px solid var(--colorNeutralStroke2); }
 .outcome-strip-body { display: grid; gap: 6px; padding: 6px 20px 8px; }
 .outcome-strip-intro { margin: 0; color: var(--colorNeutralForeground2); font-size: var(--fontSizeBase200); }
 .outcome-strip-scroll { overflow-x: auto; padding: 8px 2px 6px; }
 .outcome-strip-scroll:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }
 .outcome-strip-list { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; align-items: stretch; }
-.outcome-strip-item {
-  position: relative; flex: 0 0 220px; display: flex;
-  opacity: 0; transform: translateY(-8px) scale(0.98);
-  transition: opacity var(--durationNormal) var(--curveAccelerateMid), transform var(--durationNormal) var(--curveAccelerateMid);
-}
-.outcome-strip[data-open='true'] .outcome-strip-item {
-  opacity: 1; transform: none;
-  animation: outcome-card-in var(--durationSlower) var(--curveDecelerateMid) both;
-  animation-delay: calc(min(var(--i, 0), 10) * 45ms + 80ms);
-}
-@keyframes outcome-card-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+.outcome-strip-item { position: relative; flex: 0 0 220px; display: flex; }
 /* FR-382: compact summary cards; the full detail is in the hover/focus popup and on Step 2. */
 .outcome-summary {
   flex: 1; display: grid; grid-template-rows: auto auto 1fr auto; gap: 4px; min-width: 0;

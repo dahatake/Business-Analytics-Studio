@@ -5,7 +5,7 @@ import { verifyPack } from '../src/data/verify.ts';
 import { repairExtensions } from '../src/modules/project/packGenerate.ts';
 import { demoWorkflow } from '../src/modules/process/demo.ts';
 import {
-  backEdges, buildProcess, criticalPath, flowEdges, ioAnalysis, layoutProcess, RECONCILE_TOLERANCE, reconcile, stepDelta, totals,
+  backEdges, buildProcess, criticalPath, flowEdges, GEO, ioAnalysis, layoutProcess, RECONCILE_TOLERANCE, reconcile, stepDelta, totals,
 } from '../src/modules/process/model.ts';
 import { removeStage } from '../src/modules/process/store.ts';
 import { completeWorkflow, completeWorkflowWithRepair, DRAFT_LABOR_COST_PER_HOUR_JPY, DRAFT_METRIC_DEFAULTS, workflowGaps, workflowPrompt } from '../src/modules/process/workflowDraft.ts';
@@ -369,6 +369,17 @@ describe('FR-380 business process model', () => {
     const cols = (id: string) => layout.steps.get(id)!.col;
     expect(cols('st-quote')).toBeGreaterThan(cols('st-stock-check'));
     expect(cols('st-make')).toBeGreaterThan(cols('st-supply'));
+  });
+
+  it('FR-389: stretches the columns to a wide canvas but never narrows them', () => {
+    const base = layoutProcess(demo);
+    expect(base.colW).toBe(GEO.colW);
+    const wide = layoutProcess(demo, 3);
+    expect(wide.colW).toBeGreaterThan(GEO.colW);
+    expect(wide.colW).toBeLessThanOrEqual(GEO.maxColW);
+    expect(wide.width / wide.height).toBeGreaterThan(base.width / base.height);
+    expect(wide.cardW - GEO.cardW).toBe(wide.colW - GEO.colW);
+    expect(layoutProcess(demo, 0.5).colW).toBe(GEO.colW);
   });
 
   it('reads an older pack workflow (team names, plain inputs, no numbers)', () => {

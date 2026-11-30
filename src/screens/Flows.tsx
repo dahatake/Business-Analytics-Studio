@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Tab, TabList } from '@fluentui/react-components';
 import * as d3 from 'd3';
 import { sankey, sankeyLinkHorizontal, sankeyJustify, type SankeyNode, type SankeyLink } from 'd3-sankey';
 import { getEntity, loaded, regionName } from '../data/pack.ts';
@@ -9,9 +8,7 @@ import { attachCardTrigger } from '../ui/cardController.ts';
 import { kindColor } from '../ui/icons.ts';
 import { PageHeader, Panel } from '../ui/Panel.tsx';
 import { EntityRef } from '../ui/EntityRef.tsx';
-import { cardController } from '../ui/cardController.ts';
-import { hrefFor, navigate, replaceQuery, useRoute } from '../state/router.ts';
-import { ContextualScene } from '../modules/threed/ContextualScene.tsx';
+import { hrefFor, navigate } from '../state/router.ts';
 
 interface N { id: string; label: string; color: string; isEntity: boolean }
 interface L { source: string; target: string; value: number }
@@ -21,8 +18,6 @@ const W = 960, H = 520;
 /** The work and material flow body; `embedded` drops the page header (a tab of the business process screen, which draws the work itself). */
 export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
   const { t, tx, fmt } = useI18n();
-  const route = useRoute();
-  const showingArchitecture = route.query.get('section') === 'architecture';
   const reduced = useReducedMotion();
   const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -41,7 +36,7 @@ export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
 
   useEffect(() => {
     // A pack without flows (e.g. imported or generated from customer material) has nothing to lay out.
-    if (showingArchitecture || !svgRef.current || graph.nodes.length === 0) return;
+    if (!svgRef.current || graph.nodes.length === 0) return;
     const svg = d3.select(svgRef.current);
     const layout = sankey<N, L>().nodeId((d) => d.id).nodeAlign(sankeyJustify).nodeWidth(16).nodePadding(18).extent([[8, 28], [W - 8, H - 8]]);
     const { nodes, links } = layout({ nodes: graph.nodes.map((n) => ({ ...n })), links: graph.links.map((l) => ({ ...l })) });
@@ -90,14 +85,14 @@ export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
     const detach: (() => void)[] = [];
     nodeSel.filter((d) => d.isEntity).each(function (d) { detach.push(attachCardTrigger(this, d.id, () => navigate(hrefFor(`/entity/${d.id}`)))); });
     return () => detach.forEach((f) => f());
-  }, [graph, reduced, t, fmt, showingArchitecture]);
+  }, [graph, reduced, t, fmt]);
 
   useEffect(() => {
     if (!svgRef.current) return;
     d3.select(svgRef.current).select('g.links').selectAll<SVGPathElement, SankeyLink<N, L>>('path')
       .classed('dim', (d) => hover !== null && (d.source as N).id !== hover && (d.target as N).id !== hover)
       .classed('on', (d) => hover !== null && ((d.source as N).id === hover || (d.target as N).id === hover));
-  }, [hover, showingArchitecture]);
+  }, [hover]);
 
   const total = d3.sum(loaded.pack.flows.filter((f) => getEntity(f.source)?.kind === 'supplier'), (f) => f.valueT);
 
@@ -107,19 +102,6 @@ export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
         title={t('flows.title')}
         subtitle={t('flows.subtitle', { total: fmt.integer(total) })}
       />}
-      <TabList
-        selectedValue={showingArchitecture ? 'architecture' : 'flow'}
-        onTabSelect={(_, data) => {
-          cardController.closeNow();
-          replaceQuery({ section: data.value === 'architecture' ? 'architecture' : undefined });
-        }}
-        aria-label={t('flows.sections')}
-        data-testid="flow-sections"
-      >
-        <Tab value="flow">{t('flows.section.flow')}</Tab>
-        <Tab value="architecture">{t('td.tab.arch')}</Tab>
-      </TabList>
-      {showingArchitecture ? <ContextualScene tab="arch" /> : <>
       <Panel title={t('flows.panel')} rationale="visual.sankey" testId="sankey-panel" expandable={embedded}>
         {graph.nodes.length === 0 && <p className="muted" data-testid="flows-empty">{t('flows.empty')}</p>}
         <div className="chart-scroll" hidden={graph.nodes.length === 0}>
@@ -146,7 +128,6 @@ export function Flows({ embedded = false }: { embedded?: boolean } = {}) {
           </table>
         </div>
       </Panel>
-      </>}
     </div>
   );
 }

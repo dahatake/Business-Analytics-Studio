@@ -7,6 +7,7 @@ import { DEFAULT_WEIGHTS } from '../../domain/summary.ts';
 import type { Persona } from '../../state/personas.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
 import type { Localizable } from '../../state/text.ts';
+import { isConfirmedUseCase } from '../usecases/store.ts';
 import {
   criterionMet, cyclicInitiatives, evaluateStep, fieldIsVague, isQualifiedOut, nextTodo, paybackLimit, paybackYears, progressOf, projectHasKpi, pursuedIssues, qualificationOf, rankedIssues, STEP_DEFS, threadOf, valueMismatches,
   type CheckContext, type QualifyVerdict, type TodoResult, type ValueMismatch,
@@ -271,7 +272,7 @@ function useCaseRows(c: CheckContext): UseCaseRow[] {
   const ranked = rankedIssues(c.pack).map((i) => i.id);
   const solutions = entities(c, 'solution');
   const projectKpis = new Set(c.kpi.kpis.map((k) => k.id));
-  return c.useCases.filter((u) => u.origin === 'registered').map((u) => {
+  return c.useCases.filter(isConfirmedUseCase).map((u) => {
     const issueIds = new Set(u.relatedIds.filter((id) => isKind(c, id, 'issue')));
     for (const s of solutions) if (u.relatedIds.includes(s.id)) s.issueIds.forEach((id) => issueIds.add(id));
     return {
@@ -324,9 +325,9 @@ export function inputCount(id: string, c: CheckContext): number {
     case 'projectKpis': return c.kpi.kpis.length;
     case 'okrs': return c.kpi.okrs.length;
     case 'objectives': return c.objectives?.length ?? 0;
-    case 'useCases': return c.useCases.filter((u) => u.origin === 'registered').length;
+    case 'useCases': return c.useCases.filter(isConfirmedUseCase).length;
     case 'solutions': return n('solution');
-    case 'personas': return new Set(c.useCases.map((u) => u.persona)).size;
+    case 'personas': return new Set(c.useCases.filter(isConfirmedUseCase).map((u) => u.persona)).size;
     case 'initiatives': return n('initiative');
     case 'people': return n('person');
     default: return 0;
@@ -420,7 +421,7 @@ function tobe(c: CheckContext): { tiles: DashTile[]; detail: StepDetail } {
   const proposedOkrIds = new Set(c.kpi.okrs.filter((o) => o.origin === 'proposed').map((o) => o.id));
   const complete = useCases.filter((u) => u.steps >= 3 && u.hasEffect).length;
   const projectKpis = new Set(c.kpi.kpis.map((k) => k.id));
-  const traced = c.useCases.filter((u) => u.origin === 'registered' && u.relatedIds.some((id) => projectKpis.has(id) || ['issue', 'kpi', 'solution'].includes(c.pack.byId.get(id)?.kind ?? ''))).length;
+  const traced = c.useCases.filter((u) => isConfirmedUseCase(u) && u.relatedIds.some((id) => projectKpis.has(id) || ['issue', 'kpi', 'solution'].includes(c.pack.byId.get(id)?.kind ?? ''))).length;
   return {
     tiles: [
       { id: 'objectivesLinked', kind: 'count', value: linkedIds.size, total: objectives.length, todoId: 'tobe-link', href: '/projects' },

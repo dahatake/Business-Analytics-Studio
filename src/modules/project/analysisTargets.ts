@@ -35,6 +35,7 @@ export interface StepTarget {
   step: ImprovementStep;
   kind: TargetKind;
   name: Localizable;
+  draft?: boolean;
   /** The pack entity this target is (analysis items naming it are direct evidence). */
   entityId?: string;
   /** Pack entities one relation away (items naming them are indirect evidence). */
@@ -132,7 +133,7 @@ export function stepTargets(input: Pick<TargetInput, 'pack' | 'useCases' | 'kpis
   const tobe: StepTarget[] = input.useCases.map((u) => {
     const scores = u.relatedIds.map((id) => issueScore.get(id)).filter((v): v is number => v !== undefined);
     const top = scores.length ? Math.max(...scores) : 0;
-    return { id: `uc:${u.id}`, step: 'tobe', kind: 'useCase', name: u.name, nearIds: u.relatedIds.filter((id) => pack.byId.has(id)), data: round(top), basis: { kind: 'useCase', issues: scores.length, score: Math.round(top * 100) } };
+    return { id: `uc:${u.id}`, step: 'tobe', kind: 'useCase', name: u.name, draft: u.status === 'draft', nearIds: u.relatedIds.filter((id) => pack.byId.has(id)), data: round(top), basis: { kind: 'useCase', issues: scores.length, score: Math.round(top * 100) } };
   });
 
   const packKpis = kindOf(pack, 'kpi');

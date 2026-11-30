@@ -133,6 +133,33 @@ test.describe('FR-380 business process', () => {
     await expect(page).not.toHaveURL(/level=/);
   });
 
+  test('FR-389: shows every text of the map in full, without overlapping lines, and stretches the map across a wide canvas', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await open(page, '/process', { lang: 'ja' });
+    const map = page.getByTestId('bp-map');
+    const canvas = (await page.getByTestId('bp-canvas').boundingBox())!;
+    const drawn = (await map.locator('.bp-svg > g').boundingBox())!;
+    expect(drawn.width).toBeGreaterThan(canvas.width * 0.9);
+
+    const problems = () => map.evaluate((root) => {
+      const bad: string[] = [];
+      for (const el of root.querySelectorAll<HTMLElement>('.bp-card, .bp-phase-block, .bp-phase-name, .bp-lane-label, .bp-loop-label')) {
+        if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) bad.push(`overflow ${el.className}: ${el.textContent}`);
+      }
+      for (const el of root.querySelectorAll<HTMLElement>('.bp-phase-block *, .bp-card *, .bp-phase-name, .bp-lane-name')) {
+        const cs = getComputedStyle(el);
+        if (cs.lineHeight !== 'normal' && parseFloat(cs.lineHeight) < parseFloat(cs.fontSize)) bad.push(`overlap ${el.className}: ${el.textContent}`);
+      }
+      return bad;
+    });
+    expect(await problems()).toEqual([]);
+    for (const level of ['overview', 'steps', 'detail'] as const) {
+      await page.getByTestId(`bp-level-${level}`).click();
+      await expect(map).toHaveAttribute('data-level', level);
+      expect(await problems()).toEqual([]);
+    }
+  });
+
   test('FR-388: each panel opens full screen, the fitted map grows with it, and Esc returns after closing the summary card first', async ({ page }) => {
     await open(page, '/process', { lang: 'ja' });
     const panel = page.getByTestId('bp-map-panel');

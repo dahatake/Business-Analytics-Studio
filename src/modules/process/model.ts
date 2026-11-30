@@ -496,6 +496,8 @@ export const GEO = {
   laneH: 160,
   bandGap: 28,
   pad: 18,
+  /** Widest a column grows when the map is stretched to fill a wide canvas. */
+  maxColW: 480,
 } as const;
 
 export interface LaidStep { id: string; col: number; x: number; y: number }
@@ -506,6 +508,9 @@ export interface Layout {
   lanes: LaidLane[];
   phases: LaidPhase[];
   cols: number;
+  /** Column and card width: at least GEO.colW / GEO.cardW, wider when the map is stretched to the canvas. */
+  colW: number;
+  cardW: number;
   width: number;
   height: number;
   /** y where the company's own lanes start (the line between outside parties and the company). */
@@ -516,8 +521,10 @@ export interface Layout {
  * Lanes are rows (outside parties above the company), phases are column groups in their stated order, and each step
  * sits one column after its latest predecessor in the same phase. The layout uses every step of both states, so a
  * step keeps its place when switching between as-is and to-be (the eye compares like with like).
+ * `aspect` (canvas width / height) widens the columns so the fitted map fills a wide canvas instead of leaving empty
+ * margins on both sides; the columns never get narrower than GEO.colW.
  */
-export function layoutProcess(v: ProcessView): Layout {
+export function layoutProcess(v: ProcessView, aspect = 0): Layout {
   const back = new Set(v.loops.filter((l) => l.implicit).map((l) => `${l.from}>${l.to}`));
   const preds = new Map<string, string[]>(v.steps.map((s) => [s.id, []]));
   const edges: [string, string][] = [];
@@ -529,7 +536,7 @@ export function layoutProcess(v: ProcessView): Layout {
 
   const col = new Map<string, number>();
   const taken = new Set<string>();
-  const phases: LaidPhase[] = [];
+  const spans: { id: string; col0: number; col1: number }[] = [];
   let start = 0;
   for (const p of v.phases) {
     const inPhase = v.steps.filter((s) => s.phaseId === p.id).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
@@ -543,9 +550,10 @@ export function layoutProcess(v: ProcessView): Layout {
       taken.add(`${s.laneId}@${c}`);
       end = Math.max(end, c);
     }
-    phases.push({ id: p.id, col0: start, col1: end, x: GEO.labelW + start * GEO.colW, w: (end - start + 1) * GEO.colW });
+    spans.push({ id: p.id, col0: start, col1: end });
     start = end + 1;
   }
+  const cols = Math.max(start, 1);
   const lanes: LaidLane[] = [];
   let y = GEO.headerH;
   let internalTop = -1;
@@ -558,14 +566,18 @@ export function layoutProcess(v: ProcessView): Layout {
     y += GEO.laneH;
   });
   if (internalTop < 0) internalTop = y;
+  const height = y + GEO.pad;
+  const stretched = aspect > 0 ? Math.floor((aspect * height - GEO.labelW - GEO.pad) / cols) : 0;
+  const colW = Math.min(GEO.maxColW, Math.max(GEO.colW, stretched));
+  const cardW = colW - (GEO.colW - GEO.cardW);
+  const phases: LaidPhase[] = spans.map((p) => ({ ...p, x: GEO.labelW + p.col0 * colW, w: (p.col1 - p.col0 + 1) * colW }));
   const laneY = new Map(lanes.map((l) => [l.id, l.y]));
   const steps = new Map<string, LaidStep>();
   for (const s of v.steps) {
     const c = col.get(s.id) ?? 0;
-    steps.set(s.id, { id: s.id, col: c, x: GEO.labelW + c * GEO.colW + (GEO.colW - GEO.cardW) / 2, y: (laneY.get(s.laneId) ?? GEO.headerH) + (GEO.laneH - GEO.cardH) / 2 });
+    steps.set(s.id, { id: s.id, col: c, x: GEO.labelW + c * colW + (colW - cardW) / 2, y: (laneY.get(s.laneId) ?? GEO.headerH) + (GEO.laneH - GEO.cardH) / 2 });
   }
-  const cols = Math.max(start, 1);
-  return { steps, lanes, phases, cols, width: GEO.labelW + cols * GEO.colW + GEO.pad, height: y + GEO.pad, internalTop };
+  return { steps, lanes, phases, cols, colW, cardW, width: GEO.labelW + cols * colW + GEO.pad, height, internalTop };
 }
 
 /** Aggregates for one phase block in the bird's-eye view. */

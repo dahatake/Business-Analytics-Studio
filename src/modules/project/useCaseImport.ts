@@ -7,7 +7,7 @@ import type { UseCase } from '../usecases/store.ts';
  */
 export type CandidateStatus = 'new' | 'changed' | 'identical';
 
-export const COMPARED_FIELDS = ['name', 'summary', 'persona', 'steps', 'effect', 'relatedIds', 'origin', 'derivedFrom'] as const;
+export const COMPARED_FIELDS = ['name', 'summary', 'persona', 'steps', 'effect', 'relatedIds', 'origin', 'derivedFrom', 'status', 'classification', 'presentation'] as const;
 export type ComparedField = (typeof COMPARED_FIELDS)[number];
 
 export interface UseCaseCandidate {

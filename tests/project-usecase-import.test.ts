@@ -9,6 +9,9 @@ import {
   applyUseCaseSelection, classifyUseCases, defaultChoices, unresolvedIds, UseCaseImportUndo,
 } from '../src/modules/project/useCaseImport.ts';
 import { useUseCases, type UseCase } from '../src/modules/usecases/store.ts';
+import { demoWorkflow } from '../src/modules/process/demo.ts';
+import { parseUseCaseDraft, useCaseDraftContext } from '../src/modules/usecases/draft.ts';
+import { useCaseDraftAnswer } from './fixtures/usecaseDraft.ts';
 
 const pack = loadPack(samplePack);
 const uc = (id: string, name: string, extra: Partial<UseCase> = {}): UseCase => ({
@@ -89,6 +92,47 @@ describe('use cases in a restored export are candidates, never overwritten (I-1,
     );
     const back = parseImport(toJson(noUc.bundle));
     expect(back.ok && back.result.useCases).toBeNull();
+  });
+
+  it('round-trips draft content and prevents internal or reclassified input from reaching an external export', () => {
+    const make = (audience: 'internal' | 'external', name: string) => {
+      const context = useCaseDraftContext({
+        pack, workflow: demoWorkflow, lang: 'en', audience, sourceId: 'issue-lead-time',
+        company: 'C', project: 'P', purpose: '', focus: '', useCases: [],
+      });
+      return { ...parseUseCaseDraft(JSON.stringify(useCaseDraftAnswer(context)), context), name };
+    };
+    const internal = make('internal', 'INTERNAL-DRAFT');
+    const external = make('external', 'SHAREABLE-DRAFT');
+    const data = { discussion: { themes: [], records: [] }, kpi: { kpis: [], okrs: [] }, analysis: { analyses: [], activeId: null } };
+    const source = { company: 'C', project: 'P', data, useCases: [internal, external], byId: pack.byId, now };
+    const options = { lang: 'en' as const, audience: 'internal' as const, themeId: null, include: { kpi: false, analysis: false, useCases: true } };
+    const exported = prepareExport(source, options);
+    for (const text of [toMarkdown(exported.bundle), toJson(exported.bundle)]) {
+      const imported = parseImport(text);
+      if (!imported.ok) throw new Error(imported.error);
+      expect(imported.result.useCases).toEqual([internal, external]);
+    }
+    expect(toMarkdown(exported.bundle)).toContain('Executive summary');
+    expect(toMarkdown(exported.bundle)).toContain('Narrative');
+    expect(toMarkdown(exported.bundle)).toContain('**Draft**');
+    const changed = { ...internal, status: undefined, presentation: { ...internal.presentation!, narrative: 'Edited narrative' } };
+    expect(classifyUseCases([changed], [internal])[0]!.changedFields).toEqual(['status', 'presentation']);
+
+    const publicExport = prepareExport(source, { ...options, audience: 'external' });
+    expect(publicExport.bundle.useCases?.map((item) => item.name)).toEqual(['SHAREABLE-DRAFT']);
+    expect(publicExport.excludedInternal).toBeGreaterThanOrEqual(1);
+    expect(toJson(publicExport.bundle)).not.toContain('INTERNAL-DRAFT');
+    expect(toMarkdown(publicExport.bundle)).not.toContain('INTERNAL-DRAFT');
+
+    const otherFact = external.presentation!.inputEntityIds!.find((id) => !external.relatedIds.includes(id))!;
+    const byId = new Map(pack.byId);
+    byId.set(otherFact, { ...byId.get(otherFact)!, classification: 'internal' });
+    expect(prepareExport({ ...source, byId }, { ...options, audience: 'external' }).bundle.useCases).toEqual([]);
+
+    const malformed = JSON.parse(toJson(exported.bundle));
+    malformed.useCases[0].presentation.illustration.background = 'url(https://example.invalid/x)';
+    expect(parseImport(JSON.stringify(malformed))).toEqual({ ok: false, error: 'invalid' });
   });
 
   describe('store glue (written via useUseCases)', () => {

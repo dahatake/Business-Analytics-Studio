@@ -297,9 +297,6 @@ export const coreJa = {
   'flows.tableTitle': '流れの一覧',
   'flows.volume': '量',
   'flows.empty': 'このProjectパックには物の流れのデータがありません（同じ月・単位の物量を出典付きで揃えると表示されます）。',
-  'flows.sections': '業務と物の流れの表示対象',
-  'flows.section.flow': '流れ',
-
   'plan.title': '施策の計画',
   'plan.subtitle': '解決策ごとの施策と依存関係（{date} 時点）',
   'plan.zoom': '時間軸の幅',

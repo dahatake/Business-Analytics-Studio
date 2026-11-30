@@ -9,7 +9,7 @@ import { optimize } from '../../domain/optimize.ts';
 import type { PersonaView } from '../../state/personas.ts';
 import type { Audience } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
-import type { UseCase } from '../usecases/store.ts';
+import { isConfirmedUseCase, useCaseVisible, type UseCase } from '../usecases/store.ts';
 
 type Issue = EntityOf<'issue'>;
 type Solution = EntityOf<'solution'>;
@@ -242,7 +242,7 @@ export function buildStory(persona: PersonaView, useCases: UseCase[], audience: 
   const visible = isVisibleTo(audience);
   const kpiIds = [...new Set(top.flatMap((s) => [...s.solution.kpiIds, ...(s.issue?.kpiIds ?? [])]))];
   const kpis = kpiIds.map((id) => getEntity(id, data)).filter((e): e is Kpi => e?.kind === 'kpi' && visible(e));
-  const mine = useCases.filter((u) => u.persona === persona).slice(0, 3);
+  const mine = useCases.filter((u) => u.persona === persona && isConfirmedUseCase(u) && useCaseVisible(u, audience, data.byId)).slice(0, 3);
   const missing: MissingKind[] = [];
   const scenes: StoryScene[] = [{ kind: 'title', id: 'title' }];
   if (top.length === 0) {

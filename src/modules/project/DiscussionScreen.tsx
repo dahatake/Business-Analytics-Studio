@@ -31,8 +31,9 @@ import {
 } from './stores.ts';
 import { applyUseCaseSelection, classifyUseCases, type UseCaseCandidate, type UseCaseChoices } from './useCaseImport.ts';
 import { UseCaseImportDialog } from './UseCaseImportDialog.tsx';
-import { useUseCases } from '../usecases/store.ts';
+import { useCaseVisible, useUseCases } from '../usecases/store.ts';
 import { usePackVersion } from '../../state/packEdits.ts';
+import { useSettings } from '../../state/settings.ts';
 import { EntityEditorDialog } from '../../ui/entry/EntityEditorDialog.tsx';
 import { isEditableKind, type EditableKind } from '../../ui/entry/entitySpecs.ts';
 import { AttachmentField, useMediaCapability } from '../../ui/entry/AttachmentField.tsx';
@@ -54,6 +55,7 @@ const isTyping = (el: EventTarget | null) => el instanceof HTMLElement && (el.cl
 /** FR-012, FR-019, FR-042, FR-044〜FR-050, FR-056. */
 export function DiscussionScreen() {
   const { t, lang } = useI18n();
+  const audience = useSettings((s) => s.audience);
   const data = useDiscussion((s) => s.value);
   const history = useChangeHistory((s) => s.value);
   useProjTransient((s) => s.undoVersion);
@@ -80,6 +82,13 @@ export function DiscussionScreen() {
       return;
     }
     const r = outcome.result;
+    if (audience === 'external' && r.useCases?.some((incoming) => {
+      const current = useUseCases.getState().value.find((u) => u.id === incoming.id);
+      return !useCaseVisible(incoming, audience, loaded.byId) || (current && !useCaseVisible(current, audience, loaded.byId));
+    })) {
+      setImportMsg({ intent: 'error', text: t('proj.ucImport.externalBlocked') });
+      return;
+    }
     commitDiscussion(r.discussion, 'import', 'all', file.name);
     if (r.kpi) useKpis.getState().set(r.kpi);
     if (r.analysis) useAnalyses.getState().set(r.analysis);

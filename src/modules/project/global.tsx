@@ -12,9 +12,9 @@ import { DraftDialog, StepTodoBand, useDeferredCheckContext } from './deliverabl
 import { evaluateStep, progressOf } from './deliverables.ts';
 import { handoffViews } from './handoff.ts';
 import { importedPackMeta } from '../../data/packStore.ts';
-import { loaded, packOrigin } from '../../data/pack.ts';
-import { useResolvedBrand } from '../ops/theme.ts';
+import { loaded } from '../../data/pack.ts';
 import { CompanyLogo } from './CompanyLogo.tsx';
+import { useTargetLogo } from './common.tsx';
 import { useProjTransient, useProjUi } from './stores.ts';
 import './project.css';
 
@@ -34,13 +34,7 @@ function WorkTargetMenu() {
   const setTarget = useProjects((s) => s.setTarget);
   const reopenLaunch = useLaunch((s) => s.reopen);
   const { project, company } = useActiveProject();
-  const brand = useResolvedBrand();
-  const ownsLogo = target.kind === 'project' && project && company && (
-    packOrigin.kind === 'imported'
-      ? packOrigin.projectId === project.id
-      : !loaded.pack.isSample && Object.values(loaded.pack.company.name).some((name) => name.trim() === company.name.trim())
-  );
-  const logo = ownsLogo ? brand.logo : undefined;
+  const logo = useTargetLogo();
   const value = target.kind === 'demo' ? 'demo' : target.projectId;
   const label = target.kind === 'demo' || !project ? t('proj.target.demo') : `${company?.name ?? ''}-${project.name}`;
   return (

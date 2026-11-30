@@ -19,6 +19,7 @@ import { personaLabel } from '../../state/personas.ts';
 import { IMPROVEMENT_STEPS } from '../../state/projects.ts';
 import type { Audience } from '../../state/settings.ts';
 import { loc, type Localizable } from '../../state/text.ts';
+import { isConfirmedUseCase } from '../usecases/store.ts';
 import { isDevType, type ActionDef, type ActionType, type ScheduledAction, addWeeks } from './actionPlan.ts';
 import { criterionMet, evaluateStep, fieldIsVague, fieldKey, paybackLimit, resultKey, STEP_DEFS, threadOf, todoKey, type CheckContext } from './deliverables.ts';
 import { catalogOf, systemsOf } from './docInputs.ts';
@@ -126,7 +127,7 @@ export function buildProductionDoc(input: ProductionDocInput): ProductionDoc {
     ...packKpis.map((k) => ({ id: k.id, name: name(k), unit: loc(k.unit, lang), baseline: k.baseline, current: k.current, target: k.target, deadline: undefined as string | undefined })),
   ];
   const okrs = input.audience === 'internal' ? ctx.kpi.okrs.filter((o) => o.keyResults.some((kr) => s.kpiIds.includes(kr.kpiId))) : [];
-  const useCases = input.audience === 'internal' ? ctx.useCases.filter((u) => u.origin === 'registered' && (u.relatedIds.includes(s.id) || s.issueIds.some((id) => u.relatedIds.includes(id)))) : [];
+  const useCases = input.audience === 'internal' ? ctx.useCases.filter((u) => isConfirmedUseCase(u) && (u.relatedIds.includes(s.id) || s.issueIds.some((id) => u.relatedIds.includes(id)))) : [];
   const inits = ctx.pack.pack.entities.filter((e): e is EntityOf<'initiative'> => e.kind === 'initiative' && e.solutionId === s.id && !!ent(e.id, 'initiative'));
   const personName = (id?: string) => {
     const p = id ? ent(id, 'person') : undefined;

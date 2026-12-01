@@ -23,6 +23,12 @@ export const projJa = {
   'proj.target.manage': '企業と Project を管理…',
 
   'proj.stepper.label': '業務改善ステップ',
+  'proj.stepper.current': '現在',
+  'proj.stepper.description.asis': '現状の業務と課題を整理',
+  'proj.stepper.description.tobe': '目指す業務と効果を描く',
+  'proj.stepper.description.kpi': '成果の指標と目標値を決める',
+  'proj.stepper.description.solution': '解決策とユースケースを具体化',
+  'proj.stepper.description.deliverable': '要件と実行計画をまとめる',
   'proj.step.asis': '現状分析',
   'proj.step.tobe': 'あるべき姿',
   'proj.step.kpi': 'KPI/OKR 定義',

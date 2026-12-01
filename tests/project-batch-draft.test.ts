@@ -97,6 +97,7 @@ describe('all-step drafts', () => {
   });
 
   it.each<Provider>(['foundry', 'copilotSdk'])('generates and saves all jobs via %s without applying them', async (provider) => {
+    useStrategy.getState().set(emptyStrategy());
     const field = { text: '人が入力した成果物', author: 'human' as const, updatedAt: '2026-11-09T00:00:00Z' };
     const signOff = { at: '2026-11-09T00:00:00Z', by: '担当者' };
     const approved = { text: '承認済み', mock: false, at: signOff.at, by: signOff.by };

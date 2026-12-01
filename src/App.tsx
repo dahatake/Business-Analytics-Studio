@@ -24,7 +24,7 @@ import { useLaunch } from './state/launch.ts';
 import { NotFound } from './screens/NotFound.tsx';
 import { EntityPage } from './screens/EntityPage.tsx';
 import { NAV_GROUPS, SCREENS, screenFor } from './app/modules.ts';
-import { ActionSlots, ContextSlot, Overlays, StepBandSlot } from './app/globals.tsx';
+import { ActionSlots, ContextSlot, Overlays, StepBandSlot, StepperSlot } from './app/globals.tsx';
 import { SettingsDialogHost } from './screens/SettingsDialog.tsx';
 import { useBrandVariants } from './modules/ops/theme.ts';
 import { DeviceStorageStatus, useDeviceBlocked } from './ui/DeviceStorageStatus.tsx';
@@ -62,6 +62,7 @@ function TopBar({ restricted, onHome }: { restricted: boolean; onHome: () => voi
         </div>
         <LanguageToggle />
       </div>
+      {!restricted && <StepperSlot />}
       <div className="topbar-row commandbar" role="toolbar" aria-label={t('topbar.commands')}>
         <div className="commandbar-actions">
           {!restricted && <ActionSlots />}

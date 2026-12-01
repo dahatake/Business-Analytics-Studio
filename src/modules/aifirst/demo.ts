@@ -32,7 +32,7 @@ export const demoAiPlatform: AiPlatformExtension = {
         { id: 'rubric', met: true, basis: 'evidence', note: { ja: '熟練者 5 人が作った採点基準（20 問）', en: 'Rubric of 20 questions by 5 experts' }, at, by },
         { id: 'sponsor', met: true, basis: 'evidence', note: { ja: '製造本部長', en: 'Head of manufacturing' }, at, by },
         { id: 'adoption', met: true, basis: 'evidence', note: { ja: '利用者 120 人／週', en: '120 users a week' }, at, by },
-        { id: 'kpiLink', met: true, basis: 'selfReport', note: { ja: '定着率アンケートと突き合わせ中', en: 'Being matched with the retention survey' }, at, by },
+        { id: 'kpiLink', met: true, basis: 'selfReport', note: { ja: '従業員エンゲージメントの調査と突き合わせ中', en: 'Being matched with the employee engagement survey' }, at, by },
         { id: 'built', met: true, basis: 'evidence', note: { ja: 'Copilot Studio のエージェントを公開', en: 'Copilot Studio agent published' }, at, by },
       ],
       evaluations: [

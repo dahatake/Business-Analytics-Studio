@@ -18,6 +18,21 @@ async function go(page: Page, route: string, lang: Lang = 'ja', audience: 'inter
 }
 
 test.describe('FR-378 step decision view', () => {
+  test('the refreshed demo simulates fictional assumptions without replacing saved strategy', async ({ page }) => {
+    await go(page, '/step?step=tobe&view=outcomes&sim=kpi&simStep=kpi');
+    await expect(page.getByTestId('ck-wi-kpi-effect')).toBeVisible();
+    await expect(page.getByTestId('ck-wi-kpi-nosim')).toHaveCount(0);
+
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }),
+    });
+    await page.reload();
+    await expect(page.getByTestId('ck-wi-kpi-nosim')).toBeVisible();
+    await expect(page.getByTestId('ck-wi-kpi-effect')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId('ck-wi-kpi-nosim')).toBeVisible();
+  });
+
   test('FR-387 includes an unapproved structured task draft as a project-wide source', async ({ page }) => {
     await go(page, '/step?step=deliverable');
     await seedDeviceData(page, {
@@ -125,6 +140,10 @@ test.describe('FR-378 step decision view', () => {
 
   test('the KPI what-if moves the required pace with target and deadline', async ({ page }) => {
     await go(page, '/step?step=kpi');
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }),
+    });
+    await page.reload();
     await page.getByTestId('simulation-link').click();
     const wi = page.getByTestId('ck-wi-kpi');
     await expect(wi.getByTestId('ck-wi-kpi-rows').locator('.ck-rank-row').first()).toBeVisible();

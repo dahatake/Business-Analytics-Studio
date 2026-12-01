@@ -24,6 +24,12 @@ export const projEn: Record<keyof typeof projJa, string> = {
   'proj.target.manage': 'Manage companies and projects…',
 
   'proj.stepper.label': 'Improvement steps',
+  'proj.stepper.current': 'Current',
+  'proj.stepper.description.asis': 'Map workflows and issues',
+  'proj.stepper.description.tobe': 'Outline future work and benefits',
+  'proj.stepper.description.kpi': 'Set metrics and targets',
+  'proj.stepper.description.solution': 'Design solutions and use cases',
+  'proj.stepper.description.deliverable': 'Plan the work and define requirements',
   'proj.step.asis': 'Analyze the current state',
   'proj.step.tobe': 'Shape the to-be state',
   'proj.step.kpi': 'Define KPIs/OKRs',

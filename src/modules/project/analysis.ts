@@ -180,7 +180,7 @@ export function shownMethodsOf(data: AnalysisData): MethodId[] {
 
 /* ---------- Demo analyses, derived from the Project pack ---------- */
 
-const DEMO_AT = '2026-11-09T09:00:00+09:00';
+const DEMO_AT = '2026-11-20T09:00:00+09:00';
 
 function kindOf<K extends 'kpi' | 'site' | 'issue' | 'solution'>(pack: CustomerPack, kind: K) {
   return pack.entities.filter((e) => e.kind === kind) as EntityOf<K>[];
@@ -191,6 +191,7 @@ const BSC_BY_KPI: Record<string, CategoryId> = {
   'kpi-otd': 'customerView',
   'kpi-lead-time': 'process',
   'kpi-defect': 'process',
+  'kpi-co2': 'process',
   'kpi-engagement': 'learning',
 };
 

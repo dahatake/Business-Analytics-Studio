@@ -193,9 +193,8 @@ export const defaultSettings = (): ValueSettings => ({
 export const emptyValue = (): ValueData => ({ benefits: [], links: [], dismissed: [], reviewed: [], groups: [], actuals: [], draft: null, settings: defaultSettings() });
 
 /**
- * The demo's worked example (fictional, like the sample pack): two solutions decomposed into value drivers, including
- * the one-off working capital the pack's single "annual benefit" never showed. The other solutions stay undecomposed
- * so the checks have something to point at.
+ * The demo's worked example uses fictional assumptions for every solution. Open matrix cells remain unreviewed;
+ * the one-off working capital is separate from the recurring benefits.
  */
 export function demoValue(): ValueData {
   const r = (low: number, mode: number, high: number) => ({ low, mode, high });
@@ -214,8 +213,21 @@ export function demoValue(): ValueData {
       line('val-demo-dp-capital', 'sol-demand-planning', { ja: '在庫の圧縮（一度だけの現金）', en: 'Inventory reduction (one-off cash)' }, { lever: 'capital', timing: 'oneOff', amountJpy: r(100_000_000, 200_000_000, 400_000_000), conversion: r(0.5, 0.8, 1), kpiId: 'kpi-lead-time', owner: { ja: '財務部長', en: 'Treasurer' } }),
       line('val-demo-dp-run', 'sol-demand-planning', { ja: 'データ基盤と予測モデルの運用費', en: 'Running the data platform and forecasting models' }, { sign: 'disbenefit', amountJpy: r(6_000_000, 8_000_000, 12_000_000), owner: { ja: '情報システム部', en: 'IT department' } }),
       line('val-demo-dp-trust', 'sol-demand-planning', { ja: '計画への現場の信頼', en: 'Shop-floor trust in the plan' }, { lever: 'option', nature: 'observable', amountJpy: undefined, owner: { ja: '生産管理部長', en: 'Head of production control' } }),
+      line('val-demo-vi-cost', 'sol-vision-inspection', { ja: '検査と手直しの負担軽減', en: 'Less inspection and rework effort' }, { amountJpy: r(35_000_000, 60_000_000, 85_000_000), conversion: r(0.4, 0.7, 0.9), kpiId: 'kpi-defect', owner: { ja: '品質保証部長', en: 'Head of quality assurance' } }),
+      line('val-demo-vi-run', 'sol-vision-inspection', { ja: '画像モデルの監視と再評価', en: 'Image model monitoring and reevaluation' }, { sign: 'disbenefit', amountJpy: r(3_000_000, 5_000_000, 8_000_000), owner: { ja: '品質保証部', en: 'Quality assurance' } }),
+      line('val-demo-et-cost', 'sol-energy-twin', { ja: '設備の電力使用量削減', en: 'Lower machine electricity use' }, { amountJpy: r(18_000_000, 30_000_000, 40_000_000), conversion: r(0.7, 0.9, 1), kpiId: 'kpi-co2', owner: { ja: '北九州工場長', en: 'Kitakyushu plant manager' } }),
+      line('val-demo-et-run', 'sol-energy-twin', { ja: '計測機器とデータ連携の運用費', en: 'Metering and data integration running cost' }, { sign: 'disbenefit', amountJpy: r(2_000_000, 3_000_000, 5_000_000), owner: { ja: '工場運営部', en: 'Plant operations' } }),
+      line('val-demo-kc-cost', 'sol-knowledge-copilot', { ja: '段取り手順を探す時間の削減', en: 'Less time finding setup procedures' }, { amountJpy: r(10_000_000, 18_000_000, 25_000_000), conversion: r(0.3, 0.6, 0.8), owner: { ja: '製造本部', en: 'Manufacturing' } }),
+      line('val-demo-kc-engagement', 'sol-knowledge-copilot', { ja: '従業員エンゲージメントの改善', en: 'Improved employee engagement' }, { lever: 'option', nature: 'measurable', amountJpy: undefined, kpiId: 'kpi-engagement', owner: { ja: '製造本部', en: 'Manufacturing' } }),
+      line('val-demo-kc-run', 'sol-knowledge-copilot', { ja: '手順の確認と更新の運用費', en: 'Procedure review and maintenance cost' }, { sign: 'disbenefit', amountJpy: r(2_000_000, 4_000_000, 6_000_000), owner: { ja: '製造本部', en: 'Manufacturing' } }),
     ],
-    settings: { ...defaultSettings(), costs: { 'sol-demand-planning': r(40_000_000, 48_000_000, 90_000_000) } },
+    settings: { ...defaultSettings(), costs: {
+      'sol-demand-planning': r(40_000_000, 48_000_000, 90_000_000),
+      'sol-vision-inspection': r(30_000_000, 36_000_000, 55_000_000),
+      'sol-energy-twin': r(18_000_000, 22_000_000, 35_000_000),
+      'sol-e-invoice': r(12_000_000, 15_000_000, 24_000_000),
+      'sol-knowledge-copilot': r(14_000_000, 18_000_000, 30_000_000),
+    } },
   };
 }
 

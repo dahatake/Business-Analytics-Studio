@@ -453,7 +453,7 @@ describe('export and restore (FR-051〜FR-056, FR-219)', () => {
     const md = toMarkdown(prepareExport(source(demoData()), opts({ lang: 'en' })).bundle).split('```json bas-export')[0]!;
     const back = parseMarkdown(md);
     if (!back.ok) throw new Error(back.error);
-    expect(back.result.discussion.themes).toHaveLength(4);
+    expect(back.result.discussion.themes).toHaveLength(demoData().discussion.themes.length);
     expect(back.result.discussion.themes[1]).toMatchObject({ id: 'th-demo-forecast', parentId: 'th-demo-leadtime', title: 'Bring production planning forward with demand forecasting' });
     expect(back.result.kpi).toBeNull();
     expect(parseMarkdown('')).toEqual({ ok: false, error: 'empty' });
@@ -474,11 +474,12 @@ describe('export and restore (FR-051〜FR-056, FR-219)', () => {
   it('confidentiality: external exports exclude internal items; internal exports warn', () => {
     const data = demoData();
     const internal = prepareExport(source(data), opts());
-    expect(internal.internalIncluded).toBe(2);
+    expect(internal.internalIncluded).toBe(7);
     expect(internal.bundle.discussion.themes.some((t) => t.id === 'th-demo-cash')).toBe(true);
     const external = prepareExport(source(data), opts({ audience: 'external' }));
     expect(external.bundle.discussion.themes.some((t) => t.classification === 'internal')).toBe(false);
     expect(external.bundle.discussion.records.some((r) => r.classification === 'internal' || r.themeId === 'th-demo-cash')).toBe(false);
+    expect(external.bundle.discussion.records.some((r) => r.themeId === 'th-demo-skills')).toBe(false);
     expect(external.excludedInternal).toBeGreaterThanOrEqual(2);
     expect(external.internalIncluded).toBe(0);
     expect(toMarkdown(external.bundle)).not.toContain('請求書の電子化');
@@ -487,7 +488,7 @@ describe('export and restore (FR-051〜FR-056, FR-219)', () => {
   it('person confirmation is triggered by "person" entities in the export (FR-219), and scope narrows it', () => {
     const data = demoData();
     const all = prepareExport(source(data), opts());
-    expect(all.personCount).toBe(2);
+    expect(all.personCount).toBe(4);
     const quality = prepareExport(source(data), opts({ themeId: 'th-demo-quality' }));
     expect(quality.personCount).toBe(1);
     expect(quality.bundle.discussion.themes.map((t) => t.id)).toEqual(['th-demo-quality']);
@@ -497,11 +498,11 @@ describe('export and restore (FR-051〜FR-056, FR-219)', () => {
     const byId = new Map(pack.byId);
     const sato = byId.get('person-sato-yui') as Entity;
     byId.set(sato.id, { ...sato, classification: 'internal' });
-    expect(prepareExport({ ...source(data), byId }, opts()).personCount).toBe(2);
+    expect(prepareExport({ ...source(data), byId }, opts()).personCount).toBe(4);
     // External audience: the export's confidentiality filter hides the internal person, so it is not counted
     // (D-2 lets generative AI send internal items, but the display rule for an external audience is unchanged).
     const external = prepareExport({ ...source(data), byId }, opts({ audience: 'external' }));
-    expect(external.personCount).toBe(1);
+    expect(external.personCount).toBe(2);
     expect(external.related.some((e) => e.id === sato.id)).toBe(false);
     expect(external.bundle.relatedIds).not.toContain(sato.id);
   });

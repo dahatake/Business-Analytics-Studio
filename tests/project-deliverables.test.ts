@@ -668,7 +668,7 @@ function withStrategy(c: CheckContext): CheckContext {
 }
 
 /** The strategy-panel checks a person completes (the demo pack holds no company objectives or estimates). */
-const STRATEGY_TODOS = ['tobe-link', 'kpi-company', 'sol-type', 'sol-contribution', 'sol-target', 'dlv-trace', 'dlv-docs'];
+const STRATEGY_TODOS = ['tobe-link', 'kpi-company', 'sol-type', 'sol-contribution', 'sol-target', 'dlv-docs'];
 
 describe('step deliverables: definitions', () => {
   it('every task links to a component, and document failures link to the first field needing work', () => {
@@ -1044,11 +1044,11 @@ describe('Draft with Copilot', () => {
     expect(tobe.success).toContain('2027-03-31');
     expect(tobe.hypotheses).toContain('【仮説】');
     const plan = buildDraft({ step: 'deliverable', ctx: c, lang: 'en', audience: 'internal' });
-    expect(plan.roadmap?.split('\n')[0]).toContain('2026-07-01'); // sorted by start
+    expect(plan.roadmap?.split('\n')[0]).toContain('2026-04-01'); // sorted by start
     expect(plan.businessCase).toContain('payback 0.4 years'); // 48M / 120M
     // The ask never asks to start an initiative that is already finished (init-dp-pilot is 100 % done).
     expect(plan.ask).not.toContain('Demand forecasting PoC');
-    expect(plan.ask).toContain('2026-11-16');
+    expect(plan.ask).toContain('2027-01-05');
   });
 
   it('for an external audience the draft leaves out internal items', () => {

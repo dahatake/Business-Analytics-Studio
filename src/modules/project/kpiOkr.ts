@@ -119,10 +119,11 @@ export function demoKpis(pack: CustomerPack): KpiData {
     },
     {
       id: 'okr-demo-foundation',
-      objective: { ja: '資金と人材の基盤を強くする', en: 'Strengthen the cash and people foundation' },
+      objective: { ja: '資金・人材・環境の基盤を強くする', en: 'Strengthen the cash, people and environmental foundation' },
       keyResults: [
         kr('kr-demo-4', 'kpi-dso', '売掛金の回収日数を短くする', 'Shorten days sales outstanding'),
         kr('kr-demo-5', 'kpi-engagement', '従業員エンゲージメントを高める', 'Raise employee engagement'),
+        kr('kr-demo-6', 'kpi-co2', '工場の CO2 排出量を目標値に下げる', 'Reduce plant CO2 emissions to target'),
       ].filter((k) => has(k.kpiId)),
     },
   ].filter((o) => o.keyResults.length > 0).map((o) => ({ ...o, origin: 'customerDefined' as const }));

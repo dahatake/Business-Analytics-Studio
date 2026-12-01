@@ -224,6 +224,7 @@ export function explainFacts(x: ExplainInput, lang: Lang): ExplainFacts {
   add('p10', 'val.x.f.p10', result.npv.p10, 'yen');
   add('p50', 'val.x.f.p50', result.npv.p50, 'yen');
   add('p90', 'val.x.f.p90', result.npv.p90, 'yen');
+  add('centralShare', 'val.x.f.centralShare', 0.8, 'percent');
   add('pPositive', 'val.x.f.pPositive', result.npv.pPositive, 'percent');
   add('investment', 'val.x.f.investment', -(result.levers.investment ?? 0), 'yen');
   add('rate', 'val.x.f.rate', model.discountRate, 'percent');
@@ -281,7 +282,7 @@ export function ruleExplanation(x: ExplainInput, f: ExplainFacts, lang: Lang): E
     npv: tr('val.x.r.npv', { rate: v('rate'), horizon: v('horizon'), investment: v('investment'), npv: v('npvMode') }),
     lineage: top ? tr('val.x.r.lineage', { driver: tr(`val.driver.${top}`), value: v(`driver.${top}`), share: v('topShare'), investment: v('investment') }) : tr('val.x.r.lineageNone'),
     worked: ex ? tr(ex.oneOff ? 'val.x.r.workedOnce' : 'val.x.r.worked', { name: x.names[ex.lineId] ?? ex.lineId, amount: v('w.amount'), conversion: v('w.conversion'), cash: v('w.cash'), build: v('w.build'), factor: v('w.factor'), pv: v('w.pv'), rate: v('rate') }) : tr('val.x.r.workedNone'),
-    uncertainty: tr('val.x.r.uncertainty', { runs: v('runs'), p10: v('p10'), p90: v('p90'), p: v('pPositive') }) + (x.independent ? ` ${tr('val.x.r.correlation', { with: v('widthWith'), without: v('widthWithout') })}` : ''),
+    uncertainty: tr('val.x.r.uncertainty', { runs: v('runs'), p10: v('p10'), p90: v('p90'), centralShare: v('centralShare'), p: v('pPositive') }) + (x.independent ? ` ${tr('val.x.r.correlation', { with: v('widthWith'), without: v('widthWithout') })}` : ''),
     sensitivity: f.topInput ? tr('val.x.r.sensitivity', { name: f.topInput.label, swing: v('swing') }) : tr('val.x.r.sensitivityNone'),
     robustness: [x.result.irr !== null ? tr('val.x.r.irr', { irr: v('irr'), rate: v('rate') }) : tr('val.x.r.irrNone'), x.result.stress ? tr('val.x.r.stress', { name: x.names[x.result.stress.solutionId] ?? '', stress: v('stress') }) : ''].filter(Boolean).join(' '),
     portfolio: x.linked.length ? tr('val.x.r.portfolio', { n: v('linked'), names: x.linked.map((id) => x.names[id] ?? id).join(', ') }) : tr('val.x.r.portfolioNone'),

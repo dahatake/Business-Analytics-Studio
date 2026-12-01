@@ -48,8 +48,9 @@ export function generateDraft(cache: ResearchCache, input: GenerateInput): Recor
   draft.company = { name: { ja: input.customer, en: input.customer }, industry: preset.industry };
   draft.isSample = cache.usedSample;
   draft.entities = (draft.entities as Record<string, unknown>[]).map((e) => ({ ...e, author }));
+  const { dataCatalog: _sampleCatalog, ...sharedExtensions } = samplePack.extensions ?? {};
   draft.extensions = {
-    ...(samplePack.extensions ?? {}),
+    ...sharedExtensions,
     brand: cache.brand.profile,
     workflow: sampleProcess(input.lang),
     // FR-313: public research never holds the customer's internal KPI/OKR definition; the app prompts to define it.

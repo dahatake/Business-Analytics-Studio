@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { JAPANESE, open, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { demoValue } from '../src/modules/project/valueModel.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -54,7 +55,7 @@ test.describe('FR-327 business value model', () => {
     const panel = page.getByTestId('val-panel');
     // The demo decomposes e-invoicing: the one-off working capital appears as its own driver.
     await expect(panel.getByTestId('step-dash-chart-val-bridge').locator('[data-driver="capital"]')).toBeVisible();
-    await expect(panel.getByTestId('val-check-undecomposed')).toBeVisible();
+    await expect(panel.getByTestId('val-check-openCells')).toBeVisible();
     const base = await p50(page);
     expect(Number.isFinite(base)).toBe(true);
 
@@ -127,7 +128,12 @@ test.describe('FR-327 business value model', () => {
 test.describe('FR-335 the app resolves the open items', () => {
   test('rules draft without AI, a person adopts the verified lines, and realisation and correlation are shown', async ({ page }) => {
     await go(page, 'solution');
+    const partial = demoValue();
+    partial.benefits = partial.benefits.filter((line) => line.solutionId === 'sol-e-invoice' || line.solutionId === 'sol-demand-planning');
+    await seedDeviceData(page, { 'bas.scope.demo.proj.value': JSON.stringify(partial) });
+    await page.reload();
     const panel = page.getByTestId('val-panel');
+    await expect(panel).toBeVisible();
     await expect(panel.getByTestId('val-irr')).not.toHaveAttribute('data-value', '');
     await expect(panel.getByTestId('val-robust')).toContainText('判断は変わりません');
     await expect(panel.getByTestId('val-corr-effect')).toBeVisible();

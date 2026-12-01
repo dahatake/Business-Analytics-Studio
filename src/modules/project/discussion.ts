@@ -256,7 +256,7 @@ export const DEMO_GLOSSARY: GlossaryEntry[] = [
 
 /* ---------- Demo data (bilingual; new projects start empty) ---------- */
 
-const DEMO_AT = '2026-11-09T10:00:00+09:00';
+const DEMO_AT = '2026-11-20T10:00:00+09:00';
 
 export function demoDiscussion(): DiscussionData {
   const themes: Theme[] = [
@@ -264,6 +264,8 @@ export function demoDiscussion(): DiscussionData {
     { id: 'th-demo-forecast', parentId: 'th-demo-leadtime', title: { ja: '需要予測で生産計画を前倒しする', en: 'Bring production planning forward with demand forecasting' }, classification: 'shareable', relatedIds: ['sol-demand-planning'] },
     { id: 'th-demo-quality', parentId: null, title: { ja: '外観検査の品質を安定させる', en: 'Stabilize the quality of visual inspection' }, classification: 'shareable', relatedIds: ['issue-quality', 'sol-vision-inspection', 'person-tanaka-ren'] },
     { id: 'th-demo-cash', parentId: null, title: { ja: '請求書の電子化で入金を早める', en: 'Collect cash sooner by digitizing the invoice' }, classification: 'internal', relatedIds: ['issue-cash', 'sol-e-invoice'] },
+    { id: 'th-demo-energy', parentId: null, title: { ja: '設備の電力と排出を減らす', en: 'Reduce machine power and emissions' }, classification: 'shareable', relatedIds: ['issue-energy', 'sol-energy-twin', 'kpi-co2', 'person-yamamoto-hiroshi'] },
+    { id: 'th-demo-skills', parentId: null, title: { ja: '熟練者の手順を安全に引き継ぐ', en: 'Transfer expert procedures safely' }, classification: 'internal', relatedIds: ['issue-skills', 'sol-knowledge-copilot', 'kpi-engagement', 'person-suzuki-fumiko'] },
   ];
   const r = (id: string, themeId: string, kind: RecordKind, ja: string, en: string, extra: Partial<DiscussionRecord> = {}): DiscussionRecord => ({
     id, themeId, kind, author: kind === 'suggestion' ? 'ai' : 'human', text: { ja, en }, classification: 'shareable', createdAt: DEMO_AT,
@@ -275,9 +277,13 @@ export function demoDiscussion(): DiscussionData {
     r('rec-demo-3', 'th-demo-leadtime', 'suggestion', '繁忙期の 2 か月前から需要予測で生産計画を見直す。', 'Revisit production planning with demand forecasting two months before peak season.', { mock: true }),
     r('rec-demo-4', 'th-demo-leadtime', 'action', '過去 3 年分の受注データを分析用に用意する。', 'Prepare three years of order data for analysis.', { owner: 'Sato', due: '2026-11-30' }),
     r('rec-demo-5', 'th-demo-forecast', 'note', '予測の粒度は品目別・週次から始める。', 'Start forecasting per item, weekly.'),
-    r('rec-demo-6', 'th-demo-quality', 'decision', '第 1 工場のラインで画像検査を試行する。', 'Pilot image-based inspection on the Plant 1 line.'),
+    r('rec-demo-6', 'th-demo-quality', 'decision', '名古屋工場のラインで画像検査を試行する。', 'Pilot image-based inspection on a Nagoya Plant line.'),
     r('rec-demo-7', 'th-demo-quality', 'action', '不良品の画像を 500 枚集める。', 'Collect 500 images of defective parts.', { owner: 'Tanaka', due: '2026-12-15' }),
     r('rec-demo-8', 'th-demo-cash', 'note', '請求の 6 割がまだ紙で送られている。', 'Six in ten invoices are still sent on paper.', { classification: 'internal' }),
+    r('rec-demo-9', 'th-demo-energy', 'note', '3 工場の CO2 排出量は月 2,210 t。設備別の電力は北九州から計測を始める。', 'The three plants emit 2,210 t of CO2 per month. Start machine-level metering at Kitakyushu.'),
+    r('rec-demo-10', 'th-demo-energy', 'action', '計測対象の設備と電力データの品質を確認する。', 'Check the machines to be metered and the quality of the power data.', { owner: 'Yamamoto', due: '2026-12-18' }),
+    r('rec-demo-11', 'th-demo-skills', 'note', '仙台工場の試行では、提案された手順と元の記録を熟練者が確認する。', 'In the Sendai trial, an expert checks suggested procedures against the original records.', { classification: 'internal' }),
+    r('rec-demo-12', 'th-demo-skills', 'action', '評価用の質問と参照記録を更新し、回答を再評価する。', 'Update the evaluation questions and source records, then reassess answers.', { owner: 'Suzuki', due: '2026-12-22', classification: 'internal' }),
   ];
   return { themes, records };
 }

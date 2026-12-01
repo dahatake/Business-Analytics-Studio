@@ -6,6 +6,16 @@ import { PARAMS } from '../src/config/params.ts';
 import { SUPPORTED_CUSTOMER_MOTIFS, SUPPORTED_PRODUCT_MOTIFS } from '../src/ui/art/Illustrations.tsx';
 import { cardSpecs } from '../src/ui/cardSpecs.ts';
 import { kindColor, kindIcon, kindShape } from '../src/ui/icons.ts';
+import { verifyPack } from '../src/data/verify.ts';
+import { demoWorkflow } from '../src/modules/process/demo.ts';
+import { demoAiPlatform } from '../src/modules/aifirst/demo.ts';
+import { demoExternalLinks } from '../src/modules/project/externalLinks.ts';
+import { demoKpis } from '../src/modules/project/kpiOkr.ts';
+import { demoStrategy } from '../src/modules/project/demoStrategy.ts';
+import { normalizeStrategy, strategyThread } from '../src/modules/project/strategy.ts';
+import { demoUseCases } from '../src/modules/usecases/seed.ts';
+import { demoValue, normalizeValue } from '../src/modules/project/valueModel.ts';
+import { demoDiscussion } from '../src/modules/project/discussion.ts';
 
 describe('sample pack integrity', () => {
   it('validates against the schema with no disabled items and no dangling references', () => {
@@ -16,6 +26,54 @@ describe('sample pack integrity', () => {
   it('ids are unique', () => {
     const ids = samplePack.entities.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('verifies the fictional data and the current process, AI platform and external connections together', () => {
+    const result = verifyPack({
+      ...samplePack,
+      extensions: { ...samplePack.extensions, workflow: demoWorkflow, aiPlatform: demoAiPlatform, externalLinks: demoExternalLinks },
+    });
+    expect(result.problems.filter((p) => p.severity === 'error')).toEqual([]);
+    expect(result.problems.filter((p) => p.code === 'MISSING_SOURCE')).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+
+  it('links every sample KPI and solution to an OKR, use case and explicitly fictional contribution', () => {
+    const kpi = demoKpis(samplePack);
+    const strategy = demoStrategy(samplePack);
+    const thread = strategyThread({ pack: loadPack(samplePack), kpi, useCases: demoUseCases(), strategy, objectives: [], projectObjectiveIds: [] });
+    expect(thread.gaps.kpisWithoutOkr).toEqual([]);
+    expect(thread.gaps.solutionsWithoutContribution).toEqual([]);
+    expect(thread.gaps.digitalWithoutUseCase).toEqual([]);
+    expect(thread.sims.every((s) => s.probability > 0 && s.probability < 1)).toBe(true);
+    expect(normalizeStrategy(strategy)).toEqual(strategy);
+    expect(strategy.contributions.every((c) => c.basis === 'assumption' && c.evidence.includes('Fictional'))).toBe(true);
+    expect(strategy.types).toEqual({});
+    expect(demoStrategy({ ...samplePack, isSample: false }).contributions).toEqual([]);
+    expect(demoStrategy({ ...samplePack, packId: 'other' }).contributions).toEqual([]);
+    const withoutKpi = { ...samplePack, entities: samplePack.entities.filter((e) => e.id !== 'kpi-co2') };
+    expect(demoStrategy(withoutKpi).contributions.some((c) => c.kpiId === 'kpi-co2')).toBe(false);
+  });
+
+  it('covers each solution with fictional value assumptions, an owner, a discussion and a use case', () => {
+    const data = demoValue();
+    const themes = demoDiscussion().themes;
+    const cases = demoUseCases();
+    const solutions = samplePack.entities.filter((e) => e.kind === 'solution');
+    for (const solution of solutions) {
+      const lines = data.benefits.filter((line) => line.solutionId === solution.id);
+      expect(lines.some((line) => line.sign === 'benefit'), solution.id).toBe(true);
+      expect(lines.some((line) => line.sign === 'disbenefit'), solution.id).toBe(true);
+      expect(lines.every((line) => line.basis === 'assumption' && typeof line.evidence !== 'string' && line.evidence.en.includes('fictional')), solution.id).toBe(true);
+      expect(data.settings.costs[solution.id], solution.id).toBeDefined();
+      expect(themes.some((theme) => theme.relatedIds.includes(solution.id)), solution.id).toBe(true);
+      expect(cases.some((useCase) => useCase.relatedIds.includes(solution.id)), solution.id).toBe(true);
+    }
+    expect(normalizeValue(data)).toEqual(data);
+    expect(data.settings.confirmed).toBe(false);
+    expect(data.actuals).toEqual([]);
+    expect(demoWorkflow.laborCostEvidence?.status).toBe('estimate');
+    expect(demoExternalLinks.partners.map((p) => p.partyId).sort()).toEqual(demoWorkflow.parties!.map((p) => p.id).sort());
   });
 
   it('an invalid entity is disabled while the rest still loads (FR-102)', () => {

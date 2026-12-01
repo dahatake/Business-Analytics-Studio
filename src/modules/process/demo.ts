@@ -10,7 +10,9 @@ const SRC = ['src-interview'];
  */
 export const demoWorkflow: WorkflowExtension = {
   title: l('受注から入金まで（Order to Cash）', 'Order to cash'),
+  draftNote: l('架空のデモ業務です。現状値と人件費はシナリオ上の仮定であり、実測ではありません。', 'Fictional demo process: current values and labor rate are scenario assumptions, not measurements.'),
   laborCostPerHourJpy: 4500,
+  laborCostEvidence: { status: 'estimate', method: 'Fictional demo assumption, not a measured labor rate.', sourceIds: ['src-demo-scenario'] },
   parties: [
     { id: 'party-customer', name: l('顧客（自動車・医療機器メーカーほか）', 'Customers (automotive, medical devices…)'), side: 'external', kind: 'customer', entityId: 'cust-sakura-motors' },
     { id: 'party-supplier', name: l('取引先（素材・部品の仕入先）', 'Suppliers (materials and parts)'), side: 'external', kind: 'supplier', entityId: 'sup-steel' },
@@ -92,7 +94,13 @@ export const demoWorkflow: WorkflowExtension = {
       outputs: [{ name: l('生産計画表', 'Production plan'), form: 'excel', partyId: 'party-plant' }],
       hiddenWork: [{ name: l('各工場の担当者に稼働予定の Excel 入力を依頼し、届いたファイルを手で統合する', 'Ask each plant to fill in its machine schedule in Excel and merge the files by hand'), form: 'excel', participants: 6, minutes: 240 }],
       next: ['st-procure', 'st-make', 'st-notify'],
-      asIs: { touchMinutes: 960, waitHours: 110, volumePerMonth: 4, firstPassPct: 80, people: 2 },
+      asIs: {
+        touchMinutes: 960, waitHours: 110, volumePerMonth: 4, firstPassPct: 80, people: 2, basis: 'estimate',
+        evidence: {
+          touchMinutes: { status: 'estimate', method: 'Fictional scenario estimate for two days of planning effort.', sourceIds: SRC },
+          waitHours: { status: 'estimate', method: 'Fictional scenario estimate including waiting time.', sourceIds: SRC },
+        },
+      },
       toBe: { change: 'improve', metrics: { touchMinutes: 120, waitHours: 36, volumePerMonth: 22, firstPassPct: 95 }, note: l('毎日、変更を反映した計画が短時間でそろう状態。', 'A plan reflecting the day\'s changes is ready every day, quickly.'), basis: 'hypothesis' },
       sourceIds: SRC,
     },

@@ -215,9 +215,21 @@ test.describe('project module', () => {
     await go(page, '/home');
     const stepper = page.getByTestId('proj-stepper');
     const current = stepper.locator('[aria-current="step"]');
-    await expect(current).toContainText('現状分析');
-    await expect(current.locator('.visually-hidden')).toContainText('現状分析');
-    await expect(current.locator('.proj-step-label')).toHaveCount(0);
+    await expect(current).toHaveAccessibleName('1 現状分析 現状の業務と課題を整理 未完了');
+    await expect(current.getByText('現在', { exact: true })).toBeVisible();
+    const descriptions = stepper.locator('.proj-step-description');
+    await expect(descriptions).toHaveText([
+      '現状の業務と課題を整理',
+      '目指す業務と効果を描く',
+      '成果の指標と目標値を決める',
+      '解決策とユースケースを具体化',
+      '要件と実行計画をまとめる',
+    ]);
+    for (const description of await descriptions.all()) await expect(description).toBeInViewport();
+    const rowTops = await stepper.getByRole('button').evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().top),
+    );
+    expect(new Set(rowTops).size).toBe(1);
     await expect(page.getByTestId('proj-home-step')).toHaveCount(0);
     const topSections = await page.locator('.chrome').evaluate((chrome) =>
       [...chrome.querySelectorAll('[data-testid="news-feed"], [data-testid="business-outcomes"], [data-testid="dlv-band"]')]
@@ -260,6 +272,44 @@ test.describe('project module', () => {
       expect(bb!.height).toBeGreaterThanOrEqual(44);
       expect(bb!.width).toBeGreaterThanOrEqual(44);
     }
+  });
+
+  test('stepper reflows without clipping descriptions at narrow widths in English and Japanese', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go(page, '/home', 'en');
+    const stepper = page.getByRole('navigation', { name: 'Improvement steps' });
+    const descriptions = stepper.locator('.proj-step-description');
+    await expect(descriptions).toHaveText([
+      'Map workflows and issues',
+      'Outline future work and benefits',
+      'Set metrics and targets',
+      'Design solutions and use cases',
+      'Plan the work and define requirements',
+    ]);
+    await expect(stepper.getByText('Current', { exact: true })).toBeVisible();
+
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const text of await stepper.locator('.proj-step-label, .proj-step-description').all()) {
+        await expect(text).toBeVisible();
+        expect(await text.evaluate((element) => {
+          const button = element.closest('button')!.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return [...range.getClientRects()].filter((line) => line.width > 0).every((line) =>
+            line.left >= button.left && line.right <= Math.min(button.right, window.innerWidth)
+              && line.top >= button.top && line.bottom <= button.bottom,
+          );
+        })).toBe(true);
+      }
+    }
+
+    expect(await scan(page, '[data-testid="proj-stepper"]')).toEqual([]);
+    await page.getByRole('button', { name: '日本語', exact: true }).click();
+    const japanese = page.getByRole('navigation', { name: '業務改善ステップ' });
+    await expect(japanese.getByText('要件と実行計画をまとめる', { exact: true })).toBeVisible();
+    await japanese.getByRole('button', { name: /^5 要求定義・計画/ }).click();
+    await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'deliverable');
   });
 
   test('help panel is closed by default and toggles with aria-expanded (FR-266, FR-268)', async ({ page }) => {

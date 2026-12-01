@@ -13,30 +13,49 @@
 .proj-target-prefix { color: var(--colorNeutralForeground3); margin-inline-end: 4px; }
 .proj-target-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; display: inline-block; vertical-align: bottom; }
 
-.proj-stepper ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 2px; }
-.proj-stepper li { display: flex; align-items: center; }
-.proj-stepper li + li::before { content: ''; width: 8px; height: 2px; background: var(--colorNeutralStroke1); margin: 0 2px; }
-.proj-stepper li.done + li::before { background: var(--colorPaletteGreenBorder2); }
+.proj-stepper ol {
+  list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
 /* PARAM-086: step controls are at least 44 × 44 px. */
 .proj-step {
-  min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 22px; border: 1px solid var(--colorNeutralStroke1);
+  width: 100%; height: 100%; min-width: 44px; min-height: 44px; padding: 8px; text-align: start;
+  display: flex; align-items: flex-start; gap: 8px;
+  border: 1px solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusLarge);
   background: var(--colorNeutralBackground1); color: var(--colorNeutralForeground1); font: inherit; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
-.proj-step:hover { background: var(--colorSubtleBackgroundHover); }
-.proj-step[aria-current='step'] { background: var(--colorBrandBackground); color: var(--colorNeutralForegroundOnBrand); border-color: var(--colorBrandBackground); font-weight: var(--fontWeightSemibold); }
+.proj-step:hover { background: var(--colorNeutralBackground1Hover); border-color: var(--colorNeutralStroke1Hover); }
+.proj-step[aria-current='step'] { background: var(--colorBrandBackground2); }
+.proj-step[aria-current='step']:hover { background: var(--colorBrandBackground2Hover); }
 .proj-step[data-complete='true'] {
-  background: var(--colorPaletteGreenBackground2); color: var(--colorPaletteGreenForeground2); border-color: var(--colorPaletteGreenBorder2);
+  background: var(--colorPaletteGreenBackground1); border-color: var(--colorPaletteGreenBorder2);
 }
-.proj-step[data-complete='true']:hover { background: var(--colorPaletteGreenBackground1); }
-.proj-step[data-complete='true'][aria-current='step'] { box-shadow: inset 0 0 0 2px var(--colorPaletteGreenBorder2); }
-.proj-step-check { flex: none; }
+.proj-step[data-complete='true']:hover { background: var(--colorPaletteGreenBackground2); }
+.proj-step[aria-current='step'] { border-color: var(--colorBrandStroke1); box-shadow: inset 0 0 0 1px var(--colorBrandStroke1); }
 .proj-step:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }
-.proj-step-num { font-weight: var(--fontWeightSemibold); }
+.proj-step-icon {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground3); color: var(--colorNeutralForeground2);
+}
+.proj-step[aria-current='step'] .proj-step-icon { background: var(--colorBrandBackground); color: var(--colorNeutralForegroundOnBrand); }
+.proj-step-copy { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.proj-step-heading { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
+.proj-step-label { min-width: 0; font-size: var(--fontSizeBase300); line-height: var(--lineHeightBase300); font-weight: var(--fontWeightSemibold); }
+.proj-step-description { font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); color: var(--colorNeutralForeground2); }
+.proj-step-check { flex: none; color: var(--colorPaletteGreenForeground1); }
+.proj-step-current {
+  padding-inline: 4px; border: 1px solid var(--colorBrandStroke1); border-radius: var(--borderRadiusSmall);
+  font-size: var(--fontSizeBase100); line-height: var(--lineHeightBase100); font-weight: var(--fontWeightSemibold);
+}
 
 @media (forced-colors: active) {
-  .proj-step[aria-current='step'] { border: 2px solid Highlight; }
+  .proj-step[aria-current='step'], .proj-step-current { border-color: Highlight; }
+  .proj-step-description, .proj-step-icon, .proj-step[aria-current='step'] .proj-step-icon, .proj-step-check { color: ButtonText; }
   .proj-step:focus-visible { outline-color: Highlight; }
+}
+
+@media (max-width: 560px) {
+  .proj-stepper ol { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
 }
 
 .proj-h2 { margin: 0 0 6px; font-size: var(--fontSizeBase400); font-weight: var(--fontWeightSemibold); }

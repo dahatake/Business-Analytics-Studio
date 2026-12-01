@@ -3,7 +3,7 @@ import type { UseCase, UseCaseStep } from './store.ts';
 
 const l = (ja: string, en: string): LText => ({ ja, en });
 const step = (title: LText, description: LText): UseCaseStep => ({ title, description });
-const SEEDED_AT = '2026-10-01T00:00:00.000Z';
+const SEEDED_AT = '2026-11-20T00:00:00.000Z';
 
 /**
  * FR-180: demo use cases for the demo work target, bilingual, at least PARAM-060 (= 2) per persona view so a
@@ -88,7 +88,7 @@ export function demoUseCases(): UseCase[] {
         step(l('データを送る', 'Stream the data'), l('1 分ごとの電力をクラウドへ送る。', 'Send per-minute power to the cloud.')),
         step(l('ツインに反映する', 'Update the twin'), l('設備別の電力をデジタルツインに表示する。', 'Show per-machine power in the digital twin.')),
       ],
-      effect: l('CO2 を月 300 t 削減', 'CO2 down 300 t per month'),
+      effect: l('CO2 排出量を月 2,210 t から 1,900 t へ（目標）', 'Target: CO2 emissions from 2,210 to 1,900 t per month'),
       relatedIds: ['issue-energy', 'sol-energy-twin', 'kpi-co2'],
     },
     {
@@ -116,6 +116,20 @@ export function demoUseCases(): UseCase[] {
       ],
       effect: l('電力コストを 8% 削減', 'Power cost down 8%'),
       relatedIds: ['issue-energy', 'sol-energy-twin', 'kpi-co2'],
+    },
+    {
+      id: 'uc-demo-field-skills',
+      name: l('段取りの手順を現場で確認する', 'Find setup procedures on the shop floor'),
+      summary: l('仙台工場の作業者が、熟練者の記録を検索して段取りを確認する。', 'A Sendai operator searches expert records to check setup procedures.'),
+      persona: 'field',
+      steps: [
+        step(l('設備を選ぶ', 'Select the machine'), l('設備と作業内容を指定する。', 'Choose the machine and task.')),
+        step(l('手順と出典を確認する', 'Review the procedure and source'), l('候補となる手順と元の作業記録を確認する。', 'Review the suggested procedure and original work record.')),
+        step(l('熟練者に確認する', 'Check with an expert'), l('不明点は熟練者に確認してから作業する。', 'Ask an expert about uncertainties before working.')),
+      ],
+      effect: l('技能伝承を支援し、従業員エンゲージメントの改善につなげる（仮説）', 'Support skills transfer and improve employee engagement (hypothesis)'),
+      relatedIds: ['issue-skills', 'sol-knowledge-copilot', 'kpi-engagement'],
+      classification: 'internal',
     },
   ];
   return seeds.map((s) => ({ ...s, origin: 'registered', updatedAt: SEEDED_AT }));

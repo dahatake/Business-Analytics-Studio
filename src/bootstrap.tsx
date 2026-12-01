@@ -4,11 +4,14 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { preloadScreensWhenIdle } from './app/modules.ts';
 import { exposeFeedDiagnostics } from './state/feed.ts';
-import { activatePack, packKey, packOrigin } from './data/pack.ts';
+import { activatePack, loaded, packKey, packOrigin } from './data/pack.ts';
 import { deleteImportedPack, importedPackMeta, loadImportedPack } from './data/packStore.ts';
-import { onProjectDeleted, scopeOf, useProjects, type WorkTarget } from './state/projects.ts';
+import { onProjectDeleted, scopedKey, scopeOf, useProjects, type WorkTarget } from './state/projects.ts';
 import { startConfidentialGuard } from './state/confidential.ts';
 import { activateBaseWithEdits, hasPackEdits, setBasePackRaw } from './state/packEdits.ts';
+import { appStorage } from './data/deviceStorage.ts';
+import { demoStrategy } from './modules/project/demoStrategy.ts';
+import { useStrategy } from './modules/project/stores.ts';
 import './styles.css';
 
 window.history.scrollRestoration = 'manual';
@@ -52,6 +55,9 @@ export async function boot() {
   startConfidentialGuard();
   await loadBasePack();
   await loadProjectPack(useProjects.getState().target);
+  if (useStrategy.getState().scope === 'demo' && appStorage.getItem(scopedKey('demo', 'proj.strategy')) === null) {
+    useStrategy.setState({ value: demoStrategy(loaded.pack) });
+  }
   // Screens read the pack once at load, so switching to a target with another pack restarts the app at the same URL.
   useProjects.subscribe((s, prev) => {
     if (s.target === prev.target) return;

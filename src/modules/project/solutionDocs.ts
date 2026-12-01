@@ -446,7 +446,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
   const dataLines = relevant.map((it) => {
     const id = reqId('DR', it.id ?? slug(it.name));
     const attrs = attrText(it);
-    const text = `${it.name}${it.description ? `（${it.description}）` : ''}${attrs.length ? ` — ${attrs.join(sep)}` : ''}`;
+    const text = `${it.name}${it.description ? L({ ja: `（${it.description}）`, en: ` (${it.description})` }) : ''}${attrs.length ? ` — ${attrs.join(sep)}` : ''}`;
     addItem({ id, section: 'dataReq', text, source: L({ ja: 'データ辞書（dataCatalog）', en: 'Data dictionary (dataCatalog)' }), verification: L({ ja: 'データの取得・品質・権利の確認', en: 'check that the data can be obtained, its quality and its rights' }) });
     return `${id}: ${text}`;
   });

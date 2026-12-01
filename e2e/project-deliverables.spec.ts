@@ -1667,11 +1667,11 @@ test.describe('step deliverables and to-do band', () => {
     await open(page, '/home');
     await expect(page.getByTestId('dlv-band-toggle')).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByTestId('dlv-progress')).toHaveText('8/12 完了');
-    await page.setViewportSize({ width: 1600, height: 1400 });
+    await page.setViewportSize({ width: 1600, height: 1600 });
     await expect(page.getByTestId('dlv-band-toggle')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByTestId('dlv-todo-asis-doc')).toBeVisible();
     const bottom = await page.getByTestId('dlv-band').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
-    expect(bottom).toBeLessThanOrEqual(1400 * 0.35);
+    expect(bottom).toBeLessThanOrEqual(1600 * 0.35);
     // At a shorter viewport the fixed area and list no longer fit within 35% of the height.
     await page.setViewportSize({ width: 1440, height: 789 });
     await expect(page.getByTestId('dlv-band-toggle')).toHaveAttribute('aria-expanded', 'false');

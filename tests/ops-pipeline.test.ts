@@ -142,13 +142,15 @@ describe('FR-126 self-correction', () => {
     expect(r.pack.entities[idx(r.pack, 'deal-sakura-ev')].customerId).toBe('cust-nobody');
   });
 
-  it('the generated draft from the sample needs exactly one round (sources linked)', () => {
+  it('the generated draft retains the sample provenance and needs no source repair', () => {
     const cache = research('Fabrikam', {}, new Date('2026-11-09T00:00:00Z'));
     const draft = generateDraft(cache, { customer: 'Fabrikam', industry: 'manufacturing', lang: 'ja', templateVersion: '0.1.0' });
     const r = selfCorrect(draft, { defaultSourceId: researchSourceId(cache.slug) });
-    expect(r.rounds).toBe(1);
+    expect(r.rounds).toBe(0);
     expect(r.final.ok).toBe(true);
     expect(CustomerPack.parse(r.pack).company.name.en).toBe('Fabrikam');
+    expect((r.pack as J).extensions.dataCatalog).toBeUndefined();
+    expect((r.pack as J).entities.find((e: J) => e.id === 'site-nagoya').sourceIds).toContain('src-demo-scenario');
   });
 });
 

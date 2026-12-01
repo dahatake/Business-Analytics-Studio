@@ -2,7 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, type KeyboardEvent } from '
 import {
   Button, Menu, MenuButton, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger,
 } from '@fluentui/react-components';
-import { ArrowDownload20Regular, Briefcase20Regular, CheckmarkCircle20Filled } from '@fluentui/react-icons';
+import {
+  ArrowDownload20Regular, Briefcase20Regular, CheckmarkCircle16Filled,
+  ClipboardTask20Filled, ClipboardTask20Regular, DataTrending20Filled, DataTrending20Regular,
+  Lightbulb20Filled, Lightbulb20Regular, Search20Filled, Search20Regular, Target20Filled, Target20Regular,
+} from '@fluentui/react-icons';
 import { useLaunch } from '../../state/launch.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { IMPROVEMENT_STEPS, useActiveProject, useProjects } from '../../state/projects.ts';
@@ -78,8 +82,16 @@ function WorkTargetMenu() {
   );
 }
 
+const STEP_ICONS = {
+  asis: { regular: Search20Regular, filled: Search20Filled },
+  tobe: { regular: Target20Regular, filled: Target20Filled },
+  kpi: { regular: DataTrending20Regular, filled: DataTrending20Filled },
+  solution: { regular: Lightbulb20Regular, filled: Lightbulb20Filled },
+  deliverable: { regular: ClipboardTask20Regular, filled: ClipboardTask20Filled },
+};
+
 /** FR-136 / G-006: the five improvement steps (PARAM-030), current step marked, keyboard operable, ≥ 44 px (PARAM-086). FR-317: a click also opens the step dashboard. */
-function Stepper() {
+export function Stepper() {
   const { t, lang } = useI18n();
   const { step } = useActiveProject();
   const setStep = useProjects((s) => s.setStep);
@@ -95,12 +107,13 @@ function Stepper() {
   };
   return (
     <nav className="proj-stepper" aria-label={t('proj.stepper.label')} data-testid="proj-stepper">
-      <ol>
+      <ol role="list">
         {IMPROVEMENT_STEPS.map((s, i) => {
           const isCurrent = i === current;
           const complete = progressOf(evaluateStep(s, ctx)).complete;
+          const Icon = STEP_ICONS[s][isCurrent ? 'filled' : 'regular'];
           return (
-            <li key={s} className={complete ? 'done' : undefined}>
+            <li key={s}>
               <button
                 ref={(el) => { refs.current[i] = el; }}
                 type="button"
@@ -113,9 +126,16 @@ function Stepper() {
                 onClick={() => { setStep(s); navigate(hrefFor('/step', { step: s })); }}
                 onKeyDown={(e) => onKey(e, i)}
               >
-                <span className="proj-step-num">{i + 1}</span>{' '}
-                <span className="visually-hidden">{t(`proj.step.${s}`)}</span>
-                {complete && <><CheckmarkCircle20Filled aria-hidden className="proj-step-check" /><span className="visually-hidden">{t('dlv.status.done')}</span></>}
+                <span className="proj-step-icon" aria-hidden><Icon /></span>
+                <span className="proj-step-copy">
+                  <span className="proj-step-heading">
+                    <span className="proj-step-label">{i + 1}{' '}{t(`proj.step.${s}`)}</span>
+                    {complete && <CheckmarkCircle16Filled aria-hidden className="proj-step-check" />}
+                    {isCurrent && <span className="proj-step-current" aria-hidden>{t('proj.stepper.current')}</span>}
+                  </span>
+                  <span className="proj-step-description">{t(`proj.stepper.description.${s}`)}</span>
+                </span>
+                <span className="visually-hidden">{t(complete ? 'dlv.status.done' : 'dlv.status.todo')}</span>
               </button>
             </li>
           );
@@ -139,7 +159,6 @@ export function TopBarSlot({ restricted = false }: { restricted?: boolean }) {
   return (
     <div className="proj-topbar">
       <WorkTargetMenu />
-      {!restricted && <Stepper />}
       {!restricted && <ExportButton />}
     </div>
   );

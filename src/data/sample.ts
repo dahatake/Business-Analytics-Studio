@@ -113,7 +113,7 @@ const initiatives: Entity[] = [
   { ...sample, world: 'real', kind: 'initiative', type: 'operation', id: 'init-vi-rollout', name: l('外観検査の横展開', 'Scale visual inspection'), description: l('全 9 ラインへ展開。', 'Expand to all nine lines.'), solutionId: 'sol-vision-inspection', start: '2027-01-05', end: '2027-05-31', progress: 0, dependsOn: ['init-vi-pilot'], ownerId: 'person-ito-mariko' },
   { ...sample, world: 'real', kind: 'initiative', type: 'operation', id: 'init-et-model', name: l('エネルギーツインの構築', 'Build the energy twin'), description: l('北九州工場の設備 120 台を接続。', 'Connect 120 machines at Kitakyushu.'), solutionId: 'sol-energy-twin', start: '2026-10-15', end: '2027-02-26', progress: 0.15, dependsOn: [], ownerId: 'person-yamamoto-hiroshi' },
   { ...sample, world: 'real', kind: 'initiative', type: 'operation', id: 'init-ei-launch', name: l('電子請求の稼働', 'Go live with e-invoicing'), description: l('主要 6 社から電子請求へ切り替え。', 'Switch the top six customers to e-invoicing.'), solutionId: 'sol-e-invoice', start: '2026-08-03', end: '2026-11-30', progress: 0.8, dependsOn: [], ownerId: 'person-watanabe-keiko' },
-  { ...sample, world: 'real', classification: 'internal', kind: 'initiative', type: 'operation', id: 'init-kc-pilot', name: l('技能伝承 Copilot の試行', 'Skills-transfer Copilot trial'), description: l('仙台工場の段取り作業で試行（社外秘）。', 'Trial on set-up work at Sendai (confidential).'), solutionId: 'sol-knowledge-copilot', start: '2026-11-16', end: '2027-03-15', progress: 0, dependsOn: [], ownerId: 'person-suzuki-fumiko' },
+  { ...sample, world: 'real', classification: 'internal', kind: 'initiative', type: 'operation', id: 'init-kc-pilot', name: l('技能伝承 Copilot の試行', 'Skills-transfer Copilot trial'), description: l('仙台工場の段取り作業で試行（社外秘）。', 'Trial on set-up work at Sendai (confidential).'), solutionId: 'sol-knowledge-copilot', start: '2026-04-01', end: '2027-03-15', progress: 0.6, dependsOn: [], ownerId: 'person-suzuki-fumiko' },
 ];
 
 const suppliers: Entity[] = [
@@ -126,7 +126,13 @@ const sources: Entity[] = [
   { ...sample, world: 'digital', kind: 'source', type: 'data', id: 'src-annual-report', name: l('統合報告書 2025（サンプル）', 'Integrated Report 2025 (sample)'), description: l('架空企業のサンプル資料。', 'Sample document of the fictional company.'), publisher: l('青空精機（架空）', 'Aozora Precision (fictional)'), publishedDate: '2026-06-30' },
   { ...sample, world: 'digital', kind: 'source', type: 'data', id: 'src-dx-survey', name: l('製造業 DX 実態調査（サンプル）', 'Manufacturing DX survey (sample)'), description: l('デモ用に作成した架空の調査。', 'Fictional survey made for the demo.'), publisher: l('サンプル調査機関', 'Sample Research Institute'), publishedDate: '2026-03-31' },
   { ...sample, world: 'digital', classification: 'internal', kind: 'source', type: 'data', id: 'src-interview', name: l('現場インタビュー記録', 'Shop-floor interview notes'), description: l('2026 年 9 月の聞き取り（社外秘）。', 'Interviews from September 2026 (confidential).'), publisher: l('青空精機 DX 推進室（架空）', 'Aozora Precision DX Office (fictional)'), publishedDate: '2026-09-26' },
+  { ...sample, world: 'digital', kind: 'source', type: 'data', id: 'src-demo-scenario', name: l('デモ用の架空シナリオ', 'Fictional demo scenario'), description: l('拠点、取引、物流、施策の数値をデモ用に作成した架空の資料。実測値ではない。', 'Fictional values for sites, transactions, logistics and initiatives, created for the demo; not measurements.'), publisher: l('Business Analytics Studio（サンプル）', 'Business Analytics Studio (sample)'), publishedDate: '2026-11-20' },
 ];
+
+const scenarioSource = ['src-demo-scenario'];
+const numericKinds = new Set<Entity['kind']>(['site', 'product', 'deal', 'invoice', 'issue', 'solution', 'kpi', 'initiative']);
+const sourced = (entity: Entity): Entity =>
+  numericKinds.has(entity.kind) && entity.sourceIds.length === 0 ? { ...entity, sourceIds: [...scenarioSource] } : entity;
 
 const transport = [
   [9_000, 3_000, 6_000, 14_000, 15_000],
@@ -146,8 +152,8 @@ export const samplePack: CustomerPack & { optimization: OptimizationInput } = {
     { id: 'region-tohoku', name: l('東北', 'Tohoku') },
   ],
   entities: [
-    ...sites, ...people, ...customers, ...products, ...deals, ...deliverables, ...invoices,
-    ...causes, ...issues, ...solutions, ...kpis, ...initiatives, ...suppliers, ...sources,
+    ...[...sites, ...people, ...customers, ...products, ...deals, ...deliverables, ...invoices,
+      ...causes, ...issues, ...solutions, ...kpis, ...initiatives, ...suppliers, ...sources].map(sourced),
   ],
   flows: [
     { source: 'sup-steel', target: 'site-nagoya', valueT: 300 },
@@ -169,9 +175,10 @@ export const samplePack: CustomerPack & { optimization: OptimizationInput } = {
     { source: 'site-osaka-dc', target: 'region-chubu', valueT: 180 },
     { source: 'site-osaka-dc', target: 'region-kansai', valueT: 260 },
     { source: 'site-osaka-dc', target: 'region-kyushu', valueT: 140 },
-  ],
+  ].map((flow) => ({ ...flow, sourceIds: [...scenarioSource] })),
   optimization: {
     period: l('2026 年 10 月（1 か月）', 'October 2026 (one month)'),
+    sourceIds: [...scenarioSource],
     plants: [
       { siteId: 'site-nagoya', capacityT: 520, productionCostPerT: 182_000, co2PerT: 1.9 },
       { siteId: 'site-kitakyushu', capacityT: 380, productionCostPerT: 171_000, co2PerT: 2.3 },
@@ -190,5 +197,16 @@ export const samplePack: CustomerPack & { optimization: OptimizationInput } = {
       [0, 0, 260, 100, 0],
       [60, 0, 0, 40, 120],
     ],
+  },
+  extensions: {
+    dataCatalog: { items: [
+      { id: 'order', name: 'Order', description: 'Fictional orders and deals', columns: ['customerId', 'productIds', 'stage', 'valueJpy', 'closeDate'], domain: 'Sales', owner: 'Sales', provenance: 'Fictional demo scenario', personalData: 'None', updateFrequency: 'Daily' },
+      { id: 'inventory', name: 'Inventory', description: 'Fictional stock by site', columns: ['siteId', 'productId', 'quantity', 'updatedAt'], domain: 'Supply chain', owner: 'Supply chain', provenance: 'Fictional demo scenario', personalData: 'None', updateFrequency: 'Hourly' },
+      { id: 'production-plan', name: 'Production plan', description: 'Fictional plant plans', columns: ['siteId', 'productId', 'plannedDate', 'quantity'], domain: 'Manufacturing', owner: 'Production planning', provenance: 'Fictional demo scenario', personalData: 'None', updateFrequency: 'Daily' },
+      { id: 'inspection-image', name: 'Inspection image', description: 'Fictional inspection records', columns: ['productId', 'imageId', 'judgment', 'inspectedAt'], domain: 'Quality', owner: 'Quality assurance', provenance: 'Fictional demo scenario', personalData: 'None', updateFrequency: 'Per inspection' },
+      { id: 'power-usage', name: 'Power usage', description: 'Fictional machine power', columns: ['siteId', 'machineId', 'timestamp', 'kWh'], domain: 'Energy', owner: 'Plant operations', provenance: 'Fictional demo scenario', personalData: 'None', updateFrequency: 'Per minute' },
+      { id: 'invoice', name: 'Invoice', description: 'Fictional invoices and payments', columns: ['deliverableId', 'amountJpy', 'issuedDate', 'status'], domain: 'Finance', owner: 'Finance', provenance: 'Fictional demo scenario', personalData: 'None', updateFrequency: 'Daily' },
+      { id: 'work-log', name: 'Work log', description: 'Fictional setup procedures and logs', columns: ['siteId', 'machineId', 'procedure', 'recordedAt'], domain: 'Manufacturing', owner: 'Plant operations', provenance: 'Fictional demo scenario', personalData: 'Review before use', updateFrequency: 'Per operation' },
+    ] },
   },
 };

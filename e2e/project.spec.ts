@@ -620,7 +620,7 @@ test.describe('project module', () => {
     await page.getByTestId('proj-export-confirm').click();
     const confirm = page.getByTestId('proj-persons-confirm');
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText('2 件');
+    await expect(confirm).toContainText('4 件');
     await expect(confirm).toContainText('すべての論点');
     await confirm.getByRole('button', { name: 'キャンセル' }).click();
     await expect(page.getByTestId('proj-export-dialog')).toBeVisible();

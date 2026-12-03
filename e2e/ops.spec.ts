@@ -41,7 +41,7 @@ test.describe('ops: brand', () => {
 test.describe('ops: external links (FR-392)', () => {
   test('shows partners and external APIs and data with the scope of impact of every step', async ({ page }) => {
     await open(page, '/integrations', { lang: 'en' });
-    await expect(page.getByTestId('int-counts')).toHaveText('4 companies or departments, 2 external APIs or data sets');
+    await expect(page.getByTestId('int-counts')).toHaveText('8 companies or departments, 2 external APIs or data sets');
     await expect(page.getByTestId('int-origin')).toContainText('fictional sample company');
     await expect(page.getByTestId('int-step-solution-resources')).toContainText('Carrier shipment-tracking API');
     await expect(page.getByTestId('int-step-solution-resources')).toContainText('Credit and company-rating data');
@@ -62,7 +62,7 @@ test.describe('ops: external links (FR-392)', () => {
     await page.getByTestId('add-resource').getByTestId('add-step-asis').check();
     await page.getByTestId('add-resource-button').click();
     await expect(resourceRow).toBeVisible();
-    await expect(page.getByTestId('int-counts')).toHaveText('4 companies or departments, 3 external APIs or data sets');
+    await expect(page.getByTestId('int-counts')).toHaveText('8 companies or departments, 3 external APIs or data sets');
     await expect(page.getByTestId('int-step-asis-resources')).toContainText('Weather forecast API');
     await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
     await page.reload();

@@ -49,6 +49,11 @@ describe('sample pack integrity', () => {
     expect(normalizeStrategy(strategy)).toEqual(strategy);
     expect(strategy.contributions.every((c) => c.basis === 'assumption' && c.evidence.includes('Fictional'))).toBe(true);
     expect(strategy.types).toEqual({});
+    // Two solutions move DSO; together they still close at most the gap.
+    const dso = samplePack.entities.find((e) => e.id === 'kpi-dso') as { current: number; target: number };
+    const dsoModes = strategy.contributions.filter((c) => c.kpiId === 'kpi-dso').map((c) => c.effectPerUnit.mode);
+    expect(dsoModes).toHaveLength(2);
+    expect(dsoModes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(Math.abs(dso.target - dso.current));
     expect(demoStrategy({ ...samplePack, isSample: false }).contributions).toEqual([]);
     expect(demoStrategy({ ...samplePack, packId: 'other' }).contributions).toEqual([]);
     const withoutKpi = { ...samplePack, entities: samplePack.entities.filter((e) => e.id !== 'kpi-co2') };

@@ -279,6 +279,9 @@ test.describe('F-3.1.5 motion and sound', () => {
 test.describe('F-3.4.1 expected business outcomes', () => {
   test('shows source-backed outcomes, detailed hover content, and all KPI/OKR results as an inline card row (FR-337)', async ({ page }) => {
     await open(page, '/', { lang: 'en' });
+    // The demo ships fictional contributions; these checks start from a project with no forecast yet.
+    await seedDeviceData(page, { 'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }) });
+    await page.reload();
     const outcomes = page.getByRole('region', { name: 'Expected business impact' });
     await expect(outcomes.getByTestId('outcome-preview')).toContainText(/annual benefit stated in pack/i);
     await outcomes.getByTestId('outcome-preview').hover();
@@ -339,6 +342,9 @@ test.describe('F-3.4.1 expected business outcomes', () => {
   test('FR-382: compact summary cards pop up their related information and open the outcome in Step 2 with the simulation', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await open(page, '/', { lang: 'en' });
+    // The demo ships fictional contributions; these checks start from a project with no forecast yet.
+    await seedDeviceData(page, { 'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }) });
+    await page.reload();
     const nav = page.getByRole('navigation', { name: 'Main screens' });
     await expect(nav.getByRole('link', { name: 'Simulation' })).toHaveCount(0);
     await page.getByTestId('outcomes-expand').click();

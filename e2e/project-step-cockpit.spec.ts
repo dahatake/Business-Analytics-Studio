@@ -129,9 +129,9 @@ test.describe('FR-378 step decision view', () => {
     await go(page, '/step?step=solution');
     await page.getByTestId('simulation-link').click();
     const wi = page.getByTestId('ck-wi-solution');
-    await expect(wi.getByTestId('ck-wi-solution-stat-funded')).toContainText('5 / 5');
+    await expect(wi.getByTestId('ck-wi-solution-stat-funded')).toContainText('6 / 6');
     await wi.getByTestId('ck-wi-solution-budget').fill('60');
-    await expect(wi.getByTestId('ck-wi-solution-stat-funded')).not.toContainText('5 / 5');
+    await expect(wi.getByTestId('ck-wi-solution-stat-funded')).not.toContainText('6 / 6');
     await expect(wi.getByTestId('ck-wi-solution-stat-cost')).toContainText('60');
     await wi.getByTestId('ck-wi-solution-tab-frontier').click();
     await expect(wi.getByTestId('ck-wi-solution-tool-frontier').locator('.ck-rank-row')).toHaveCount(11);

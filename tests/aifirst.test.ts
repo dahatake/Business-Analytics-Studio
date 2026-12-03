@@ -107,7 +107,8 @@ describe('FR-386: where each business area stands and how its loop turns (sample
     const v = view({ capabilities: [], areas: [] }, sols);
     expect(v.derivedAreas).toBe(true);
     expect(v.areas.map((a) => a.id)).not.toContain('area-sol-e-invoice');
-    expect(v.nonAiSolutions).toEqual(['sol-e-invoice']);
+    // sol-stop-parts-billing eliminates the work, so it is no AI area either.
+    expect(v.nonAiSolutions).toEqual(['sol-e-invoice', 'sol-stop-parts-billing']);
     expect(area(v, 'area-sol-demand-planning')).toMatchObject({ approach: 'first', approachSource: 'strategy', target: 'p4' });
     // Nothing is assessed: every capability gap is listed as unassessed, never as "none".
     expect(v.roadmap.every((x) => x.unassessed)).toBe(true);

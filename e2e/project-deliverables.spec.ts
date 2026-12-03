@@ -967,6 +967,8 @@ test.describe('Copilot task resolution', () => {
 
   test('external resolution never displays or sends hidden solution and source details', async ({ page }) => {
     await go(page, '/deliverables?step=solution');
+    // The demo ships fictional contributions for every solution; this case needs the contribution task open.
+    await seedDeviceData(page, { 'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }) });
     await fakeAi(page);
     await page.getByRole('button', { name: '社内向け表示' }).click();
     const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-sol-contribution');
@@ -1718,6 +1720,9 @@ test.describe('step deliverables and to-do band', () => {
 
   test('solution step: confirming a type and estimating a contribution feeds the KPI simulation and the linked deliverable', async ({ page }) => {
     await go(page, '/deliverables?step=solution');
+    // Without the demo's fictional contributions, the first improvement date can only come from this estimate.
+    await seedDeviceData(page, { 'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }) });
+    await page.reload();
     await expect(page.getByTestId('dlv-todo-sol-type')).toHaveAttribute('data-done', 'false');
     const sol = page.getByTestId('sol-solution-sol-energy-twin');
     await sol.evaluate((el) => { (el as HTMLDetailsElement).open = true; });

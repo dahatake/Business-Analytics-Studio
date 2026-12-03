@@ -474,7 +474,7 @@ describe('export and restore (FR-051〜FR-056, FR-219)', () => {
   it('confidentiality: external exports exclude internal items; internal exports warn', () => {
     const data = demoData();
     const internal = prepareExport(source(data), opts());
-    expect(internal.internalIncluded).toBe(7);
+    expect(internal.internalIncluded).toBe(8);
     expect(internal.bundle.discussion.themes.some((t) => t.id === 'th-demo-cash')).toBe(true);
     const external = prepareExport(source(data), opts({ audience: 'external' }));
     expect(external.bundle.discussion.themes.some((t) => t.classification === 'internal')).toBe(false);

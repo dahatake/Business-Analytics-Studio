@@ -33,6 +33,8 @@
 }
 .uc-action-area .toolbar { flex-wrap: wrap; }
 .uc-editor .uc-action-area { margin-bottom: 4px; }
+/* Below 860px the header is static (styles.css), so the actions stick to the viewport top instead of its height. */
+@media (max-width: 860px) { .uc-action-area { top: 0; } }
 
 .uc-draft-content { display: flex; flex-direction: column; gap: 12px; }
 .uc-draft-content > p { margin: 0; }

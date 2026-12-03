@@ -240,7 +240,7 @@ describe('the app resolves the remaining items (FR-335)', () => {
     expect(valueChecks(demoValue(), built).map((c) => c.id)).toContain('defaultCorrelation');
     const shared: BenefitLine = { ...demoValue().benefits[0]!, id: 'x', solutionId: 'sol-vision-inspection' };
     const data = upsertBenefit(demoValue(), shared);
-    expect(suggestGroups(data, buildValueModel(pack, emptyStrategy(), data, () => true))).toEqual([{ key: 'group:kpi:kpi-dso', kpiId: 'kpi-dso', lineIds: ['val-demo-ei-capital', 'val-demo-ei-cost', 'x'] }]);
+    expect(suggestGroups(data, buildValueModel(pack, emptyStrategy(), data, () => true))).toEqual([{ key: 'group:kpi:kpi-dso', kpiId: 'kpi-dso', lineIds: ['val-demo-ei-capital', 'val-demo-ei-cost', 'val-demo-sb-cost', 'x'] }]);
   });
 
   it('evaluates formulas without eval and refuses anything else', () => {

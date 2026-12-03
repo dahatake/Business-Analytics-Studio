@@ -94,7 +94,7 @@ describe('Copilot use-case drafts', () => {
     const ids = context.facts.map((fact) => fact.id);
     expect(ids).toEqual(expect.arrayContaining(['issue-cash', 'sol-e-invoice', 'kpi-dso']));
     expect(ids).not.toContain('issue-lead-time');
-    expect(context.base).toMatchObject({ id: base.id, persona: 'executive', relatedIds: ['issue-cash', 'sol-e-invoice', 'kpi-dso'] });
+    expect(context.base).toMatchObject({ id: base.id, persona: 'executive', relatedIds: ['issue-cash', 'sol-e-invoice', 'sol-stop-parts-billing', 'kpi-dso'] });
     expect(context.existingNames).not.toContain(loc(base.name, 'en'));
     const request = useCaseDraftRequest(context, 'project-1');
     expect(request.stage).toBe(`usecase-draft:${base.id}`);

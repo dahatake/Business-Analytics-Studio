@@ -64,9 +64,15 @@ test.describe('step dashboard', () => {
       const sample = page.getByTestId('ladder-cand-sol-e-invoice');
       await expect(sample).toContainText(lang === 'ja' ? '実現性 4/5' : 'Feasibility 4/5');
       await expect(page.locator('[data-testid$="-buy"] [data-testid="ladder-cand-sol-e-invoice"]')).toHaveCount(1);
-      // No issue skips "eliminate" silently: the sample issues state why their work cannot stop.
+      // The cash issue eliminates work first: the stop-billing candidate stands on rung 1 and, being feasible, is the recommendation.
       const cashEliminate = page.locator('[data-testid="ladder-row-issue-cash"] [data-testid="ladder-cell-issue-cash-eliminate"]');
-      await expect(cashEliminate.getByTestId('ladder-no-eliminate-stated')).toHaveText(lang === 'ja' ? 'なくせない理由を記載済み' : 'Reason it cannot be eliminated is recorded');
+      const stop = cashEliminate.getByTestId('ladder-cand-sol-stop-parts-billing');
+      await expect(stop).toContainText(lang === 'ja' ? '実現性 4/5' : 'Feasibility 4/5');
+      await expect(stop).toHaveAttribute('data-recommended', 'true');
+      await expect(page.getByTestId('ladder-row-issue-cash').getByTestId('ladder-recommended')).toHaveCount(1);
+      // No other issue skips "eliminate" silently: the sample issues state why their work cannot stop.
+      const energyEliminate = page.getByTestId('ladder-cell-issue-energy-eliminate');
+      await expect(energyEliminate.getByTestId('ladder-no-eliminate-stated')).toHaveText(lang === 'ja' ? 'なくせない理由を記載済み' : 'Reason it cannot be eliminated is recorded');
       await expect(ladder.getByTestId('ladder-no-eliminate')).toHaveCount(0);
       // The details view shows the same matrix and the rung column.
       await page.goto('/#/step?step=solution&view=details');
@@ -295,7 +301,7 @@ test.describe('Order by cost of delay, the data each method needs, and a person\
     await expect(verdict).toHaveAttribute('data-pick', 'issue-cash');
     await expect(panel.getByTestId('step-cod-ifpick')).toBeVisible();
     await expect(panel.getByTestId('step-cod-row-issue-cash')).toBeVisible();
-    await expect(panel.getByTestId('step-cod-saving')).toHaveText(/16,508,48\d/);
+    await expect(panel.getByTestId('step-cod-saving')).toHaveText(/13,971,21\d/);
     await expect(panel.getByTestId('step-cod-ready-costOfDelay')).toHaveAttribute('data-status', 'ready');
     await expect(panel.getByTestId('step-cod-ready-costOfDelay')).toHaveAttribute('data-changes', 'yes');
     await expect(panel.getByTestId('step-cod-ready-kano')).toHaveAttribute('data-status', 'notStored');

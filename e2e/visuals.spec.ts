@@ -9,7 +9,7 @@ test.describe('F-3.3 visuals', () => {
     await expect(page.locator('.kpi-card')).toHaveCount(0);
     await expect(page.getByTestId('strategy-map')).toBeVisible();
     await expect(page.getByTestId('strategy-map').locator('[data-lane="issue"]')).toHaveCount(5);
-    await expect(page.getByTestId('strategy-map').locator('[data-lane="solution"]')).toHaveCount(5);
+    await expect(page.getByTestId('strategy-map').locator('[data-lane="solution"]')).toHaveCount(6);
     await expect(page.getByTestId('strategy-next')).not.toBeEmpty();
   });
 
@@ -80,7 +80,7 @@ test.describe('F-3.3 visuals', () => {
     await expect(page.locator('.sankey-link.on')).toHaveCount(5);
     await expect(page.locator('.sankey-link.dim')).toHaveCount(14);
     await open(page, '/plan', { lang: 'en' });
-    await expect(page.locator('.gantt [data-entity-ref]')).toHaveCount(7);
+    await expect(page.locator('.gantt [data-entity-ref]')).toHaveCount(8);
     await expect(page.locator('.gantt-dep')).toHaveCount(2);
     await open(page, '/map', { lang: 'en' });
     await expect(page.locator('.geo-map [data-entity-ref]')).toHaveCount(6);

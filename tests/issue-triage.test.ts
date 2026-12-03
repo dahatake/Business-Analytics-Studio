@@ -66,7 +66,7 @@ describe('FR-383 triage of the sample', () => {
     expect(a.robustness?.pick).toBe('issue-lead-time');
     expect(a.robustness?.pickShare).toBe(0.688);
     expect(a.costOfDelay?.pick).toBe('issue-cash');
-    expect(a.costOfDelay?.saving).toBe(16508485);
+    expect(a.costOfDelay?.saving).toBe(13971217);
     expect(a.triage?.counts.unassessed).toBe(5);
     expect(a.methods).toContain('triage');
     expect(a.sourceIds).toEqual(expect.arrayContaining(['ansoff1980', 'duttonDuncan1987', 'kepnerTregoe']));

@@ -13,14 +13,22 @@ export function demoStrategy(pack: CustomerPack): StrategyData {
     ['sol-vision-inspection', 'kpi-defect'],
     ['sol-energy-twin', 'kpi-co2'],
     ['sol-e-invoice', 'kpi-dso'],
+    ['sol-stop-parts-billing', 'kpi-dso'],
     ['sol-knowledge-copilot', 'kpi-engagement'],
   ] as const;
   const contributions: Contribution[] = [];
+  // Solutions that move the same KPI split its effect by their stated annual benefit, so the scenario never doubles a gap.
+  const benefit = (id: string) => Math.max(solutions.get(id)?.annualBenefitJpy ?? 0, 0);
+  const share = (solutionId: string, kpiId: string) => {
+    const peers = pairs.filter(([s, k]) => k === kpiId && solutions.get(s)?.kpiIds.includes(k));
+    const total = peers.reduce((sum, [s]) => sum + benefit(s), 0);
+    return total > 0 ? benefit(solutionId) / total : 1 / Math.max(peers.length, 1);
+  };
   for (const [solutionId, kpiId] of pairs) {
     const solution = solutions.get(solutionId);
     const kpi = kpis.get(kpiId);
     if (!solution?.kpiIds.includes(kpiId) || !kpi) continue;
-    const gap = Math.abs(kpi.target - kpi.current);
+    const gap = Math.abs(kpi.target - kpi.current) * share(solutionId, kpiId);
     if (!Number.isFinite(gap) || gap === 0) continue;
     contributions.push({
       id: `contrib-demo-${solutionId}-${kpiId}`, solutionId, kpiId,

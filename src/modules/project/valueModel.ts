@@ -208,6 +208,8 @@ export function demoValue(): ValueData {
       line('val-demo-ei-cost', 'sol-e-invoice', { ja: '請求・消込の手作業の削減', en: 'Less manual invoicing and matching' }, { amountJpy: r(15_000_000, 24_000_000, 35_000_000), conversion: r(0.4, 0.7, 0.9), kpiId: 'kpi-dso', owner: { ja: '経理部長', en: 'Head of accounting' } }),
       line('val-demo-ei-capital', 'sol-e-invoice', { ja: '回収日数の短縮で売掛金が減る（一度だけの現金）', en: 'Shorter collection frees receivables (one-off cash)' }, { lever: 'capital', timing: 'oneOff', amountJpy: r(40_000_000, 80_000_000, 120_000_000), kpiId: 'kpi-dso', owner: { ja: '財務部長', en: 'Treasurer' } }),
       line('val-demo-ei-run', 'sol-e-invoice', { ja: '電子請求の運用費', en: 'E-invoicing running cost' }, { sign: 'disbenefit', amountJpy: r(2_000_000, 3_000_000, 5_000_000), owner: { ja: '情報システム部', en: 'IT department' } }),
+      line('val-demo-sb-cost', 'sol-stop-parts-billing', { ja: '保守部品の都度請求・消込・督促がなくなる', en: 'No more per-shipment spare-part invoicing, matching and reminders' }, { amountJpy: r(6_000_000, 12_000_000, 18_000_000), conversion: r(0.5, 0.8, 1), kpiId: 'kpi-dso', owner: { ja: '経理部長', en: 'Head of accounting' } }),
+      line('val-demo-sb-discount', 'sol-stop-parts-billing', { ja: '前払いに切り替える取引先への値引き', en: 'Discount for customers who switch to prepayment' }, { sign: 'disbenefit', amountJpy: r(1_000_000, 2_000_000, 3_000_000), owner: { ja: '営業本部長', en: 'Head of sales' } }),
       line('val-demo-dp-revenue', 'sol-demand-planning', { ja: '欠品による販売機会の損失を減らす（粗利）', en: 'Fewer lost sales from stock-outs (gross margin)' }, { lever: 'revenue', amountJpy: r(20_000_000, 40_000_000, 80_000_000), conversion: r(0.6, 0.8, 1), kpiId: 'kpi-otd', owner: { ja: '営業本部長', en: 'Head of sales' } }),
       line('val-demo-dp-cost', 'sol-demand-planning', { ja: '特急輸送・残業の削減', en: 'Less expediting and overtime' }, { amountJpy: r(30_000_000, 50_000_000, 70_000_000), conversion: r(0.5, 0.8, 1), kpiId: 'kpi-lead-time', owner: { ja: '生産管理部長', en: 'Head of production control' } }),
       line('val-demo-dp-capital', 'sol-demand-planning', { ja: '在庫の圧縮（一度だけの現金）', en: 'Inventory reduction (one-off cash)' }, { lever: 'capital', timing: 'oneOff', amountJpy: r(100_000_000, 200_000_000, 400_000_000), conversion: r(0.5, 0.8, 1), kpiId: 'kpi-lead-time', owner: { ja: '財務部長', en: 'Treasurer' } }),
@@ -226,6 +228,7 @@ export function demoValue(): ValueData {
       'sol-vision-inspection': r(30_000_000, 36_000_000, 55_000_000),
       'sol-energy-twin': r(18_000_000, 22_000_000, 35_000_000),
       'sol-e-invoice': r(12_000_000, 15_000_000, 24_000_000),
+      'sol-stop-parts-billing': r(1_000_000, 2_000_000, 4_000_000),
       'sol-knowledge-copilot': r(14_000_000, 18_000_000, 30_000_000),
     } },
   };

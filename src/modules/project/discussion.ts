@@ -264,6 +264,7 @@ export function demoDiscussion(): DiscussionData {
     { id: 'th-demo-forecast', parentId: 'th-demo-leadtime', title: { ja: '需要予測で生産計画を前倒しする', en: 'Bring production planning forward with demand forecasting' }, classification: 'shareable', relatedIds: ['sol-demand-planning'] },
     { id: 'th-demo-quality', parentId: null, title: { ja: '外観検査の品質を安定させる', en: 'Stabilize the quality of visual inspection' }, classification: 'shareable', relatedIds: ['issue-quality', 'sol-vision-inspection', 'person-tanaka-ren'] },
     { id: 'th-demo-cash', parentId: null, title: { ja: '請求書の電子化で入金を早める', en: 'Collect cash sooner by digitizing the invoice' }, classification: 'internal', relatedIds: ['issue-cash', 'sol-e-invoice'] },
+    { id: 'th-demo-stop-billing', parentId: 'th-demo-cash', title: { ja: '保守部品の都度請求をなくす', en: 'Eliminate per-shipment spare-part billing' }, classification: 'internal', relatedIds: ['sol-stop-parts-billing'] },
     { id: 'th-demo-energy', parentId: null, title: { ja: '設備の電力と排出を減らす', en: 'Reduce machine power and emissions' }, classification: 'shareable', relatedIds: ['issue-energy', 'sol-energy-twin', 'kpi-co2', 'person-yamamoto-hiroshi'] },
     { id: 'th-demo-skills', parentId: null, title: { ja: '熟練者の手順を安全に引き継ぐ', en: 'Transfer expert procedures safely' }, classification: 'internal', relatedIds: ['issue-skills', 'sol-knowledge-copilot', 'kpi-engagement', 'person-suzuki-fumiko'] },
   ];

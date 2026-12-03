@@ -35,7 +35,7 @@ export function demoUseCases(): UseCase[] {
         step(l('対応を指示する', 'Assign follow-ups'), l('営業と経理に回収の担当を割り当てる。', 'Assign collection owners in sales and finance.')),
       ],
       effect: l('DSO を 45 日へ短縮', 'DSO down to 45 days'),
-      relatedIds: ['issue-cash', 'sol-e-invoice', 'kpi-dso'],
+      relatedIds: ['issue-cash', 'sol-e-invoice', 'sol-stop-parts-billing', 'kpi-dso'],
     },
     {
       id: 'uc-demo-biz-promise',

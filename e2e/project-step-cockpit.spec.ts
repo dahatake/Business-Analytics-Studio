@@ -91,6 +91,34 @@ test.describe('FR-378 step decision view', () => {
     await expect(page).toHaveURL(/view=details/);
   });
 
+  for (const [lang, label] of [['ja', '影響度（上ほど高い）'], ['en', 'Impact (higher up)']] as const) {
+    test(`priority matrix impact label reads upright in ${lang}`, async ({ page }) => {
+      await go(page, '/step?step=asis', lang);
+      const chart = page.getByTestId('ck-data').getByTestId('step-dash-chart-matrix');
+      const axis = chart.locator('.step-chart-matrix-axis.is-y');
+      const grid = chart.locator('.step-chart-matrix-grid');
+      await expect(axis).toHaveText(label);
+      for (const width of [1440, 600]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await expect(axis).toBeVisible();
+        await expect(axis).toHaveCSS('writing-mode', 'vertical-rl');
+        await expect(axis).toHaveCSS('transform', 'none');
+        const axisBox = await axis.boundingBox();
+        const gridBox = await grid.boundingBox();
+        expect(axisBox).not.toBeNull();
+        expect(gridBox).not.toBeNull();
+        expect(axisBox!.x + axisBox!.width).toBeLessThan(gridBox!.x);
+        expect(axisBox!.height).toBeGreaterThan(axisBox!.width);
+      }
+
+      await page.goto('/#/step?step=asis&view=details');
+      const detailAxis = page.getByTestId('step-dash-matrix').locator('.step-chart-matrix-axis.is-y');
+      await expect(detailAxis).toHaveText(label);
+      await expect(detailAxis).toHaveCSS('writing-mode', 'vertical-rl');
+      await expect(detailAxis).toHaveCSS('transform', 'none');
+    });
+  }
+
   test('the issue what-if re-ranks against the baseline, saves and compares scenarios, and resets', async ({ page }) => {
     await go(page, '/step?step=asis');
     await page.getByTestId('simulation-link').click();

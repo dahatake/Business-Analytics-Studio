@@ -802,6 +802,7 @@
 .step-chart-matrix { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; gap: 4px 8px; }
 .step-chart-matrix-axis { font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }
 .step-chart-matrix-axis.is-y { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; }
+.step-chart-matrix-axis.is-y.is-impact { transform: none; }
 .step-chart-matrix-axis.is-x { grid-column: 2; text-align: center; }
 .step-chart-matrix-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .step-chart-quadrant { min-height: 72px; padding: 6px 8px; border-radius: 2px; border: 1px solid var(--colorNeutralStroke2); background: var(--colorNeutralBackground2); }

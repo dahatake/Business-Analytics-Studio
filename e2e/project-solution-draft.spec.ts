@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, open, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, open, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { PROPOSAL_CRITERIA } from '../src/modules/project/solutionProposal.ts';
+import { emptyDeliverables } from '../src/modules/project/deliverables.ts';
 
 /**
  * The last phase after the drafts: Copilot proposes each solution's type and every open section, the person approves, and
@@ -83,6 +85,114 @@ test.describe('solution drafts and the software hand-off', () => {
     expect(all[0]).toBe('README.md');
     expect(all.filter((n) => n.endsWith('/prompt.txt'))).toHaveLength(1);
     expect(all.filter((n) => n.endsWith('/要求定義書.md')).length).toBeGreaterThan(0);
+  });
+
+  test.describe('user solution proposals', () => {
+    async function prepare(page: Page) {
+      await open(page, '/step?step=solution');
+      await page.route('**/relay/status', (route) => route.fulfill({ json: {
+        secrets: { foundryKey: true }, connection: { endpoint: 'https://test.invalid', deployment: 'fixture', apiVersion: '2024-10-21' },
+        connectionVerifiedAt: '2026-01-01T00:00:00Z',
+      } }));
+      await seedDeviceData(page, {
+        'bas.ai.settings': JSON.stringify({ state: { provider: 'foundry', liveEnabled: true, sendConsent: true, authMethod: 'apiKey' }, version: 1 }),
+      });
+      await page.reload();
+      await page.getByTestId('sol-proposal-add').click();
+      const editor = page.locator('section[data-testid^="sol-proposal-sol-"]');
+      await editor.getByTestId('sol-proposal-name').fill('報告を統合する案');
+      await editor.getByTestId('sol-proposal-description').fill('重複する報告を統合し、必要な記録だけ残したい。');
+      await editor.locator('input[type="checkbox"]').first().check();
+      return editor;
+    }
+
+    async function respond(page: Page, rung = 'simplify') {
+      await page.route('**/relay/ai', async (route) => {
+        const { prompt } = route.request().postDataJSON() as { prompt: string };
+        const line = prompt.split('\n').find((line) => line.startsWith('CONTEXT: '))!;
+        const context = JSON.parse(line.slice('CONTEXT: '.length)) as {
+          proposal: { issueIds: string[] }; facts: { id: string; kind: string; issueIds?: string[] }[];
+        };
+        const result = {
+          recommendation: 'draft', summary: '保存義務と報告の利用者を確認するまで継続検討を推奨します。',
+          assessments: PROPOSAL_CRITERIA.map((criterion) => ({ criterion, judgment: 'unknown', reason: '登録された課題と出典を照合し、業務責任者への確認が必要です。' })),
+          comparisons: context.facts.filter((e) => e.kind === 'solution' && e.issueIds?.some((id) => context.proposal.issueIds.includes(id)))
+            .map((e) => ({ solutionId: e.id, reason: '既存案より入力負担を減らせる可能性があります（仮説）。' })),
+          sourceIds: context.facts.filter((e) => e.kind === 'source').slice(0, 1).map((e) => e.id),
+          gaps: ['法定の保存義務が未確認です。'], verification: '業務責任者と停止試験を行い、必要な判断が遅れるなら元に戻します。',
+          rung, rungReason: '完全な廃止ではなく重複した報告をまとめる案です（仮説）。', feasibility: 3, feasibilityReason: '業務責任者の判断が必要です（仮説）。',
+        };
+        await route.fulfill({ json: { text: JSON.stringify(result), inputTokens: 100, outputTokens: 200 } });
+      });
+    }
+
+    test('evaluates the original idea, keeps it as a persistent draft, and only explicit adoption adds a normal solution', async ({ page }) => {
+      const editor = await prepare(page);
+      const id = (await editor.getAttribute('data-testid'))!.slice('sol-proposal-'.length);
+      await respond(page, 'lowcode');
+      await editor.getByTestId('sol-proposal-evaluate').click();
+      await expect(editor.getByTestId('sol-proposal-evaluation')).toBeVisible();
+      await expect(editor.getByTestId('sol-proposal-recommendation')).toContainText('継続検討');
+      await expect(editor.getByTestId('sol-proposal-description')).toHaveValue('重複する報告を統合し、必要な記録だけ残したい。');
+      await editor.getByTestId('sol-proposal-keep').click();
+      await expect(editor.getByRole('status')).toContainText('ドラフトとして保存');
+      await page.goto('/#/deliverables?step=solution');
+      await expect(page.getByTestId(`sol-solution-${id}`)).toHaveCount(0);
+      const stored = page.getByTestId(`sol-proposal-${id}`);
+      await expect(stored.getByTestId('sol-proposal-evaluation')).toBeVisible();
+      await expect(stored.getByTestId('sol-proposal-stale')).toHaveCount(0);
+      await stored.getByTestId('sol-proposal-adopt').click();
+      await expect(page.getByTestId(`sol-solution-${id}`)).toContainText('報告を統合する案');
+      await page.getByTestId(`sol-solution-${id}`).evaluate((el) => { (el as HTMLDetailsElement).open = true; });
+      await expect(page.getByTestId(`sol-type-${id}`)).toHaveValue('digital');
+      await expect(stored.getByTestId('sol-proposal-adopt')).toHaveCount(0);
+      await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+      await page.reload();
+      await expect(page.getByTestId(`sol-solution-${id}`)).toHaveCount(1);
+      await expect(page.getByTestId(`sol-type-${id}`)).toHaveValue('digital');
+      await expect(page.getByTestId(`sol-proposal-${id}`)).toContainText('採用済み');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await scan(page)).toEqual([]);
+    });
+
+    test('keeps the previous evaluation on failure and requires re-evaluation after proposal or upstream edits', async ({ page }) => {
+      const editor = await prepare(page);
+      await respond(page);
+      await editor.getByTestId('sol-proposal-evaluate').click();
+      await expect(editor.getByTestId('sol-proposal-evaluation')).toBeVisible();
+      const previous = await editor.getByTestId('sol-proposal-recommendation').textContent();
+      await editor.getByTestId('sol-proposal-description').fill('入力した原文を残し、未確認の保存義務を先に確認する。');
+      await expect(editor.getByTestId('sol-proposal-stale')).toBeVisible();
+      await expect(editor.getByTestId('sol-proposal-adopt')).toBeDisabled();
+      await page.route('**/relay/ai', (route) => route.fulfill({ status: 502, json: { error: 'synthetic evaluation failure' } }));
+      await editor.getByTestId('sol-proposal-evaluate').click();
+      await expect(editor.getByRole('alert')).toContainText('保持しています');
+      await expect(editor.getByTestId('sol-proposal-recommendation')).toHaveText(previous!);
+      await page.reload();
+      await expect(editor.getByTestId('sol-proposal-description')).toHaveValue('入力した原文を残し、未確認の保存義務を先に確認する。');
+      await expect(editor.getByTestId('sol-proposal-evaluation')).toBeVisible();
+      await respond(page);
+      await editor.getByTestId('sol-proposal-evaluate').click();
+      await expect(editor.getByTestId('sol-proposal-stale')).toHaveCount(0);
+      const deliverables = emptyDeliverables();
+      deliverables.docs.asis = { problem: { text: '新たに確認された課題の範囲', author: 'human', updatedAt: new Date().toISOString() } };
+      await seedDeviceData(page, { 'bas.scope.demo.proj.deliverables': JSON.stringify(deliverables) });
+      await page.reload();
+      await expect(editor.getByTestId('sol-proposal-stale')).toBeVisible();
+      await expect(editor.getByTestId('sol-proposal-adopt')).toBeDisabled();
+    });
+
+    test('localizes the input in English and does not expose proposals to external audiences', async ({ page }) => {
+      await open(page, '/step?step=solution', { lang: 'en' });
+      await page.getByTestId('sol-proposal-add').click();
+      await expect(page.getByTestId('sol-proposals')).toContainText('What if we tried this?');
+      expect(await visibleTextExcludingOtherLang(page, 'en')).not.toMatch(JAPANESE);
+      await seedDeviceData(page, {
+        'bas.settings': JSON.stringify({ state: { lang: 'en', audience: 'external', theme: 'dark', motion: 'reduce', showSplash: false, muted: true }, version: 1 }),
+      });
+      await page.reload();
+      await expect(page.getByTestId('sol-proposals')).toHaveCount(0);
+    });
   });
 
   test('the draft review is localized in English', async ({ page }) => {

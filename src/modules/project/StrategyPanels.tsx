@@ -26,6 +26,7 @@ import { instructionFiles, instructionReady, safeName, systemBundle } from './co
 import { entityVisible } from './deliverableDraft.ts';
 import { solutionDraftKey } from './solutionDraft.ts';
 import { SolutionDraftReview } from './SolutionDraftReview.tsx';
+import { SolutionProposalPanel } from './SolutionProposalPanel.tsx';
 import { downloadZip } from './zipFiles.ts';
 import { useSettings } from '../../state/settings.ts';
 import {
@@ -470,6 +471,7 @@ export function SolutionStrategyPanel({ ctx }: { ctx: CheckContext }) {
   const approachOf = (id: string): AiApproach | undefined => ctx.strategy?.approaches?.[id]?.approach;
   return (
     <>
+      <SolutionProposalPanel ctx={ctx} />
       <Panel title={t('sol.type.title')} className="span-full" testId="sol-types" id="sol-types">
         <p className="muted">{t('sol.type.intro')}</p>
         {thread.solutions.length === 0 && <p className="muted">{t('sol.doc.none')}</p>}

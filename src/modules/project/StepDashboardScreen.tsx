@@ -28,6 +28,7 @@ import { KpiBasisNote, OriginBadge } from './StrategyPanels.tsx';
 import { BridgeChart, CauseParetoChart, GanttChart, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
 import { stepDashboard, tileTone, type DashTile, type DetailOf, type KpiRow, type OkrRow, type SolutionRow, type StepDashboard, type StepDetail } from './stepDashboard.ts';
 import { StepCockpit } from './StepCockpit.tsx';
+import { SolutionProposalPanel } from './SolutionProposalPanel.tsx';
 import { SolutionLadderPanel } from './SolutionLadderPanel.tsx';
 import { rungKey } from './solutionLadder.ts';
 import './project.css';
@@ -723,6 +724,7 @@ export function StepDashboardScreen() {
         {step === 'tobe' && <Tab value="outcomes" data-testid="step-dash-view-outcomes">{t('ck.view.outcomes')}</Tab>}
         <Tab value="details" data-testid="step-dash-view-details">{t('ck.view.details')}</Tab>
       </TabList>
+      {step === 'solution' && <SolutionProposalPanel ctx={ctx} />}
       {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? <StepCockpit step={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf} /> : (
         <>
           <StrategyOverview ctx={ctx} step={step} />

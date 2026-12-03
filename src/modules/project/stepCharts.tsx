@@ -135,7 +135,7 @@ export function PriorityMatrix({ issues, nameOf }: { issues: IssueRow[]; nameOf:
       read={t('proj.dash.chart.matrix.read')}
       visual={(
         <div className="step-chart-matrix">
-          <span className="step-chart-matrix-axis is-y">{t('proj.dash.chart.matrix.impactAxis')}</span>
+          <span className="step-chart-matrix-axis is-y is-impact">{t('proj.dash.chart.matrix.impactAxis')}</span>
           <div className="step-chart-matrix-grid">
             {(['majorBet', 'quickWin', 'later', 'fillIn'] as const).map((q) => (
               <div key={q} className={`step-chart-quadrant is-${q}`} data-quadrant={q}>

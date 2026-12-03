@@ -465,6 +465,10 @@
   .dlv-batch-surface .ai-token-table th, .dlv-batch-surface .ai-token-table td { padding-inline: 2px; overflow-wrap: anywhere; }
 }
 .dlv-batch-current { padding: 12px; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground2); }
+.dlv-approve-all-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.dlv-approve-all-table caption { text-align: start; font-weight: var(--fontWeightSemibold); padding-block-end: 4px; }
+.dlv-approve-all-table th, .dlv-approve-all-table td { text-align: start; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--colorNeutralStroke2); overflow-wrap: anywhere; }
+.dlv-approve-all-table td:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dlv-resolve-success-surface.dlv-resolve-success-surface { width: min(600px, calc(100vw - 32px)); max-width: min(600px, calc(100vw - 32px)); }
 .dlv-resolve-success-title { text-align: center; }
 .dlv-resolve-success, .dlv-resolve-success-message { display: grid; justify-items: center; gap: 12px; text-align: center; }
@@ -690,6 +694,11 @@
 .sol-contrib-list { padding-left: 20px; }
 .sol-def-propose { margin: 8px 0; }
 /* FR-317: step dashboard */
+.step-dash-disclosure { border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); background: var(--colorNeutralBackground1); }
+.step-dash-disclosure > summary { cursor: pointer; min-height: 44px; padding: 12px 16px; box-sizing: border-box; font-weight: var(--fontWeightSemibold); }
+.step-dash-disclosure > summary .fui-Badge { margin-inline-start: 8px; }
+.step-dash-disclosure > summary:focus-visible, .step-brief-more > summary:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }
+.step-dash-disclosure-body { display: grid; gap: 12px; padding: 0 12px 12px; }
 .step-dash-summary { display: grid; gap: 8px; }
 .step-dash-summary p { margin: 0; }
 .step-dash-deliverable { font-weight: var(--fontWeightSemibold); }
@@ -723,6 +732,10 @@
 .step-dash-stat dt { font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }
 .step-dash-stat dd { margin: 0; font-size: var(--fontSizeBase500); font-weight: var(--fontWeightSemibold); }
 /* FR-319: step executive summary */
+.step-brief-overview { display: grid; gap: 8px; }
+.step-brief-overview p { margin: 0; max-width: 80ch; }
+.step-brief-more { margin-top: 12px; }
+.step-brief-more > summary { cursor: pointer; min-height: 44px; padding-block: 10px; box-sizing: border-box; }
 .step-brief { display: grid; gap: 16px 24px; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); align-items: start; }
 .step-brief-col { display: grid; gap: 8px; align-content: start; min-width: 0; }
 .step-brief-col + .step-brief-col { border-left: 1px solid var(--colorNeutralStroke2); padding-left: 24px; }
@@ -747,7 +760,7 @@
 .step-brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .step-brief-verified { margin: 0; color: var(--colorPaletteGreenForeground1); }
 /* FR-318: step charts (bars on a shared track; state is shown by glyph and line style as well as colour) */
-.step-chart { margin: 0 0 12px; display: grid; gap: 6px; min-width: 0; }
+.step-chart { margin: 0 0 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .step-chart-title { font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); }
 .step-chart-read { margin: 0; font-size: var(--fontSizeBase200); max-width: 80ch; }
 .step-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }
@@ -799,13 +812,13 @@
 .step-chart-cell.is-good { background: var(--colorPaletteGreenBackground1); color: var(--colorPaletteGreenForeground1); border: 1px solid var(--colorPaletteGreenBorder2); }
 .step-chart-cell.is-bad { background: var(--colorPaletteRedBackground1); color: var(--colorPaletteRedForeground1); border: 1px solid var(--colorPaletteRedBorder2); }
 .step-chart-data > summary { cursor: pointer; font-size: var(--fontSizeBase200); color: var(--colorBrandForegroundLink); min-height: 24px; display: list-item; }
-.step-chart-matrix { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; gap: 4px 8px; }
+.step-chart-matrix { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 4px 8px; }
 .step-chart-matrix-axis { font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }
 .step-chart-matrix-axis.is-y { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; }
 .step-chart-matrix-axis.is-y.is-impact { transform: none; }
 .step-chart-matrix-axis.is-x { grid-column: 2; text-align: center; }
-.step-chart-matrix-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.step-chart-quadrant { min-height: 72px; padding: 6px 8px; border-radius: 2px; border: 1px solid var(--colorNeutralStroke2); background: var(--colorNeutralBackground2); }
+.step-chart-matrix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.step-chart-quadrant { min-width: 0; min-height: 72px; padding: 6px 8px; border-radius: 2px; border: 1px solid var(--colorNeutralStroke2); background: var(--colorNeutralBackground2); overflow-wrap: anywhere; }
 .step-chart-quadrant.is-quickWin { border: 2px solid var(--colorPaletteGreenBorder2); background: var(--colorPaletteGreenBackground1); }
 .step-chart-quadrant.is-majorBet { border: 2px dashed var(--colorBrandStroke1); background: var(--colorBrandBackground2); }
 .step-chart-quadrant-name { display: block; font-size: var(--fontSizeBase200); font-weight: var(--fontWeightSemibold); }
@@ -819,6 +832,7 @@
 .tri-anchors { margin: 4px 0 8px; padding-left: 1.6em; display: grid; gap: 2px; }
 /* FR-385: issue diagnosis. */
 .dx-framing { display: grid; grid-template-columns: minmax(96px, max-content) 1fr; gap: 2px 8px; margin: 4px 0; }
+.dx-actions { margin-bottom: 12px; }
 .dx-framing dt { color: var(--colorNeutralForeground2); font-size: var(--fontSizeBase200); }
 .dx-framing dd { margin: 0; }
 .dx-data, .dx-warnings { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; font-size: var(--fontSizeBase200); }

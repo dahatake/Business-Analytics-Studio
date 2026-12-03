@@ -157,6 +157,7 @@ export const solEn = {
   'sol.sim.prob': 'Probability',
   'sol.sim.coverage': 'Gap covered',
   'sol.sim.warn': 'Warnings',
+  'sol.sim.allRows': 'Applies to every KPI: {warnings}',
   'sol.sim.none': 'No KPI has an estimate yet',
   'sol.warn.overlap': 'Several solutions act on this KPI. Check they work on different drivers (double counting)',
   'sol.warn.overclaim': 'More than 1.5× the gap. Check the estimate is not optimistic',

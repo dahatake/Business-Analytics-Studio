@@ -763,9 +763,12 @@ describe('POST /relay/ai forwarding (D-1: "explain" only)', () => {
     }
     expect((await call(req('POST', '/relay/ai', aiBody({ use: 'nope' })), ctx())).status).toBe(400);
     expect(seen).toHaveLength(AI_USES.length - 1);
-    for (const request of seen) {
+    for (const [i, request] of seen.entries()) {
       const body = JSON.parse(request.body) as { messages: { content: string }[] };
       expect(body.messages[1]!.content.endsWith(AI_PROMPT_SUFFIX)).toBe(true);
+      if (AI_USES.filter((value) => value !== 'connectionTest')[i] === 'strategyOverview') {
+        expect(body.messages[0]!.content).toContain('do not include prompt text, instructions, rewritten prompts');
+      }
     }
   });
 
@@ -898,7 +901,12 @@ describe('D-12 packBuild through the relay', () => {
       expect((await call(req('POST', '/relay/ai', body), { copilot: service })).status, use).toBe(200);
     }
     expect(calls).toHaveLength(AI_USES.length - 1);
-    for (const call of calls) expect(call.prompt).toBe(`Task\n\nEvidence\n\n${AI_PROMPT_SUFFIX}`);
+    for (const [i, call] of calls.entries()) {
+      expect(call.prompt).toBe(`Task\n\nEvidence\n\n${AI_PROMPT_SUFFIX}`);
+      if (AI_USES.filter((value) => value !== 'connectionTest')[i] === 'strategyOverview') {
+        expect(call.system).toContain('do not include prompt text, instructions, rewritten prompts');
+      }
+    }
   });
 
   it('D-20 recommend: suggestion instructions for both providers; prompt + context capped at 32,000 characters', async () => {

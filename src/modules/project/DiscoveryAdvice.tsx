@@ -21,8 +21,7 @@ export function DiscoveryAdvicePanel({ step, ctx }: { step: ImprovementStep; ctx
   const items = useMemo(() => discoveryAdvice(step, ctx), [step, ctx]);
   const yellow = items.filter((i) => i.tone === 'yellow').length;
   return (
-    <Panel title={t('proj.advice.title')} testId="step-advice" className="span-full">
-      <p className="muted">{t('proj.advice.lead')}</p>
+    <Panel title={t('proj.advice.title')} note="proj.advice.lead" testId="step-advice" className="span-full">
       {yellow > 0 && <p data-testid="step-advice-summary" data-yellow={yellow}>{t('proj.advice.summary', { n: yellow })}</p>}
       <ul className="step-advice-list">
         {items.map((item) => {

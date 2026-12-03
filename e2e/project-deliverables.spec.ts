@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, deviceSnapshot, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, deviceSnapshot, expandAsisGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 import { samplePack } from '../src/data/sample.ts';
 import { loadPack } from '../src/data/pack.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
@@ -203,6 +203,7 @@ test.describe('FR-387 task approvals', () => {
     for (const task of STEP_DEFS.asis.todos) await exit.getByTestId(`dlv-task-approval-${task.id}`).click();
     await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
     await page.goto('/#/step?step=asis&view=details');
+    await expandAsisGroup(page, 'handoff');
     await expect(page.getByTestId('step-handoff-unresolved')).toContainText('未充足');
     await expect(page.getByTestId('step-handoff-confirm')).toBeEnabled();
     await page.getByTestId('step-handoff-confirm').click();
@@ -212,6 +213,7 @@ test.describe('FR-387 task approvals', () => {
     await page.goto('/#/deliverables?step=asis');
     await page.getByTestId('dlv-exit').getByTestId('dlv-task-approval-asis-doc').click();
     await page.goto('/#/step?step=asis&view=details');
+    await expandAsisGroup(page, 'handoff');
     await expect(page.getByTestId('step-handoff-status')).toHaveAttribute('data-status', 'stale');
     await expect(page.getByTestId('step-handoff-stale')).toContainText('タスクの承認または確認が確定後に変更');
   });
@@ -1779,12 +1781,14 @@ test.describe('step handoff and Copilot form drafts', () => {
     const asis = stepper.locator('[data-step="asis"]');
     await asis.click();
     await page.getByTestId('step-dash-view-details').click();
+    await expandAsisGroup(page, 'handoff');
     await expect(page.getByTestId('step-handoff-status')).toHaveAttribute('data-status', 'none');
     await expect(page.getByTestId('step-handoff-confirm')).toBeDisabled();
     await expect(page.getByTestId('step-handoff-blocker')).toHaveText('ToDo をすべて完了すると確定できます。');
     await openStepDraft(page);
     await generateDraft(page);
     await page.getByTestId('dlv-draft-apply').click();
+    await expandAsisGroup(page, 'handoff');
     await page.getByTestId('dlv-sign-asis-field').check();
     await expect(page.getByTestId('step-handoff-confirm')).toBeDisabled();
     await page.getByTestId('dlv-sign-define-agree').check();

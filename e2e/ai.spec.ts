@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
-import { JAPANESE, deviceSnapshot, open, openAiSettings, reopenAiSettings, seedDeviceData, setup, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, deviceSnapshot, expandAsisGroup, open, openAiSettings, reopenAiSettings, seedDeviceData, setup, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 
 // The relay (keys, connection, per-use interval) is shared by every test of this preview server, so this file runs in
 // order in one worker. The live tests need the preview server started with BAS_RELAY_TEST_OUTBOUND=1 (see below).
@@ -136,6 +136,7 @@ test.describe('Strategic overview optimization', () => {
     await expect(page.getByTestId('ai-review-button')).toHaveCount(0);
     for (const step of steps) {
       await page.goto(`/#/step?step=${step}&view=details`);
+      if (step === 'asis') await expandAsisGroup(page, 'strategy');
       await page.getByTestId('strategy-optimize').click();
       await expect(page.getByTestId('ai-live-confirm')).toHaveCount(0);
       const draft = page.getByTestId('strategy-draft');
@@ -144,12 +145,14 @@ test.describe('Strategic overview optimization', () => {
       await draft.getByTestId('strategy-save').click();
       await expect(page.getByTestId('strategy-saved')).toContainText('Draft saved');
       await page.reload();
+      if (step === 'asis') await expandAsisGroup(page, 'strategy');
       await expect(page.getByTestId('strategy-draft')).toContainText(`Strategy for ${step}`);
       expect((await deviceSnapshot(page)).records['bas.scope.demo.pack.edits']).toEqual(before);
     }
     expect(requests).toEqual(steps);
     for (const step of steps) {
       await page.goto(`/#/step?step=${step}&view=details`);
+      if (step === 'asis') await expandAsisGroup(page, 'strategy');
       await expect(page.getByTestId('strategy-draft')).toContainText(`Strategy for ${step}`);
     }
     const key = 'bas.scope.demo.proj.overview';
@@ -237,7 +240,6 @@ test.describe('Strategic overview optimization', () => {
     await page.getByTestId('strategy-confirm').click();
     await expect(page.getByTestId('strategy-approved').getByTestId('strategy-saved')).toContainText('確定内容をこのPCに保存しました');
     await expect(panel).toHaveCount(0);
-    await expect(page.getByTestId('strategy-ranking')).toContainText('運用ボトルネックの仮説を検証する。');
     const after = await deviceSnapshot(page);
     expect(after.records['bas.scope.demo.pack.edits']).not.toEqual(before);
     expect(after.records['bas.scope.demo.pack.edits']!.value).toContain(issueId);
@@ -246,8 +248,10 @@ test.describe('Strategic overview optimization', () => {
     await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'solution');
     await expect(page.getByTestId('strategy-approved')).toBeVisible();
     await expect(page.getByTestId('strategy-draft')).toHaveCount(0);
-    await expect(page.getByTestId('strategy-ranking')).toContainText('運用ボトルネックの仮説を検証する。');
     expect(await scan(page)).toEqual([]);
+    // The issue ranking lives on the main screen only; the confirmed description shows there.
+    await page.goto('/#/home');
+    await expect(page.getByTestId('strategy-ranking')).toContainText('運用ボトルネックの仮説を検証する。');
   });
 });
 

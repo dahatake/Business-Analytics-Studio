@@ -16,16 +16,16 @@ export function PageHeader({ title, leading, subtitle, actions }: { title: strin
 }
 
 /** F-3.3.2: every visual states why it was chosen for this data. */
-export function Rationale({ text }: { text: MessageKey }) {
+export function Rationale({ text, label = 'visual.why' }: { text: MessageKey; label?: MessageKey }) {
   const { t } = useI18n();
   return (
     <Popover withArrow positioning="below-end">
       <PopoverTrigger disableButtonEnhancement>
         <Button size="small" appearance="subtle" icon={<Info16Regular />}>
-          <span className="rationale-label">{t('visual.why')}</span>
+          <span className="rationale-label">{t(label)}</span>
         </Button>
       </PopoverTrigger>
-      <PopoverSurface className="rationale-surface" aria-label={t('visual.why')}>
+      <PopoverSurface className="rationale-surface" aria-label={t(label)}>
         <Text>{t(text)}</Text>
       </PopoverSurface>
     </Popover>
@@ -95,9 +95,11 @@ function usePanelFullscreen(enabled: boolean) {
   return { ref, toggleRef, full: enabled && full, toggle: () => setFull((f) => !f) };
 }
 
-export function Panel({ title, rationale, actions, children, className, testId, id: targetId, expandable = false }: {
+export function Panel({ title, rationale, note, actions, children, className, testId, id: targetId, expandable = false }: {
   title: string;
   rationale?: MessageKey;
+  /** How the panel is computed or used: kept out of the body so the data comes first. */
+  note?: MessageKey;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -126,6 +128,7 @@ export function Panel({ title, rationale, actions, children, className, testId, 
           <h2 id={id} className="panel-title">{title}</h2>
           <div className="panel-actions">
             {actions}
+            {note && <Rationale text={note} label="panel.about" />}
             {rationale && <Rationale text={rationale} />}
             {expandable && (
               <Button

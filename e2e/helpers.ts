@@ -58,6 +58,12 @@ export async function open(page: Page, route: string, opts: SetupOptions = {}) {
   await expect(page.locator('main#main')).toBeVisible();
 }
 
+export async function expandAsisGroup(page: Page, group: 'issues' | 'evidence' | 'strategy' | 'diagnosis' | 'advice' | 'handoff') {
+  const details = page.getByTestId(`asis-group-${group}`);
+  if (await details.getAttribute('open') === null) await details.locator('summary').first().click();
+  await expect(details).toHaveAttribute('open', '');
+}
+
 export const card = (page: Page) => page.locator('#bas-detail-card');
 
 /** Open the shared settings dialog without changing the route or device namespace. */

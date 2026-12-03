@@ -63,6 +63,72 @@ export interface OverviewState {
 }
 export const useOverview = createScopedStore<OverviewState>('proj.overview', () => ({ objectiveIssues: [] }));
 
+const PROSE_HEADING = /【([^】\n]{1,80})】|\[([^\]\n]{1,80})\]|^[ \t]{0,3}#{1,6}[ \t]+([^\n]+)|^[ \t]*\*\*([^*\n]{1,80})\*\*[：:]?|^[ \t]*((?:書き直した|書き換えた|改訂した|再作成した)プロンプト|(?:rewritten|revised|original|input|system|user)\s+prompt)[ \t]*[：:]/gim;
+const PROMPT_HEADING = /^(?:(?:書き直した|書き換えた|改訂した|再作成した|元の|入力した|使用した)\s*)?(?:プロンプト|prompt)(?:\s*(?:の全文|の内容|text))?$|^(?:rewritten|revised|original|input|system|user)\s+prompt(?:\s+text)?$/i;
+const PREPARATION_HEADING = /^(?:トップ専門家が加えること|出発点となる生の素材|具体的な手法とツール|第三者が確認できる証拠|what (?:a )?(?:top )?expert would add|raw materials|methods and tools|independent verification)$/i;
+
+/** Remove clearly marked prompt/workflow sections from prose without changing the saved proposal. */
+export function omitPromptSections(text: string): { text: string; omitted: boolean } {
+  const headings = [...text.matchAll(PROSE_HEADING)].map((m) => {
+    const label = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim().replace(/[：:]\s*$/, '');
+    return { start: m.index, end: m.index + m[0].length, label, prompt: PROMPT_HEADING.test(label), preparation: PREPARATION_HEADING.test(label) };
+  });
+  // A standalone "methods and tools" section can be real analysis, not prompt preparation.
+  const workflow = headings.some((h) => h.prompt) || new Set(headings.filter((h) => h.preparation).map((h) => h.label.toLowerCase())).size >= 4;
+  const exclude = (h: (typeof headings)[number]) => h.prompt || (workflow && h.preparation);
+  let cursor = 0;
+  let result = '';
+  let omitted = false;
+  for (let i = 0; i < headings.length; i++) {
+    const heading = headings[i]!;
+    if (!exclude(heading) || heading.start < cursor) continue;
+    result += text.slice(cursor, heading.start);
+    omitted = true;
+    const content = text.slice(heading.end).match(/^\s*/)?.[0].length ?? 0;
+    const first = heading.end + content;
+    const open = text[first];
+    const close = open === '「' ? '」' : open === '『' ? '』' : open === '“' ? '”' : undefined;
+    let end = -1;
+    if (open && close) {
+      let depth = 1;
+      for (let j = first + 1; j < text.length; j++) {
+        if (text[j] === open) depth++;
+        if (text[j] === close && --depth === 0) { end = j + 1; break; }
+      }
+    }
+    cursor = end >= 0 ? end : headings.slice(i + 1).find((next) => !exclude(next))?.start ?? text.length;
+  }
+  return { text: omitted ? (result + text.slice(cursor)).trim() : text, omitted };
+}
+
+/** A display-only view: prompt-only entries are omitted rather than shown as empty analysis. */
+export function overviewProposalForDisplay(proposal: OverviewProposal): { proposal: OverviewProposal; omitted: boolean } {
+  let omitted = false;
+  const clean = (text: string) => {
+    const result = omitPromptSections(text);
+    omitted ||= result.omitted;
+    return result.text;
+  };
+  const display = {
+    ...proposal,
+    answer: clean(proposal.answer),
+    findings: proposal.findings.map((item) => ({ ...item, text: clean(item.text) })).filter((item) => item.text.trim()),
+    actions: proposal.actions.map((item) => ({ ...item, text: clean(item.text) })).filter((item) => item.text.trim()),
+    caveats: proposal.caveats.map(clean).filter((item) => item.trim()),
+    axisReason: clean(proposal.axisReason),
+  };
+  return { proposal: display, omitted };
+}
+
+function containsPromptSection(proposal: OverviewProposal): boolean {
+  const text = [
+    proposal.answer, ...proposal.findings.map((item) => item.text), ...proposal.actions.map((item) => item.text),
+    ...proposal.caveats, proposal.axisReason, ...proposal.objectiveIssues.map((item) => item.reason),
+    ...proposal.patches.flatMap((item) => [item.reason, item.description?.ja ?? '', item.description?.en ?? '']),
+  ];
+  return text.some((item) => omitPromptSections(item).omitted);
+}
+
 export interface StrategyNode {
   id: string;
   ref: string;
@@ -467,9 +533,10 @@ export function proposalEntities(proposal: OverviewProposal, ctx: CheckContext):
  * and says so in the caveats. Every other check stays strict.
  */
 export function parseOverviewResponse(text: string, ctx: CheckContext, lang: Lang, step?: ImprovementStep, audience: Audience = 'internal', lenient = false): OverviewProposal {
-  const raw = parseModelJson(text);
+  const raw = parseModelOutputOrThrow(OverviewProposalSchema, parseModelJson(text));
+  if (containsPromptSection(raw)) throw new Error(translate(lang, 'stg.promptInOutput'));
   if (!lenient) return humanizeProposal(validateOverviewProposal(raw, ctx, step, audience), ctx, lang);
-  const fixed = storableRelationships(parseModelOutputOrThrow(OverviewProposalSchema, raw), ctx);
+  const fixed = storableRelationships(raw, ctx);
   const p = validateOverviewProposal(fixed.proposal, ctx, step, audience);
   if (!fixed.dropped) return humanizeProposal(p, ctx, lang);
   const note = translate(lang, 'stg.unlinkableDropped');
@@ -529,6 +596,7 @@ export function overviewPrompt(ctx: CheckContext, state: OverviewState, lang: La
     `Write analysis in ${lang === 'ja' ? 'Japanese' : 'English'}. Return JSON only, with exactly these fields:`,
     '{"answer":"answer-first strategic diagnosis","findings":[{"text":"root cause / bottleneck / strategic coherence, distinguish hypotheses","refs":["existing ID"]}],"actions":[{"text":"next concrete task and acceptance evidence","refs":["existing ID"]}],"caveats":["uncertainties / noncausal links"],"axis":"impact|feasibility|evidence|money|people|assets","axisReason":"why this axis fits this business","objectiveIssues":[{"objectiveId":"existing objective ID","issueId":"existing issue ID","reason":"explicit strategic reasoning","refs":["existing ID"]}],"patches":[{"id":"existing issue or solution ID","description":{"ja":"revised Japanese description","en":"revised English description"},"kpiIds":["existing pack KPI ID"],"issueIds":["existing issue ID; solutions only"],"impact":3,"feasibility":3,"reason":"why the changed fields improve strategy","refs":["existing ID"]}]}',
     'Limits: findings 1..8, actions 1..6, caveats 1..6 (merge related caveats), patches at most 50.',
+    'Work through any requested prompt rewriting or preparation internally. Do not include instructions, prompt text, rewritten prompts or process commentary in any JSON text field; return only the substantive business analysis.',
     'Write for executives: in every text field name items by their names, never by IDs or data field names (IDs go only in refs, id, kpiIds, issueIds, objectiveId and issueId).',
     'Every figure you write must appear in the data as given, or be the gap between the baseline, current and target of one KPI or key result; do not compute any other figure (no sums, ratios or percentages).',
     ctx.objectives.length

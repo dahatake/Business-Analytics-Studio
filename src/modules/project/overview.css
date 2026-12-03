@@ -69,7 +69,7 @@
 .strategy-diff-table thead th:first-child, .strategy-diff-table tbody th { width: 9em; }
 .strategy-diff-table tr.changed td:last-child { background: var(--colorBrandBackground2); }
 .strategy-ranking-row { margin-block: 16px; }
-.screen-overview details > summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
+.screen-overview details > summary, [data-testid="strategy-panel"] details > summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .strategy-proposal li { margin-block: 12px; }
 @media (max-width: 700px) { .strategy-diff-columns { grid-template-columns: 1fr; } }
 

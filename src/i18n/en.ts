@@ -486,6 +486,7 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'settings.storage.warn.syncedFolder': 'This is a synced folder such as OneDrive. Sync conflicts can damage the database, so a folder that is not synced is recommended.',
 
   'visual.why': 'Why this visual',
+  'panel.about': 'About this panel',
   'panel.fullscreen.enter': 'Full screen',
   'panel.fullscreen.exit': 'Back to normal view (Esc)',
   'visual.relationTable': 'An alternative table for checking relationships without the diagram.',

@@ -11,6 +11,7 @@ import { loc } from '../../state/text.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
 import { AI_APPROACHES, type AiApproach } from '../project/strategy.ts';
 import { useProjUi, useStrategy } from '../project/stores.ts';
+import { ScrollRegion } from '../project/common.tsx';
 import { HillMap, LoopDiagram, ScoreTrend } from './HillMap.tsx';
 import {
   addEvaluation, areasOf, buildAiFirst, CAPABILITY, LEVELS, linearOrder, LOOP_STEPS, orderCheck, removeEvaluation, setCapability,
@@ -72,6 +73,7 @@ export function AiFirstScreen() {
             <li>{t('aif.map.legend.basis')}</li>
             <li>{t('aif.map.legend.trail')}</li>
           </ul>
+          <AreaTable areas={areas} selected={selected?.id ?? null} />
         </Panel>
         <Panel title={t('aif.area.title')} className="aif-area-panel" testId="aif-area">
           {selected
@@ -94,7 +96,6 @@ export function AiFirstScreen() {
         </Panel>
       </div>
 
-      <AreaTable areas={areas} selected={selected?.id ?? null} />
       <PlatformPanel view={view} onSet={(id, state) => save(setCapability(platform, id, state && { ...state, by: by(), at: now() }))} />
       <ViolationsPanel view={view} areaName={(id) => loc(view.areas.find((a) => a.id === id)?.name ?? id, lang)} />
       <RoadmapPanel view={view} solutionName={solutionName} />
@@ -340,7 +341,9 @@ function AddArea({ onAdd }: { onAdd: (name: string) => void }) {
 function AreaTable({ areas, selected }: { areas: AreaView[]; selected: string | null }) {
   const { t, lang } = useI18n();
   return (
-    <Panel title={t('aif.table.title')} testId="aif-table">
+    <details className="aif-table-data" data-testid="aif-table">
+      <summary>{t('aif.table.show')}</summary>
+      <ScrollRegion label={t('aif.table.title')}>
       <table className="data-table compact">
         <caption className="visually-hidden">{t('aif.table.title')}</caption>
         <thead>
@@ -371,7 +374,8 @@ function AreaTable({ areas, selected }: { areas: AreaView[]; selected: string | 
           })}
         </tbody>
       </table>
-    </Panel>
+      </ScrollRegion>
+    </details>
   );
 }
 

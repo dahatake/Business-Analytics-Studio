@@ -172,6 +172,7 @@ export const aifJa = {
   'aif.eval.remove': 'この評価を削除',
 
   'aif.table.title': '業務の一覧（登山図と同じ内容）',
+  'aif.table.show': 'データを表で表示',
   'aif.table.area': '業務',
   'aif.table.approach': 'アプローチ',
   'aif.table.position': '現在地',

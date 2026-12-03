@@ -173,6 +173,7 @@ export const aifEn: Record<keyof typeof aifJa, string> = {
   'aif.eval.remove': 'Delete this evaluation',
 
   'aif.table.title': 'Business areas (same content as the climbing map)',
+  'aif.table.show': 'Show the data as a table',
   'aif.table.area': 'Area',
   'aif.table.approach': 'Approach',
   'aif.table.position': 'Position',

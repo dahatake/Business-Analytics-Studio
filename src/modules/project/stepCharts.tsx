@@ -124,15 +124,16 @@ export function quadrantOf(i: Pick<IssueRow, 'impact' | 'feasibility'>): Quadran
   return hi ? (easy ? 'quickWin' : 'majorBet') : (easy ? 'fillIn' : 'later');
 }
 
-export function PriorityMatrix({ issues, nameOf }: { issues: IssueRow[]; nameOf: NameOf }) {
+export function PriorityMatrix({ issues, nameOf, maxItems }: { issues: IssueRow[]; nameOf: NameOf; maxItems?: number }) {
   const { t, fmt } = useI18n();
   if (issues.length === 0) return <p className="muted" data-testid="step-dash-chart-matrix-empty">{t('proj.dash.chart.matrix.empty')}</p>;
   const by = (q: Quadrant) => issues.filter((i) => quadrantOf(i) === q);
+  const shown = maxItems === undefined ? issues : [...issues].sort((a, b) => a.rank - b.rank).slice(0, maxItems);
   return (
     <ChartFigure
       id="matrix"
       title={t('proj.dash.chart.matrix.title', { n: by('quickWin').length, big: by('majorBet').length, total: issues.length })}
-      read={t('proj.dash.chart.matrix.read')}
+      read={`${t('proj.dash.chart.matrix.read')}${shown.length < issues.length ? ` ${t('proj.dash.chart.matrix.partial', { shown: shown.length, total: issues.length, remaining: issues.length - shown.length })}` : ''}`}
       visual={(
         <div className="step-chart-matrix">
           <span className="step-chart-matrix-axis is-y is-impact">{t('proj.dash.chart.matrix.impactAxis')}</span>
@@ -141,7 +142,7 @@ export function PriorityMatrix({ issues, nameOf }: { issues: IssueRow[]; nameOf:
               <div key={q} className={`step-chart-quadrant is-${q}`} data-quadrant={q}>
                 <span className="step-chart-quadrant-name">{t(`proj.dash.chart.matrix.${q}` as MessageKey)}</span>
                 <ol className="step-chart-quadrant-list">
-                  {by(q).map((i) => <li key={i.id} data-issue={i.id}>{t('proj.dash.chart.matrix.item', { rank: i.rank, name: nameOf(i.id) })}</li>)}
+                  {shown.filter((i) => quadrantOf(i) === q).map((i) => <li key={i.id} data-issue={i.id}>{t('proj.dash.chart.matrix.item', { rank: i.rank, name: nameOf(i.id) })}</li>)}
                 </ol>
               </div>
             ))}

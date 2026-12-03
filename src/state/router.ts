@@ -54,6 +54,9 @@ export function focusRouteTarget(id: string) {
     console.warn(`Navigation target not found in the current screen: ${id}`);
     return;
   }
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
   // An open modal owns the keyboard (Escape, Tab); moving focus behind it would leave the dialog unreachable.
   if (!document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'start', behavior: 'instant' });

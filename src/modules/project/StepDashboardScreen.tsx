@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Badge, Button, ProgressBar, Tab, TabList } from '@fluentui/react-components';
 import { DocumentText20Regular } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
@@ -12,7 +12,7 @@ import { PageHeader, Panel } from '../../ui/Panel.tsx';
 import { kpiProgress } from '../../domain/kpi.ts';
 import { ScrollRegion } from './common.tsx';
 import { criterionMet, inputKey, unresolvedApprovals, type CheckContext, type TodoResult } from './deliverables.ts';
-import { deliverableNameKey, todoHref, todoLabel, useCheckContext, usePaybackLimit } from './deliverablesUi.tsx';
+import { todoHref, todoLabel, useCheckContext, usePaybackLimit } from './deliverablesUi.tsx';
 import { QualifyCell } from './IssueQualification.tsx';
 import { DiscoveryAdvicePanel } from './DiscoveryAdvice.tsx';
 import { PriorityBriefPanel } from './PriorityBrief.tsx';
@@ -23,6 +23,7 @@ import { StepBriefPanel } from './StepBriefPanel.tsx';
 import { HandoffPanel } from './HandoffPanel.tsx';
 import { DecisionSupport, useDecisionReport } from './DecisionSupport.tsx';
 import { StrategyOverview } from './StrategyOverview.tsx';
+import { useOverview } from './overviewModel.ts';
 import { isSystemType } from './strategy.ts';
 import { KpiBasisNote, OriginBadge } from './StrategyPanels.tsx';
 import { BridgeChart, CauseParetoChart, GanttChart, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
@@ -115,36 +116,21 @@ function Summary({ d }: { d: StepDashboard }) {
   const limit = usePaybackLimit();
   const manual = d.results.filter((r) => r.todo.kind === 'manual');
   const unresolved = unresolvedApprovals(d.results).length;
+  // Progress, the next task and the deliverable name are already in the to-do band above; only sign-offs are added here.
+  if (manual.length === 0 && unresolved === 0) return null;
   return (
-    <Panel title={t('proj.dash.summary')} testId="step-dash-summary" className="span-full">
+    <Panel title={t('proj.dash.signoffs')} testId="step-dash-summary" className="span-full">
       <div className="step-dash-summary">
-        <p className="muted">{t('proj.dash.subtitle')}</p>
-        <p className="step-dash-deliverable">{t('dlv.band.deliverable', { name: t(deliverableNameKey(d.step)) })}</p>
-        <div className="step-dash-progress">
-          <span data-testid="step-dash-progress">{t('proj.dash.progress', { done: d.progress.done, total: d.progress.total })}</span>
-          <ProgressBar value={d.progress.total ? d.progress.done / d.progress.total : 0} color={d.progress.complete ? 'success' : 'brand'} thickness="large" aria-label={t('proj.dash.progress', { done: d.progress.done, total: d.progress.total })} />
-        </div>
-        {d.next ? (
-          <p className="step-dash-next">
-            <strong>{t('dlv.band.next')}</strong>{' '}
-            <a href={todoHref(d.next)} onClick={revisitRouteTarget} data-testid="step-dash-next">{todoLabel(t, d.next.todo.id, limit)}</a>
-          </p>
-        ) : (
-          <p className="step-dash-next" data-testid="step-dash-complete">{t(unresolved ? 'dlv.band.completePending' : 'dlv.band.complete')}</p>
-        )}
         {unresolved > 0 && <p role="status">{t('dlv.taskCompletion.unresolvedCount', { n: unresolved })}</p>}
         {manual.length > 0 && (
-          <div>
-            <h3 className="step-dash-subhead">{t('proj.dash.signoffs')}</h3>
-            <ul className="step-dash-signoffs">
-              {manual.map((r) => (
-                <li key={r.todo.id} data-testid={`step-dash-sign-${r.todo.id}`} data-done={criterionMet(r)}>
-                  <a href={todoHref(r)} onClick={revisitRouteTarget}>{todoLabel(t, r.todo.id, limit)}</a>{' '}
-                  <Badge size="small" appearance="tint" color={criterionMet(r) ? 'success' : 'warning'}>{t(criterionMet(r) ? 'proj.dash.signed' : 'dlv.waiting')}</Badge>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <ul className="step-dash-signoffs">
+            {manual.map((r) => (
+              <li key={r.todo.id} data-testid={`step-dash-sign-${r.todo.id}`} data-done={criterionMet(r)}>
+                <a href={todoHref(r)} onClick={revisitRouteTarget}>{todoLabel(t, r.todo.id, limit)}</a>{' '}
+                <Badge size="small" appearance="tint" color={criterionMet(r) ? 'success' : 'warning'}>{t(criterionMet(r) ? 'proj.dash.signed' : 'dlv.waiting')}</Badge>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </Panel>
@@ -184,15 +170,16 @@ function UseCaseRefs({ ids, useCases }: { ids: string[]; useCases: CheckContext[
   );
 }
 
-function AsisDetail({ d, visible, nameOf, ctx }: { d: DetailOf<'asis'>; visible: Visible; nameOf: NameOf; ctx: CheckContext }) {
+function AsisDetail({ d, visible, nameOf, ctx, part = 'all' }: {
+  d: DetailOf<'asis'>; visible: Visible; nameOf: NameOf; ctx: CheckContext; part?: 'all' | 'issues' | 'matrix' | 'evidence';
+}) {
   const { t, lang, fmt } = useI18n();
   const issues = d.issues.filter((i) => visible(i.id));
   const kpis = d.kpis.filter((k) => visible(k.id));
   const mismatches = d.mismatches.filter((m) => m.where.type !== 'issue' || visible(m.where.id));
   return (
     <>
-      <Panel title={t('proj.dash.asis.issues')} testId="step-dash-issues" id="step-dash-issues" className="span-full">
-        <p className="muted">{t('proj.dash.asis.issuesHint')}</p>
+      {(part === 'all' || part === 'issues') && <Panel title={t('proj.dash.asis.issues')} note="proj.dash.asis.issuesHint" testId="step-dash-issues" id="step-dash-issues" className="span-full">
         <p className="muted">{t('proj.qualify.hint')}</p>
         {d.issues.length === 0 ? <Empty /> : (
           <ScrollRegion label={t('proj.dash.asis.issues')}>
@@ -234,10 +221,11 @@ function AsisDetail({ d, visible, nameOf, ctx }: { d: DetailOf<'asis'>; visible:
           </ScrollRegion>
         )}
         <HiddenNote n={d.issues.length - issues.length} />
-      </Panel>
-      <Panel title={t('proj.dash.chart.matrix.panel')} testId="step-dash-matrix" className="span-full">
-        <PriorityMatrix issues={issues} nameOf={nameOf} />
-      </Panel>
+      </Panel>}
+      {(part === 'all' || part === 'matrix') && <Panel title={t('proj.dash.chart.matrix.panel')} testId="step-dash-matrix" className="span-full">
+        <PriorityMatrix issues={issues} nameOf={nameOf} maxItems={part === 'matrix' ? 5 : undefined} />
+      </Panel>}
+      {(part === 'all' || part === 'evidence') && <>
       <Panel title={t('proj.dash.chart.pareto.panel')} testId="step-dash-pareto" className="span-full">
         <CauseParetoChart causes={d.causes} nameOf={nameOf} />
       </Panel>
@@ -245,10 +233,8 @@ function AsisDetail({ d, visible, nameOf, ctx }: { d: DetailOf<'asis'>; visible:
         {d.kpis.length === 0 ? <Empty text="proj.dash.asis.noKpis" /> : <GapChart kpis={kpis} nameOf={nameOf} />}
         <HiddenNote n={d.kpis.length - kpis.length} />
       </Panel>
-      <Panel title={t('proj.dash.asis.mismatches')} testId="step-dash-mismatches" className="span-full">
-        {d.mismatches.length === 0 ? (
-          <p className="muted">{d.checkedValues ? t('proj.dash.asis.noMismatch', { n: d.checkedValues }) : t('proj.dash.asis.noValues')}</p>
-        ) : (
+      {/* With no mismatch the "number mismatches" tile already says so; the panel appears only when there is one to fix. */}
+      {d.mismatches.length > 0 && <Panel title={t('proj.dash.asis.mismatches')} testId="step-dash-mismatches" className="span-full">
           <ScrollRegion label={t('proj.dash.asis.mismatches')}>
             <table className="data-table compact">
               <thead><tr>
@@ -267,9 +253,9 @@ function AsisDetail({ d, visible, nameOf, ctx }: { d: DetailOf<'asis'>; visible:
               </tbody>
             </table>
           </ScrollRegion>
-        )}
         <HiddenNote n={d.mismatches.length - mismatches.length} />
-      </Panel>
+      </Panel>}
+      </>}
     </>
   );
 }
@@ -640,24 +626,6 @@ function StepDetailPanels({ d, visible, nameOf, today, ctx }: { d: StepDetail; v
   }
 }
 
-function DocPanel({ d }: { d: StepDashboard }) {
-  const { t } = useI18n();
-  const empty = d.doc.total - d.doc.complete - d.doc.vague;
-  const item = (key: MessageKey, n: number, id: string): ReactNode => (
-    <div className="step-dash-stat" data-testid={`step-dash-doc-${id}`}><dt>{t(key)}</dt><dd>{t('proj.dash.items', { value: n })}</dd></div>
-  );
-  return (
-    <Panel title={t('proj.dash.doc')} testId="step-dash-doc">
-      <dl className="step-dash-stats">
-        {item('proj.dash.doc.complete', d.doc.complete, 'complete')}
-        {item('proj.dash.doc.vague', d.doc.vague, 'vague')}
-        {item('proj.dash.doc.empty', empty, 'empty')}
-        {item('proj.dash.doc.byAi', d.doc.byAi, 'ai')}
-      </dl>
-    </Panel>
-  );
-}
-
 function InputsPanel({ d }: { d: StepDashboard }) {
   const { t } = useI18n();
   return (
@@ -691,6 +659,7 @@ export function StepDashboardScreen() {
   useEffect(() => { if (step !== activeStep && !visiting) setStep(step); }, [step, activeStep, setStep, visiting]);
   const ctx = useCheckContext();
   const audience = useSettings((s) => s.audience);
+  const overview = useOverview((s) => s.value);
   const d = useMemo(() => stepDashboard(step, ctx), [step, ctx]);
   const visible = useMemo<Visible>(() => (id) => {
     const e = ctx.pack.byId.get(id);
@@ -703,6 +672,7 @@ export function StepDashboardScreen() {
   }, [ctx, audience, lang, t]);
   const n = IMPROVEMENT_STEPS.indexOf(step) + 1;
   const report = useDecisionReport(ctx.pack.pack.extensions);
+  const hasStrategyDraft = !!overview.stepDrafts?.[`${audience}:${step}`] || overview.draft?.audience === audience;
   // FR-378: the decision view is the default; a deep link to a detail panel (`target`) opens the details.
   // FR-382: Step 2 (To-Be) also holds the business outcomes and the simulation that values them.
   const view: 'decision' | 'details' | 'outcomes' = step === 'tobe' && route.query.get('view') === 'outcomes'
@@ -725,25 +695,79 @@ export function StepDashboardScreen() {
         <Tab value="details" data-testid="step-dash-view-details">{t('ck.view.details')}</Tab>
       </TabList>
       {step === 'solution' && <SolutionProposalPanel ctx={ctx} />}
-      {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? <StepCockpit step={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf} /> : (
+      {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? <StepCockpit step={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf} /> : d.detail.step === 'asis' ? (
+        <>
+          <StepBriefPanel d={d} ctx={ctx} audience={audience} compact />
+          <AsisDetail d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} part="matrix" />
+          <SimulationLink step={step} />
+          <details className="step-dash-disclosure span-full" data-testid="asis-group-issues">
+            <summary>{t('proj.dash.asis.group.issues')}</summary>
+            <div className="step-dash-disclosure-body">
+              <AsisDetail d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} part="issues" />
+            </div>
+          </details>
+          <details className="step-dash-disclosure span-full" data-testid="asis-group-evidence">
+            <summary>
+              {t('proj.dash.asis.group.evidence')}
+              {d.detail.mismatches.filter((m) => m.where.type !== 'issue' || visible(m.where.id)).length > 0 && (
+                <Badge appearance="tint" color="warning">{t('proj.dash.asis.group.mismatches', { n: d.detail.mismatches.filter((m) => m.where.type !== 'issue' || visible(m.where.id)).length })}</Badge>
+              )}
+            </summary>
+            <div className="step-dash-disclosure-body">
+              <AsisDetail d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} part="evidence" />
+            </div>
+          </details>
+          <details className="step-dash-disclosure span-full" data-testid="asis-group-strategy">
+            <summary>
+              {t('proj.dash.asis.group.strategy')}
+              {hasStrategyDraft && <Badge appearance="tint" color="warning">{t('stg.draft')}</Badge>}
+            </summary>
+            <div className="step-dash-disclosure-body"><StrategyOverview ctx={ctx} step={step} /></div>
+          </details>
+          <details className="step-dash-disclosure span-full" data-testid="asis-group-diagnosis">
+            <summary>{t('proj.dash.asis.group.diagnosis')}</summary>
+            <div className="step-dash-disclosure-body"><IssueDiagnosisPanel ctx={ctx} /></div>
+          </details>
+          <details className="step-dash-disclosure span-full" data-testid="asis-group-advice">
+            <summary>{t('proj.dash.asis.group.advice')}</summary>
+            <div className="step-dash-disclosure-body">
+              <PriorityBriefPanel step={step} ctx={ctx} candidates={false} />
+              <DiscoveryAdvicePanel step={step} ctx={ctx} />
+              <DecisionSupport step={step} report={report} visible={report ? visible(report.sourceId) : false} />
+            </div>
+          </details>
+          <details className="step-dash-disclosure span-full" data-testid="asis-group-handoff">
+            <summary>{t('proj.dash.asis.group.handoff')}</summary>
+            <div className="step-dash-disclosure-body">
+              <Summary d={d} />
+              <HandoffPanel ctx={ctx} step={step} />
+              <Panel title={t('proj.dash.tiles')} note="proj.dash.tilesHint" testId="step-dash-tiles" className="span-full">
+                <ul className="step-dash-tiles">
+                  {d.tiles.map((tile) => <Tile key={tile.id} tile={tile} results={d.results} />)}
+                </ul>
+              </Panel>
+              <InputsPanel d={d} />
+            </div>
+          </details>
+          <a className="span-full" href={hrefFor('/analysis')}>{t('proj.dash.asis.group.frameworks')}</a>
+        </>
+      ) : (
         <>
           <StrategyOverview ctx={ctx} step={step} />
           <StepBriefPanel d={d} ctx={ctx} audience={audience} />
           <Summary d={d} />
-          <PriorityBriefPanel step={step} ctx={ctx} />
+          <PriorityBriefPanel step={step} ctx={ctx} candidates={step !== 'asis'} />
           {step === 'asis' && <IssueDiagnosisPanel ctx={ctx} />}
           <SimulationLink step={step} />
           <DiscoveryAdvicePanel step={step} ctx={ctx} />
           <HandoffPanel ctx={ctx} step={step} />
-          <Panel title={t('proj.dash.tiles')} testId="step-dash-tiles" className="span-full">
-            <p className="muted">{t('proj.dash.tilesHint')}</p>
+          <Panel title={t('proj.dash.tiles')} note="proj.dash.tilesHint" testId="step-dash-tiles" className="span-full">
             <ul className="step-dash-tiles">
               {d.tiles.map((tile) => <Tile key={tile.id} tile={tile} results={d.results} />)}
             </ul>
           </Panel>
           <StepDetailPanels d={d.detail} visible={visible} nameOf={nameOf} today={ctx.today} ctx={ctx} />
           <DecisionSupport step={step} report={report} visible={report ? visible(report.sourceId) : false} />
-          <DocPanel d={d} />
           <InputsPanel d={d} />
         </>
       )}

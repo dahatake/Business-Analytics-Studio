@@ -4,7 +4,7 @@ import { Checkmark20Regular, Dismiss20Regular, Sparkle20Regular } from '@fluentu
 import { AiLiveError, preflight } from '../../ai/client.ts';
 import { STEP_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { deviceStatus, flushDeviceStorage } from '../../data/deviceStorage.ts';
-import { loaded, loadPack } from '../../data/pack.ts';
+import { loaded } from '../../data/pack.ts';
 import type { LText } from '../../data/schema.ts';
 import { useI18n, type Formatters, type Lang } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
@@ -24,7 +24,7 @@ import type { AppCheckContext as CheckContext } from './deliverables.ts';
 import { todayIn, todoHref, todoLabel, usePaybackLimit } from './deliverablesUi.tsx';
 import { collectObjectives, objectiveDraftInput, storeObjectives, type ObjectiveProgress, type ObjectiveSearch } from './objectiveDraft.ts';
 import {
-  availableAxes, checkOverviewDraft, itemNames, overviewBaseline, overviewContext, overviewPrompt, PATCHED_FIELDS, proposalEntities, recommendedAxis, requestLiveOverview, strategyMap,
+  availableAxes, checkOverviewDraft, itemNames, overviewBaseline, overviewContext, overviewPrompt, overviewProposalForDisplay, PATCHED_FIELDS, proposalEntities, recommendedAxis, requestLiveOverview, strategyMap,
   useOverview, validateOverviewProposal, type DraftConflict, type OverviewAxis, type OverviewDraft, type OverviewProposal, type StrategyDrafts,
 } from './overviewModel.ts';
 import { BriefBody } from './StepBriefPanel.tsx';
@@ -35,24 +35,28 @@ import { ObjectiveDialog } from './StrategyObjectiveDialog.tsx';
 import {
   emptyDomId, nodeDetails, nodeDomId, packObjectiveDrafts, type DetailRow,
 } from './strategyPortal.ts';
-import { StrategyMapView, StrategyPreview, type Portal } from './StrategyMap.tsx';
+import { StrategyMapView, type Portal } from './StrategyMap.tsx';
 import './overview.css';
 
 type Details = Map<string, DetailRow[]>;
 
-function ProposalBody({ proposal, ctx }: { proposal: OverviewProposal; ctx: CheckContext }) {
+function ProposalBody({ proposal: raw, ctx, approved = false }: { proposal: OverviewProposal; ctx: CheckContext; approved?: boolean }) {
   const { t } = useI18n();
   const names = useMemo(() => itemNames(ctx), [ctx]);
+  const { proposal, omitted } = approved ? overviewProposalForDisplay(raw) : { proposal: raw, omitted: false };
   return (
     <div className="strategy-proposal">
-      <p className="step-brief-answer">{proposal.answer}</p>
-      <h3>{t('proj.dash.brief.findings')}</h3>
-      <ol>{proposal.findings.map((f, i) => <li key={i}>{f.text}<Evidence ids={f.refs} names={names} /></li>)}</ol>
-      <h3>{t('proj.dash.brief.actions')}</h3>
-      <ol>{proposal.actions.map((f, i) => <li key={i}>{f.text}<Evidence ids={f.refs} names={names} /></li>)}</ol>
-      <h3>{t('proj.dash.brief.caveats')}</h3>
-      <ul>{proposal.caveats.map((c, i) => <li key={i}>{c}</li>)}</ul>
-      <p>{t('stg.axis')}: {t(`stg.axis.${proposal.axis}`)} — {proposal.axisReason}</p>
+      {omitted && <p className="muted" data-testid="strategy-prompt-omitted">{t('stg.promptOmitted')}</p>}
+      {proposal.answer.trim()
+        ? <p className="step-brief-answer">{proposal.answer}</p>
+        : <p role="status">{t('stg.promptNoAnswer')}</p>}
+      {proposal.findings.length > 0 && <><h3>{t('proj.dash.brief.findings')}</h3>
+        <ol>{proposal.findings.map((f, i) => <li key={i}>{f.text}<Evidence ids={f.refs} names={names} /></li>)}</ol></>}
+      {proposal.actions.length > 0 && <><h3>{t('proj.dash.brief.actions')}</h3>
+        <ol>{proposal.actions.map((f, i) => <li key={i}>{f.text}<Evidence ids={f.refs} names={names} /></li>)}</ol></>}
+      {proposal.caveats.length > 0 && <><h3>{t('proj.dash.brief.caveats')}</h3>
+        <ul>{proposal.caveats.map((c, i) => <li key={i}>{c}</li>)}</ul></>}
+      <p>{t('stg.axis')}: {t(`stg.axis.${proposal.axis}`)}{proposal.axisReason.trim() && ` — ${proposal.axisReason}`}</p>
     </div>
   );
 }
@@ -75,11 +79,9 @@ function fieldText(value: unknown, names: Names, lang: Lang, unknown: string): s
   return value === undefined || value === null || value === '' ? unknown : String(value);
 }
 
-function DraftDiff({ draft, ctx, stale }: { draft: OverviewDraft; ctx: CheckContext; stale: boolean }) {
+function DraftDiff({ draft, ctx }: { draft: OverviewDraft; ctx: CheckContext }) {
   const { t, lang } = useI18n();
   const names = useMemo(() => itemNames(ctx), [ctx]);
-  const replacements = new Map((stale ? [] : proposalEntities(draft.proposal, ctx)).map((e) => [e.id, e]));
-  const preview = { ...ctx, pack: loadPack({ ...ctx.pack.pack, entities: ctx.pack.pack.entities.map((e) => replacements.get(e.id) ?? e) }) };
   const name = (id: string) => names.get(id)?.(lang) ?? id;
   const links = (xs: OverviewProposal['objectiveIssues']) => xs.length
     ? <ul>{xs.map((x) => <li key={`${x.objectiveId}-${x.issueId}`}>{name(x.objectiveId)} → {name(x.issueId)}: {x.reason}</li>)}</ul>
@@ -87,7 +89,6 @@ function DraftDiff({ draft, ctx, stale }: { draft: OverviewDraft; ctx: CheckCont
   return (
     <>
       <ProposalBody proposal={draft.proposal} ctx={ctx} />
-      {!stale && <StrategyPreview map={strategyMap(preview, { objectiveIssues: draft.proposal.objectiveIssues }, draft.proposal.axis, lang)} />}
       <h3>{t('stg.before')} → {t('stg.after')}</h3>
       {!draft.proposal.patches.length && <p>{t('stg.noPatches')}</p>}
       {draft.proposal.patches.map((p) => {
@@ -354,9 +355,10 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   </>;
   return (
     <>
-      <Panel title={t('stg.next')} testId="strategy-next" className="span-full strategy-next">
+      {/* The step screens already show the next task in their to-do band. */}
+      {analysis && <Panel title={t('stg.next')} testId="strategy-next" className="span-full strategy-next">
         {d.next ? <a href={todoHref(d.next)} onClick={revisitRouteTarget}>{todoLabel(t, d.next.todo.id, limit)}</a> : <p>{t('stg.complete')}</p>}
-      </Panel>
+      </Panel>}
       <Panel title={t('stg.map')} rationale="stg.mapWhy" testId="strategy-panel" className="span-full">
         <div className="strategy-controls">
           <label>{t('stg.axis')}<Select aria-label={t('stg.axis')} data-testid="strategy-axis" value={axis} onChange={(_, data) => set((v) => ({ ...v, axis: data.value as OverviewAxis }))}>
@@ -376,14 +378,11 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
           {' '}{objectiveSearch.workIqFailedSections > 0 && t('workiq.partialSearch', { n: objectiveSearch.workIqFailedSections })}
           {' '}{objectiveSearch.workIqWithheld > 0 && t('workiq.excludedMaterial')}
         </p>}
-        {internal && company && <p className="muted">{t('stg.objFetchHint')}</p>}
         {objectiveResult && <p role="status" data-testid="strategy-objectives-result">{t('stg.objFetchDone', { registered: objectiveResult.registered, drafts: objectiveResult.drafts })} {t(`stg.objFetchWorkIq.${objectiveResult.workIq}`)}</p>}
         {objectiveResult && objectiveResult.failedSections > 0 && <p role="status">{t('workiq.partialSearch', { n: objectiveResult.failedSections })}</p>}
         {objectiveResult && objectiveResult.withheld > 0 && <p className="muted" role="status" data-testid="strategy-objectives-confidential">{t('workiq.excludedMaterial')}</p>}
         {objectiveError && <MessageBar intent="error" data-testid="strategy-objectives-error"><MessageBarBody>{t('stg.objFetchError', { message: objectiveError })}</MessageBarBody></MessageBar>}
-        <p>{t('stg.recommended', { axis: t(`stg.axis.${recommended}`) })}</p>
-        <p className="muted">{t(`stg.axisHint.${axis}`)}</p>
-        <p className="muted">{t('stg.mapWhy')}</p>
+        <p className="muted">{t('stg.recommended', { axis: t(`stg.axis.${recommended}`) })} {t(`stg.axisHint.${axis}`)}</p>
         <p className="muted" data-testid="strategy-portal-hint">{t('stg.portal.hint')}</p>
         {draftCount > 0 && <p data-testid="strategy-drafts">{t('stg.draftsShown', { n: draftCount })}</p>}
         <StrategyMapView map={map} portal={portal} details={details} />
@@ -401,11 +400,16 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
             </table>
           </ScrollRegion>
         </details>
-        <p className="muted">{t('stg.liveHint')} <Link inline className="text-action" onClick={openAiSettings}>{t('ai.nav.settings')}</Link></p>
+        <details>
+          <summary>{t('stg.aiNotes')}</summary>
+          {internal && company && <p className="muted">{t('stg.objFetchHint')}</p>}
+          <p className="muted">{t('stg.liveHint')} <Link inline className="text-action" onClick={openAiSettings}>{t('ai.nav.settings')}</Link></p>
+        </details>
         {feedbackIn === 'map' && outcome}
         {objectiveDialog && company && <ObjectiveDialog key={objectiveDialog.draftId ?? ''} company={company} draft={objectiveDraft} note={storedDraft} onClose={closeObjective} />}
       </Panel>
-      <Panel title={t('stg.issues')} testId="strategy-ranking" className="span-full">
+      {/* The ranking repeats the map's issue lane; on a step it would compete with the step's own priority order. */}
+      {analysis && <Panel title={t('stg.issues')} testId="strategy-ranking" className="span-full">
         <ol>{map.nodes.filter((n) => n.lane === 'issue').map((n) => {
           const issue = ctx.pack.byId.get(n.ref)!;
           return <li key={n.id} data-issue={n.ref} data-score={n.score ?? 'unknown'} className="strategy-ranking-row">
@@ -413,7 +417,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
             <p>{issue.description[lang]}</p><Evidence ids={issue.sourceIds.filter((id) => ctx.pack.byId.has(id))} />
           </li>;
         })}</ol>
-      </Panel>
+      </Panel>}
       {draft && <Panel title={t('stg.draft')} testId="strategy-draft" className="span-full">
         <Badge appearance="tint" color="warning">{t('stg.draft')}</Badge>
         <p>{isStepDraft ? t('stg.stepDraft', { step: t(`proj.step.${step}`) }) : t('stg.sharedDraft')}</p>
@@ -431,14 +435,14 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
         {draftActions('')}
         {feedbackIn === 'draft' && progress}
         {feedbackIn === 'draft' && outcome}
-        <DraftDiff draft={draft} ctx={ctx} stale={stale} />
+        <DraftDiff draft={draft} ctx={ctx} />
         {draftActions('-end')}
       </Panel>}
       {approved && <Panel title={t('stg.approved')} testId="strategy-approved" className="span-full">
         {feedbackIn === 'approved' && outcome}
         {approved.baseline !== baseline && <p>{t('stg.stale')}</p>}
         <p>{t('stg.at', { at: stamp(approved.at, fmt), provider: t(`ai.provider.${approved.provider}`) })}</p>
-        <ProposalBody proposal={approved.proposal} ctx={ctx} />
+        <ProposalBody proposal={approved.proposal} ctx={ctx} approved />
       </Panel>}
       {analysis && <Panel title={t('stg.analysis')} testId="executive-summary" className="span-full">
         <p className="muted">{t('stg.analysisHint')}</p>

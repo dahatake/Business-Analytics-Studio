@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, open, scan, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, deviceSnapshot, expandAsisGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 import { STEP_DEFS } from '../src/modules/project/deliverables.ts';
+import { samplePack } from '../src/data/sample.ts';
 
 const STEPS = ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const;
 
@@ -30,6 +31,141 @@ async function expectTilesMatchBand(page: Page) {
 }
 
 test.describe('step dashboard', () => {
+  for (const { lang, width } of [{ lang: 'ja', width: 1280 }, { lang: 'en', width: 390 }] as const) {
+    test(`As-Is details lead with a compact summary and the five highest priorities (${lang}, ${width}px)`, async ({ page }) => {
+      await go(page, '/step?step=asis&view=details', lang);
+      const issue = samplePack.entities.find((e) => e.kind === 'issue');
+      if (!issue || issue.kind !== 'issue') throw new Error('Sample issue is missing');
+      const upserts = [
+        { ...issue, id: 'issue-e2e-high', name: { ja: '優先度が最も高い課題', en: 'Highest-priority issue' }, impact: 5, feasibility: 5 },
+        { ...issue, id: 'issue-e2e-low', name: { ja: '優先度が低い課題', en: 'Lower-priority issue' }, impact: 1, feasibility: 1 },
+      ];
+      await seedDeviceData(page, { 'bas.scope.demo.pack.edits': JSON.stringify({ upserts, deleted: [], regions: [] }) });
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+
+      const brief = page.getByTestId('step-dash-brief');
+      const matrix = page.getByTestId('step-dash-chart-matrix');
+      await expect(brief.getByTestId('step-dash-brief-overview-answer')).not.toBeEmpty();
+      const findingCount = await brief.getByTestId('step-dash-brief-overview-findings').locator('li').count();
+      expect(findingCount).toBeGreaterThan(0);
+      expect(findingCount).toBeLessThanOrEqual(3);
+      expect((await brief.boundingBox())!.y).toBeLessThan((await matrix.boundingBox())!.y);
+      await expect(page.getByTestId('step-dash-brief-details')).not.toHaveAttribute('open');
+      const groups = page.locator('details[data-testid^="asis-group-"]');
+      await expect(groups).toHaveCount(6);
+      for (const group of await groups.all()) await expect(group).not.toHaveAttribute('open');
+
+      await expect(matrix.locator('[role="img"]')).toHaveAccessibleName(/\S/);
+      await expect(matrix.locator('figcaption')).toContainText(lang === 'ja' ? '7 件中' : 'of 7 issues');
+      await expect(matrix.locator('.step-chart-read')).toContainText(lang === 'ja' ? '残り 2 件' : 'remaining 2');
+      const points = matrix.locator('.step-chart-quadrant-list li[data-issue]');
+      await expect(points).toHaveCount(5);
+      const table = page.getByTestId('step-dash-chart-matrix-data');
+      await table.locator('summary').click();
+      const rows = table.locator('tbody tr');
+      await expect(rows).toHaveCount(7);
+      const ranked = await rows.evaluateAll((els) => els.map((el) => el.querySelector('th[scope="row"]')?.textContent?.trim()));
+      const plotted = await points.evaluateAll((els) => els.map((el) => el.textContent?.replace(/^\d+\.\s*/, '').trim()));
+      expect(new Set(plotted)).toEqual(new Set(ranked.slice(0, 5)));
+      await expect(matrix.locator('.step-chart-quadrant-list li[data-issue="issue-e2e-high"]')).toHaveCount(1);
+      await expect(matrix.locator('.step-chart-quadrant-list li[data-issue="issue-e2e-low"]')).toHaveCount(0);
+      const box = (await matrix.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      if (width < 500) {
+        const region = table.getByRole('region');
+        const size = await region.evaluate((el) => ({ right: el.getBoundingClientRect().right, content: el.scrollWidth, visible: el.clientWidth }));
+        expect(size.right).toBeLessThanOrEqual(width + 1);
+        expect(size.content).toBeGreaterThan(size.visible);
+        await region.focus();
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await scan(page)).toEqual([]);
+      if (lang === 'en') expect(await visibleTextExcludingOtherLang(page, 'en')).not.toMatch(JAPANESE);
+    });
+  }
+
+  test('deep links and the strategy map return open the correct details and restore focus', async ({ page }) => {
+    await go(page, '/step?step=asis&view=details&target=step-diagnosis', 'en');
+    await expect(page.getByTestId('asis-group-diagnosis')).toHaveAttribute('open', '');
+    await expect(page.getByTestId('step-diagnosis')).toBeFocused();
+    await expect(page.getByTestId('asis-group-issues')).not.toHaveAttribute('open');
+
+    await page.goto('/#/step?step=asis&view=details');
+    await expandAsisGroup(page, 'strategy');
+    const node = page.locator('[id="stg-node-issue:issue-lead-time"]');
+    await node.click();
+    await expect(page).toHaveURL(/#\/relations\?.*edit=issue-lead-time/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByTestId('portal-return-link').click();
+    await expect(page.getByTestId('asis-group-strategy')).toHaveAttribute('open', '');
+    await expect(node).toBeFocused();
+  });
+
+  test('a previously approved analysis hides prompt sections without changing saved data', async ({ page }) => {
+    await go(page, '/step?step=asis&view=details');
+    const key = 'bas.scope.demo.proj.overview';
+    const record = {
+      objectiveIssues: [],
+      approved: {
+        proposal: {
+          answer: '【戦略診断】現場で原因を検証する。【トップ専門家が加えること】作業過程1。【出発点となる生の素材】作業過程2。【具体的な手法とツール】作業過程3。【第三者が確認できる証拠】作業過程4。【書き直したプロンプト】「不要な指示文を実行する。」【次のステップ】担当者に確認する。',
+          findings: [{ text: '根拠を確認する。', refs: ['issue-lead-time'] }],
+          actions: [{ text: '【プロンプト】「表示しない指示」', refs: ['issue-lead-time'] }],
+          caveats: ['プロンプト設計そのものは課題として検討する。'],
+          axis: 'impact', axisReason: '事業への影響に基づく。', objectiveIssues: [], patches: [],
+        },
+        step: 'asis', baseline: '', lang: 'ja', audience: 'internal', at: '2026-11-09T00:00:00Z', provider: 'foundry', by: 'E2E',
+      },
+    };
+    const stored = JSON.stringify(record);
+    await seedDeviceData(page, { [key]: stored });
+    await page.reload();
+    await expandAsisGroup(page, 'strategy');
+    const approved = page.getByTestId('strategy-approved');
+    await expect(approved).toContainText('現場で原因を検証する');
+    await expect(approved).toContainText('担当者に確認する');
+    await expect(approved).toContainText('プロンプト設計そのものは課題');
+    await expect(approved).not.toContainText('不要な指示文を実行する');
+    await expect(approved).not.toContainText('作業過程1');
+    await expect(approved).not.toContainText('作業過程4');
+    await expect(approved).not.toContainText('表示しない指示');
+    await expect(approved.getByTestId('strategy-prompt-omitted')).toBeVisible();
+    expect((await deviceSnapshot(page)).records[key]!.value).toBe(stored);
+
+    await page.reload();
+    await expandAsisGroup(page, 'strategy');
+    await expect(approved).not.toContainText('不要な指示文を実行する');
+    await page.goto('/#/');
+    await expect(page.getByTestId('strategy-approved')).toContainText('現場で原因を検証する');
+    await expect(page.getByTestId('strategy-approved')).not.toContainText('不要な指示文を実行する');
+    expect((await deviceSnapshot(page)).records[key]!.value).toBe(stored);
+
+    const promptOnly = JSON.stringify({
+      ...record, approved: { ...record.approved, proposal: { ...record.approved.proposal, answer: '【書き直したプロンプト】「分析せよ。」' } },
+    });
+    await seedDeviceData(page, { [key]: promptOnly });
+    await page.reload();
+    await expect(page.getByTestId('strategy-approved')).toContainText('結論欄に分析本文がありません');
+    expect((await deviceSnapshot(page)).records[key]!.value).toBe(promptOnly);
+  });
+
+  test('an empty issue set shows the summary and a clear empty matrix', async ({ page }) => {
+    await go(page, '/step?step=asis&view=details');
+    const deleted = samplePack.entities.filter((e) => e.kind === 'issue').map((e) => e.id);
+    await seedDeviceData(page, { 'bas.scope.demo.pack.edits': JSON.stringify({ upserts: [], deleted, regions: [] }) });
+    await page.reload();
+    await expect(page.getByTestId('step-dash-brief-overview')).toBeVisible();
+    await expect(page.getByTestId('step-dash-chart-matrix-empty')).toHaveText('課題がまだありません。');
+    await expandAsisGroup(page, 'issues');
+    await expect(page.getByTestId('step-dash-issues').locator('tbody tr')).toHaveCount(0);
+    expect(await scan(page)).toEqual([]);
+  });
+
   test('each stepper button opens its dashboard, and every tile agrees with the exit criteria', async ({ page }) => {
     await go(page, '/home');
     const stepper = page.getByTestId('proj-stepper');
@@ -39,10 +175,9 @@ test.describe('step dashboard', () => {
       await page.getByTestId('step-dash-view-details').click();
       await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', step);
       await expect(stepper.locator(`[data-step="${step}"]`)).toHaveAttribute('aria-current', 'step');
+      if (step === 'asis') await expandAsisGroup(page, 'handoff');
       await expect(page.getByTestId('step-dash-tile-doc')).toBeVisible();
       await expectTilesMatchBand(page);
-      const band = (await page.getByTestId('dlv-progress').textContent())!.match(/\d+\/\d+/)![0];
-      await expect(page.getByTestId('step-dash-progress')).toContainText(band);
     }
     expect(await scan(page)).toEqual([]);
   });
@@ -107,6 +242,7 @@ test.describe('step dashboard', () => {
 
   test('a tile reflects a change to the underlying data and links to where the work is done', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
+    await expandAsisGroup(page, 'handoff');
     const doc = page.getByTestId('step-dash-tile-doc');
     await expect(doc).toHaveAttribute('data-tone', 'open');
     await page.getByTestId('step-dash-open').click();
@@ -115,6 +251,7 @@ test.describe('step dashboard', () => {
       await page.getByTestId(`dlv-field-${field.id}`).fill('2026-11-09 16');
     }
     await page.goto('/#/step?step=asis&view=details');
+    await expandAsisGroup(page, 'handoff');
     await expect(doc).toHaveAttribute('data-tone', 'ok');
     await expect(page.getByTestId('step-dash-sign-asis-field')).toHaveAttribute('data-done', 'false');
     await expectTilesMatchBand(page);
@@ -133,10 +270,12 @@ test.describe('step dashboard', () => {
     await page.getByRole('menuitemradio', { name: '空Project' }).click();
     await page.getByTestId('proj-stepper').locator('[data-step="asis"]').click();
     await page.getByTestId('step-dash-view-details').click();
+    await expect(page.getByTestId('step-dash-brief-overview')).toBeVisible();
+    await expandAsisGroup(page, 'handoff');
     const tile = page.getByTestId('step-dash-tile-decisions');
     await expect(tile).toHaveAttribute('data-tone', 'empty');
     await expect(tile).toContainText('データなし');
-    await expect(page.getByTestId('step-dash-next')).toBeVisible();
+    await expect(page.getByTestId('dlv-next')).toBeVisible();
     await expect(page.locator('.step-dash-tile[data-tone="ok"]:not([data-todo])')).toHaveCount(0);
     await expectTilesMatchBand(page);
   });
@@ -151,6 +290,10 @@ test.describe('step dashboard', () => {
       await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', step);
       await page.getByTestId('step-dash-view-details').click();
       const brief = page.getByTestId('step-dash-brief');
+      if (step === 'asis') {
+        await page.getByTestId('step-dash-brief-details').locator('summary').first().click();
+        await expandAsisGroup(page, 'evidence');
+      }
       await expect(brief.getByTestId('step-dash-brief-answer')).not.toBeEmpty();
       await expect(brief.getByTestId('step-dash-brief-ledger')).toBeVisible();
       await expect(brief.getByTestId('step-dash-brief-maturity')).toHaveAttribute('data-maturity', /^(hypothesis|evidenced|agreed)$/);
@@ -171,6 +314,7 @@ test.describe('step dashboard', () => {
 
   test('the asis Pareto marks the vital few up to 80% and the payback chart flags solutions over the limit', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
+    await expandAsisGroup(page, 'evidence');
     const rows = page.getByTestId('step-dash-chart-pareto').locator('.step-chart-row');
     await expect(rows.first()).toHaveAttribute('data-vital', 'true');
     await expect(page.getByTestId('step-dash-chart-pareto').locator('.step-chart-bar.is-brand').first()).toBeVisible();
@@ -222,6 +366,7 @@ test.describe('step dashboard', () => {
 test.describe('issue qualification (FR-347)', () => {
   test('every issue starts as a yellow light; a verdict needs its reason, "pursue" also what is different, and a "no" leaves the solution path', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
+    await expandAsisGroup(page, 'handoff');
     const tile = page.getByTestId('step-dash-tile-issuesQualified');
     await expect(tile).toHaveAttribute('data-tone', 'open');
     await expect(tile).toHaveAttribute('data-value', '0');
@@ -267,6 +412,7 @@ test.describe('issue qualification (FR-347)', () => {
 
     // Kept after a reload, with who recorded it; downstream steps say the "no" was left out.
     await page.reload();
+    await expandAsisGroup(page, 'issues');
     await expect(page.getByTestId(`qualify-cell-${firstId}`)).toHaveAttribute('data-verdict', 'no');
     await page.getByTestId(`qualify-open-${firstId}`).click();
     await expect(dialog.getByTestId('qualify-saved')).toContainText('E2E');
@@ -279,6 +425,7 @@ test.describe('issue qualification (FR-347)', () => {
 
   test('the qualification dialog has no accessibility violations in English', async ({ page }) => {
     await go(page, '/step?step=asis&view=details', 'en');
+    await expandAsisGroup(page, 'issues');
     const id = (await page.getByTestId('step-dash-issues').locator('tbody tr').first().getAttribute('data-issue'))!;
     await page.getByTestId(`qualify-open-${id}`).click();
     const dialog = page.getByTestId('qualify-dialog');
@@ -381,6 +528,7 @@ test.describe('Ansoff disposition: impact × urgency from time (FR-383)', () => 
     await page.reload();
     await expect(page.getByTestId('step-triage-row-issue-skills')).toHaveAttribute('data-disposition', 'act');
     await page.goto('/#/step?step=asis&view=details');
+    await expandAsisGroup(page, 'advice');
     await expect(page.getByTestId('step-priority-emph-pressing')).toBeVisible();
     await page.getByTestId('simulation-link').click();
     await page.getByTestId('step-triage-estimate-issue-skills').click();
@@ -408,6 +556,7 @@ test.describe('Ansoff disposition: impact × urgency from time (FR-383)', () => 
 test.describe('Issue diagnosis: every datum to judge, a Copilot draft, a person\'s approval (FR-385)', () => {
   test('the draft covers every issue, approval confirms it, and a person\'s own judgment changes the urgency cycle and is kept', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
+    await expandAsisGroup(page, 'diagnosis');
     const panel = page.getByTestId('step-diagnosis');
     await expect(panel).toBeVisible();
     const situation = panel.getByTestId('step-dx-situation');
@@ -452,6 +601,7 @@ test.describe('Issue diagnosis: every datum to judge, a Copilot draft, a person\
     await expect(panel.getByTestId('step-dx-frame-issue-cash')).toHaveAttribute('data-frame', 'opportunity');
 
     await page.reload();
+    await expandAsisGroup(page, 'diagnosis');
     await expect(page.getByTestId('step-dx-row-issue-cash')).toHaveAttribute('data-state', 'confirmed-human');
     await expect(page.getByTestId('step-dx-situation')).toHaveAttribute('data-cycle', '3');
     await page.goto('/#/step?step=kpi&view=details');
@@ -461,6 +611,7 @@ test.describe('Issue diagnosis: every datum to judge, a Copilot draft, a person\
 
   test('the panel, its draft and the framing dialog pass axe, in English with no Japanese', async ({ page }) => {
     await go(page, '/step?step=asis&view=details', 'en');
+    await expandAsisGroup(page, 'diagnosis');
     const panel = page.getByTestId('step-diagnosis');
     await expect(panel).toContainText('Issue diagnosis');
     await panel.getByTestId('step-dx-generate').click();
@@ -482,6 +633,7 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
     await go(page, '/step?step=asis&view=details');
     for (const step of STEPS) {
       await page.goto(`/#/step?step=${step}&view=details`);
+      if (step === 'asis') await expandAsisGroup(page, 'advice');
       const advice = page.getByTestId('step-advice');
       await expect(advice).toBeVisible();
       await expect(advice.getByTestId(`step-advice-ask.${step}`)).toBeVisible();
@@ -489,18 +641,24 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
       await expect(panel).toBeVisible();
       await expect(panel.getByTestId('step-priority-summary')).not.toBeEmpty();
       await expect(panel.getByTestId('step-priority-critique')).not.toBeEmpty();
-      expect(await panel.getByTestId('step-priority-sources').getByRole('link').count()).toBeGreaterThan(0);
+      expect(await panel.getByTestId('step-priority-sources').getByRole('link', { includeHidden: true }).count()).toBeGreaterThan(0);
       await page.goto(`/#/deliverables?step=${step}`);
       await expect(page.getByTestId('step-advice')).toBeVisible();
       await expect(page.getByTestId(`step-advice-ask.${step}`)).toBeVisible();
       await expect(page.getByTestId('step-priority')).toBeVisible();
     }
-    await page.goto('/#/step?step=asis&view=details');
+    // FR-358 candidates stay on the deliverable screen; the As-Is details already rank them in the issue list and the matrix.
+    await page.goto('/#/deliverables?step=asis');
     await expect(page.getByTestId('step-priority-candidates')).toBeVisible();
+    await page.goto('/#/step?step=asis&view=details');
+    await expandAsisGroup(page, 'issues');
+    await expect(page.getByTestId('step-dash-issues')).toBeVisible();
+    await expect(page.getByTestId('step-priority-candidates')).toHaveCount(0);
   });
 
   test('the advice follows the data: qualifying the issues removes the yellow light, and its link opens the work', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
+    await expandAsisGroup(page, 'advice');
     const item = page.getByTestId('step-advice-unqualified');
     await expect(item).toHaveAttribute('data-tone', 'yellow');
     await expect(item).toContainText('判断していない課題が 5 件');
@@ -528,6 +686,7 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
     await go(page, '/step?step=asis&view=details', 'en');
     for (const step of STEPS) {
       await page.goto(`/#/step?step=${step}&view=details`);
+      if (step === 'asis') await expandAsisGroup(page, 'advice');
       await expect(page.getByTestId('step-priority')).toContainText('Priority aids');
       await expect(page.getByTestId('step-advice')).toBeVisible();
       await expect(page.getByTestId('step-advice')).toContainText('Advice based on Khalsa');

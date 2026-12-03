@@ -86,6 +86,25 @@ export function useCheckContext(): AppCheckContext {
   }, deps);
 }
 
+/** The same check context as useCheckContext, read from the stores as they are now: for actions that change data step by step. */
+export function liveCheckContext(): AppCheckContext {
+  const { target, projects, companies } = useProjects.getState();
+  const project = target.kind === 'project' ? projects.find((p) => p.id === target.projectId) ?? null : null;
+  const company = project ? companies.find((c) => c.id === project.companyId) ?? null : null;
+  const audience = useSettings.getState().audience;
+  const kpis = useKpis.getState();
+  const imported = useCatalogImport.getState();
+  const catalog = catalogForScope(imported.value, imported.scope)?.items;
+  return {
+    pack: loaded, discussion: useDiscussion.getState().value, kpi: kpisForScope(kpis.value, kpis.scope), analysis: useAnalyses.getState().value,
+    useCases: useUseCases.getState().value.filter((u) => useCaseVisible(u, audience, loaded.byId)),
+    deliverables: normalizeDeliverables(useDeliverables.getState().value), today: target.kind === 'demo' ? PARAMS.asOfDate : todayIn(),
+    strategy: normalizeStrategy(useStrategy.getState().value), objectives: companyObjectives(company?.id ?? ''),
+    projectObjectiveIds: [...new Set((project?.alignments ?? []).filter((a) => a.kind !== 'unaligned').flatMap((a) => a.objectiveIds))],
+    ...(catalog?.length ? { catalog } : {}),
+  };
+}
+
 /**
  * The check context for read-only status bands shown on every screen (the stepper and the expected outcomes). While someone types, the bands keep the
  * last results and re-evaluate in an interruptible background render, so judging every step never delays a keystroke.
@@ -350,7 +369,8 @@ export function TodoItem({ r, detailed = false, index }: { r: TodoResult; detail
           : t('dlv.taskCompletion.approvedOn', { date: fmt.date(todayIn(PARAMS.timeZone, new Date(r.approval.at))) })}</Caption1>
       )}
       {approvedUnresolved && <p className="dlv-todo-warning" data-testid={`dlv-task-unresolved-${r.todo.id}`}>{t(r.todo.kind === 'manual' ? 'dlv.taskCompletion.unconfirmed' : 'dlv.taskCompletion.unresolved')}</p>}
-      {detailed && <p className="dlv-todo-why">{t(todoWhyKey(r.todo.id))}</p>}
+      {/* Why a criterion matters is what you need while it is open; once met it is only reading. */}
+      {detailed && !criterionMet(r) && <p className="dlv-todo-why">{t(todoWhyKey(r.todo.id))}</p>}
       {detailed && r.outcome && !r.outcome.ok && <Refs refs={r.outcome.refs ?? []} limit={Infinity} />}
       {detailed && recommendation?.approved && (
         <div data-testid={`dlv-task-approved-${r.todo.id}`}>
@@ -456,6 +476,7 @@ export function StepTodoBand() {
   const setCollapsed = useProjUi((s) => s.setTodoCollapsed);
   const openBatchDraft = useProjTransient((s) => s.openBatchDraft);
   const openTaskReview = useProjTransient((s) => s.openTaskReview);
+  const openApproveAll = useProjTransient((s) => s.openApproveAll);
   const { statuses } = useTaskStatuses(ctx);
   const awaiting = [...statuses.values()].filter((s) => s.state === 'ready' || s.state === 'open' || s.state === 'viaOther');
   const awaitingHere = awaiting.filter((s) => s.step === step).length;
@@ -494,6 +515,7 @@ export function StepTodoBand() {
         ].filter(Boolean).join(' ') : ''}</span>
         <div className="dlv-band-actions">
           <Button appearance="primary" className="dlv-batch-button" icon={<Sparkle20Regular />} onClick={openBatchDraft} data-testid="dlv-draft">{t('dlv.batch.button')}</Button>
+          <Button appearance="secondary" icon={<CheckmarkCircle20Filled />} onClick={openApproveAll} data-testid="dlv-approve-all-drafts">{t('dlv.approveAll.button')}</Button>
           {awaiting.length > 0 && <Button appearance="secondary" icon={<CheckmarkCircle20Filled />} onClick={openTaskReview} data-testid="dlv-td-open-review">{t('dlv.td.openReview', { n: awaiting.length })}</Button>}
           <Button as="a" appearance="secondary" icon={<DocumentText20Regular />} href={hrefFor('/deliverables', { step })} data-testid="dlv-open">{t('dlv.band.open')}</Button>
           <CollapseToggle

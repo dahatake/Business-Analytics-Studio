@@ -72,7 +72,7 @@ export function BriefBody({ content, brief, prefix }: { content: BriefContent; b
 /** The calendar date (JST, as \mt.date\ expects) of an ISO timestamp. */
 const jstDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10);
 
-export function StepBriefPanel({ d, ctx, audience }: { d: StepDashboard; ctx: AppCheckContext; audience: Audience }) {
+export function StepBriefPanel({ d, ctx, audience, compact = false }: { d: StepDashboard; ctx: AppCheckContext; audience: Audience; compact?: boolean }) {
   const { t, lang, fmt } = useI18n();
   const scope = useCurrentScope();
   const briefCtx = useMemo(() => stepBriefContext(ctx, audience), [ctx, audience]);
@@ -127,8 +127,7 @@ export function StepBriefPanel({ d, ctx, audience }: { d: StepDashboard; ctx: Ap
       setError(value instanceof Error ? value.message : String(value));
     }
   };
-  return (
-    <Panel title={t('proj.dash.brief.title')} testId="step-dash-brief" className="span-full">
+  const full = (
       <div className="step-brief">
         <div className="step-brief-col" data-testid="step-dash-brief-rule">
           <div className="step-brief-head">
@@ -199,6 +198,43 @@ export function StepBriefPanel({ d, ctx, audience }: { d: StepDashboard; ctx: Ap
           )}
         </div>
       </div>
+  );
+  return (
+    <Panel title={t(compact ? 'ck.summary' : 'proj.dash.brief.title')} testId="step-dash-brief" className="span-full">
+      {compact && (
+        <div className="step-brief-overview" data-testid="step-dash-brief-overview">
+          <div className="step-brief-head">
+            <Badge appearance="tint" color="informative">{t('proj.dash.brief.rule')}</Badge>
+            <Badge appearance="outline" color={brief.maturity === 'agreed' ? 'success' : brief.maturity === 'evidenced' ? 'brand' : 'warning'}>
+              {t(`proj.dash.brief.maturity.${brief.maturity}`)}
+            </Badge>
+          </div>
+          <p className="step-brief-answer" data-testid="step-dash-brief-overview-answer">{brief.answer}</p>
+          {brief.findings.length > 0 && (
+            <ol className="step-brief-list" data-testid="step-dash-brief-overview-findings">
+              {brief.findings.slice(0, 3).map((finding, i) => <li key={i}>{finding}</li>)}
+            </ol>
+          )}
+          {brief.actions[0] && <p><strong>{t('ck.nextAction')}</strong> {brief.actions[0]}</p>}
+          {brief.caveats[0] && <p className="muted"><strong>{t('proj.dash.brief.caveats')}:</strong> {brief.caveats[0]}</p>}
+          {generated && (
+            <div className="step-brief-head" data-testid="step-dash-brief-overview-ai">
+              <span>{t('proj.dash.brief.generatedStatus')}</span>
+              <Badge appearance="outline" color={generated.approval && !stale ? 'success' : 'warning'}>
+                {t(generated.approval && !stale ? 'proj.dash.brief.approved' : 'proj.dash.brief.draft')}
+              </Badge>
+              {stale && <Badge appearance="filled" color="warning">{t('proj.dash.brief.stale')}</Badge>}
+              {generated.check.unverified.length > 0 && <span role="status">{t('proj.dash.brief.unverifiedShort')}</span>}
+            </div>
+          )}
+        </div>
+      )}
+      {compact ? (
+        <details className="step-brief-more" data-testid="step-dash-brief-details">
+          <summary>{t('proj.dash.brief.expand')}</summary>
+          {full}
+        </details>
+      ) : full}
     </Panel>
   );
 }

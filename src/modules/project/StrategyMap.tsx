@@ -5,7 +5,6 @@ import { useI18n } from '../../i18n/index.ts';
 import { useReducedMotion } from '../../state/motion.ts';
 import { createScopedStore } from '../../state/projects.ts';
 import { wrap } from '../../ui/textWrap.ts';
-import { ScrollRegion } from './common.tsx';
 import type { StrategyMap, StrategyNode } from './overviewModel.ts';
 import {
   COL_WIDTH, LANES, laneBundles, laneSummaries, layoutStrategy, lineage, MAP_LEVELS, MAP_WIDTH, NODE_WIDTH, OVERVIEW_THRESHOLD, TOP,
@@ -270,13 +269,6 @@ function OverviewCanvas({ map, portal, zoom, onOpenLane, replay }: { map: Strate
       })}
     </svg>
   );
-}
-
-/** The read-only preview of a draft's map: full titles, no sub-data, no controls. */
-export function StrategyPreview({ map }: { map: StrategyMap }) {
-  const { t } = useI18n();
-  const layout = useMemo(() => layoutStrategy(map, { level: 'detail' }), [map]);
-  return <ScrollRegion label={t('stg.map')}><MapCanvas map={map} layout={layout} /></ScrollRegion>;
 }
 
 /**

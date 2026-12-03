@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { PARAMS } from '../src/config/params.ts';
-import { open, scan, seedDeviceData, setup } from './helpers.ts';
+import { expandAsisGroup, open, scan, seedDeviceData, setup } from './helpers.ts';
 
 test.describe('F-3.1.5 motion and sound', () => {
   test('original BGM loops without signing in and respects the sound controls', async ({ page }) => {
@@ -207,6 +207,7 @@ test.describe('F-3.1.5 motion and sound', () => {
 
   test('step chart bars animate in full mode and show identical data immediately in reduced mode', async ({ page }) => {
     await open(page, '/step?step=asis&view=details', { motion: 'full', lang: 'en' });
+    await expandAsisGroup(page, 'evidence');
     const bar = page.locator('.step-chart-bar.is-brand').first();
     await expect(bar).toBeAttached();
     await expect(bar).toHaveCSS('animation-name', 'grow');

@@ -9,8 +9,9 @@ import { emptyDeliverables, type AppCheckContext } from '../src/modules/project/
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import {
-  availableAxes, checkOverviewDraft, humanizeProposal, overviewBaseline, overviewContext, overviewPrompt, proposalEntities, recommendedAxis, relationshipIds,
-  requestLiveOverview, storableRelationships, strategyMap, validateOverviewProposal, type OverviewDraft, type OverviewProposal,
+  availableAxes, checkOverviewDraft, humanizeProposal, omitPromptSections, overviewBaseline, overviewContext, overviewPrompt, overviewProposalForDisplay,
+  parseOverviewResponse, proposalEntities, recommendedAxis, relationshipIds, requestLiveOverview, storableRelationships, strategyMap, validateOverviewProposal,
+  type OverviewDraft, type OverviewProposal,
 } from '../src/modules/project/overviewModel.ts';
 
 vi.mock('../src/ai/client.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/ai/client.ts')>()), aiLive: vi.fn() }));
@@ -99,10 +100,83 @@ describe('strategic overview mapping and ranking', () => {
     const kpi = overviewPrompt(ctx, state, 'en', 'internal', 'kpi');
     expect(asis).toContain('validate root-cause hypotheses');
     expect(asis).toContain('PRIVATE_DELIVERABLE');
+    expect(asis).toContain('Do not include instructions, prompt text, rewritten prompts or process commentary');
     expect(kpi).toContain('define measurable outcomes');
     expect(kpi).not.toContain('PRIVATE_DELIVERABLE');
     const external = overviewPrompt(overviewContext(ctx, 'external'), state, 'en', 'external', 'asis');
     expect(external).not.toContain('PRIVATE_DELIVERABLE');
+  });
+});
+
+describe('prompt sections in strategic analysis', () => {
+  it('omits marked prompt sections while retaining analysis and subsequent headings', () => {
+    const japanese = '【戦略診断】先に根拠を確認する。【書き直したプロンプト】「分析せよ。『検証』も示せ。」【次のステップ】現場で検証する。';
+    expect(omitPromptSections(japanese)).toEqual({
+      text: '【戦略診断】先に根拠を確認する。【次のステップ】現場で検証する。',
+      omitted: true,
+    });
+    const english = 'Diagnosis first.\n## Rewritten prompt\nGive instructions.\n## Findings\nKeep this analysis.';
+    expect(omitPromptSections(english)).toEqual({ text: 'Diagnosis first.\n## Findings\nKeep this analysis.', omitted: true });
+    expect(omitPromptSections('プロンプト設計が課題であり、入力内容を確認する。')).toEqual({
+      text: 'プロンプト設計が課題であり、入力内容を確認する。',
+      omitted: false,
+    });
+    expect(omitPromptSections('【プロンプト品質】入力内容が不明確。').text).toBe('【プロンプト品質】入力内容が不明確。');
+  });
+
+  it('omits the prompt-workflow sections seen in older analyses without removing a standalone business method', () => {
+    const text = '【戦略診断】原因を検証する。【トップ専門家が加えること】準備1。【出発点となる生の素材】準備2。【具体的な手法とツール】準備3。【第三者が確認できる証拠】準備4。【書き直したプロンプト】「分析せよ。」【次のステップ】担当者に確認する。';
+    expect(omitPromptSections(text)).toEqual({ text: '【戦略診断】原因を検証する。【次のステップ】担当者に確認する。', omitted: true });
+    expect(omitPromptSections('【具体的な手法とツール】業務改善には比較表を使う。')).toEqual({
+      text: '【具体的な手法とツール】業務改善には比較表を使う。', omitted: false,
+    });
+    const english = 'Diagnosis.\n## What a top expert would add\nPreparation.\n## Raw materials\nPreparation.\n## Methods and tools\nPreparation.\n## Independent verification\nPreparation.\n## Findings\nKeep the analysis.';
+    expect(omitPromptSections(english)).toEqual({ text: 'Diagnosis.\n## Findings\nKeep the analysis.', omitted: true });
+    expect(omitPromptSections('## Raw materials\nSteel.\n## Methods and tools\nA flow chart.').omitted).toBe(false);
+  });
+
+  it('leaves stored proposals untouched and excludes prompt-only entries from the display view', () => {
+    const ctx = context(), p = proposal(ctx);
+    p.answer = '【書き直したプロンプト】「この課題を分析せよ。」';
+    p.findings = [
+      { ...p.findings[0]!, text: 'Retained finding. 【Rewritten prompt】Ask for details.' },
+      { ...p.findings[0]!, text: '【書き直したプロンプト】不要な指示' },
+    ];
+    p.caveats = ['A normal prompt design is a business consideration.', '【書き直したプロンプト】説明せよ'];
+    const before = structuredClone(p);
+    const display = overviewProposalForDisplay(p);
+    expect(display.omitted).toBe(true);
+    expect(display.proposal.answer).toBe('');
+    expect(display.proposal.findings).toEqual([{ ...p.findings[0]!, text: 'Retained finding.' }]);
+    expect(display.proposal.caveats).toEqual(['A normal prompt design is a business consideration.']);
+    expect(p).toEqual(before);
+  });
+
+  it('rejects prompt sections in new answers, including the lenient repair round, without rejecting business mentions', () => {
+    const ctx = context(), p = proposal(ctx);
+    const instruction = '【書き直したプロンプト】「分析せよ」';
+    const bad = { ...p, patches: [{ ...p.patches[0]!, description: { ja: instruction, en: 'Valid description.' } }] };
+    for (const lenient of [false, true]) {
+      expect(() => parseOverviewResponse(JSON.stringify(bad), ctx, 'en', 'asis', 'internal', lenient))
+        .toThrow('The generated result contains prompt instructions');
+    }
+    const workflow = { ...p, answer: '【トップ専門家が加えること】1【出発点となる生の素材】2【具体的な手法とツール】3【第三者が確認できる証拠】4' };
+    expect(() => parseOverviewResponse(JSON.stringify(workflow), ctx, 'en')).toThrow('The generated result contains prompt instructions');
+    const normal = { ...p, answer: 'Prompt design is part of the business problem.' };
+    expect(parseOverviewResponse(JSON.stringify(normal), ctx, 'en').answer).toBe(normal.answer);
+  });
+
+  it('asks for a correction rather than storing a generated prompt section', async () => {
+    vi.mocked(aiLive).mockReset();
+    const ctx = context(), p = proposal(ctx);
+    vi.mocked(aiLive)
+      .mockResolvedValueOnce({ text: JSON.stringify({ ...p, answer: 'Diagnosis. 【書き直したプロンプト】「分析せよ」' }), inputTokens: 1, outputTokens: 1 })
+      .mockResolvedValueOnce({ text: JSON.stringify(p), inputTokens: 1, outputTokens: 1 });
+    const request = { use: 'strategyOverview' as const, lang: 'en' as const, prompt: overviewPrompt(ctx, state, 'en') };
+    const result = await requestLiveOverview(request, ctx, 'en');
+    expect(aiLive).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(aiLive).mock.calls[1]![0].prompt).toContain('The generated result contains prompt instructions');
+    expect(result.proposal.answer).toBe(p.answer);
   });
 });
 

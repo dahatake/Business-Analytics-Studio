@@ -134,6 +134,7 @@ interface ProjTransient {
   /** FR-376: the task whose saved draft is being reviewed, and whether the list of every task draft is open. */
   taskDraftTodoId: string | null;
   taskReviewOpen: boolean;
+  approveAllOpen: boolean;
   /** Last applied draft, announced by the to-do band. */
   draftApplied: DraftApplied | null;
   openExport: (themeId?: string | null) => void;
@@ -149,6 +150,8 @@ interface ProjTransient {
   closeTaskDraft: () => void;
   openTaskReview: () => void;
   closeTaskReview: () => void;
+  openApproveAll: () => void;
+  closeApproveAll: () => void;
 }
 
 export const useProjTransient = create<ProjTransient>()((set) => ({
@@ -161,6 +164,7 @@ export const useProjTransient = create<ProjTransient>()((set) => ({
   resolutionTodoId: null,
   taskDraftTodoId: null,
   taskReviewOpen: false,
+  approveAllOpen: false,
   draftApplied: null,
   openExport: (themeId = null) => set({ exportOpen: true, exportThemeId: themeId }),
   closeExport: () => set({ exportOpen: false }),
@@ -175,6 +179,8 @@ export const useProjTransient = create<ProjTransient>()((set) => ({
   closeTaskDraft: () => set({ taskDraftTodoId: null }),
   openTaskReview: () => set({ taskReviewOpen: true }),
   closeTaskReview: () => set({ taskReviewOpen: false }),
+  openApproveAll: () => set({ approveAllOpen: true }),
+  closeApproveAll: () => set({ approveAllOpen: false }),
 }));
 
 /** One editor (undo stack + history) per scope; rebuilt when the work target changes so projects never share undo. */

@@ -86,9 +86,8 @@ export function IssueDiagnosisPanel({ ctx }: { ctx: CheckContext }) {
   const editIssue = editing?.startsWith('issue:') ? ev.issues.find((i) => i.id === editing.slice(6)) : undefined;
 
   return (
-    <Panel title={t('proj.dx.title')} rationale="proj.dx.rationale" testId="step-diagnosis" className="span-full">
-      <p className="muted">{t('proj.dx.lead')}</p>
-      <div className="proj-row">
+    <Panel title={t('proj.dx.title')} rationale="proj.dx.rationale" note="proj.dx.lead" testId="step-diagnosis" id="step-diagnosis" className="span-full">
+      <div className="proj-row dx-actions">
         <Button icon={busy ? <Spinner size="tiny" aria-hidden /> : <Sparkle20Regular />} disabled={busy || ev.issues.length === 0} onClick={() => void generate()} data-testid="step-dx-generate">
           {busy ? t('proj.dx.busy') : t('proj.dx.generate')}
         </Button>

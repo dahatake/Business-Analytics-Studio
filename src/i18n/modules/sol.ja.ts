@@ -157,6 +157,7 @@ export const solJa = {
   'sol.sim.prob': '達成確率',
   'sol.sim.coverage': 'ギャップの充足',
   'sol.sim.warn': '注意',
+  'sol.sim.allRows': 'すべての KPI に共通: {warnings}',
   'sol.sim.none': '見積もりのある KPI がまだありません',
   'sol.warn.overlap': '複数の解決策が同じ KPI に効きます。効く要因が別か確かめてください（二重計上）',
   'sol.warn.overclaim': 'ギャップの 1.5 倍を超えています。楽観に偏っていないか確かめてください',

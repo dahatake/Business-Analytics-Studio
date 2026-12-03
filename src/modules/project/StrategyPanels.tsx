@@ -510,9 +510,12 @@ export function SolutionStrategyPanel({ ctx }: { ctx: CheckContext }) {
 export function SimulationPanel({ ctx }: { ctx: CheckContext }) {
   const { t, lang, fmt } = useI18n();
   const thread = threadOf(ctx);
+  // A warning every row carries is said once above the table, so the per-row column shows only what differs.
+  const common = thread.sims.length > 1 ? thread.sims[0]!.warnings.filter((w) => thread.sims.every((s) => s.warnings.includes(w))) : [];
   return (
     <Panel title={t('sol.sim.title')} className="span-full" testId="sol-sim" id="sol-sim">
       <p className="muted">{t('sol.sim.intro', { runs: SIM_RUNS })}</p>
+      {common.length > 0 && <p role="note" data-testid="sol-sim-common">{t('sol.sim.allRows', { warnings: common.map((w) => t(`sol.warn.${w}`)).join(lang === 'ja' ? '。' : '. ') })}</p>}
       {thread.sims.length === 0 ? <p className="muted">{t('sol.sim.none')}</p> : (
         <ScrollRegion label={t('sol.sim.title')}>
           <table className="data-table compact">
@@ -531,6 +534,7 @@ export function SimulationPanel({ ctx }: { ctx: CheckContext }) {
             <tbody>
               {thread.sims.map((s) => {
                 const k = ctx.kpi.kpis.find((x) => x.id === s.kpiId);
+                const own = s.warnings.filter((w) => !common.includes(w));
                 return (
                   <tr key={s.kpiId} data-testid={`sol-sim-${s.kpiId}`}>
                     <th scope="row">{k ? loc(k.name, lang) : s.kpiId}</th>
@@ -539,7 +543,7 @@ export function SimulationPanel({ ctx }: { ctx: CheckContext }) {
                     <td className="num">{[s.p10, s.p50, s.p90].map(fmt.number).join(' / ')}</td>
                     <td className="num" data-testid={`sol-sim-prob-${s.kpiId}`}>{pct(s.probability)}</td>
                     <td className="num">{s.coverage === null ? '—' : pct(s.coverage)}</td>
-                    <td>{s.warnings.length ? <ul>{s.warnings.map((w) => <li key={w}>{t(`sol.warn.${w}`)}</li>)}</ul> : '—'}</td>
+                    <td>{own.length ? <ul>{own.map((w) => <li key={w}>{t(`sol.warn.${w}`)}</li>)}</ul> : '—'}</td>
                   </tr>
                 );
               })}

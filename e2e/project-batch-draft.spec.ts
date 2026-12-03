@@ -326,6 +326,53 @@ test.describe('all-step live drafts', () => {
     await expect(page.getByTestId('dlv-td-state-define-agree').first()).toHaveAttribute('data-state', 'confirmed');
   });
 
+  test('D-70: approves every draft from the task band, keeps human input, and reports what stays a draft', async ({ page }) => {
+    await setupBatch(page, 'foundry');
+    // Right after the all-step draft button.
+    const actions = page.getByTestId('dlv-draft').locator('xpath=following-sibling::button[1]');
+    await expect(actions).toHaveAttribute('data-testid', 'dlv-approve-all-drafts');
+    await expect(page.getByTestId('dlv-approve-all-drafts')).toHaveText('全てのドラフトを承認');
+    await openBatch(page);
+    await confirmBatch(page);
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('20/20', { timeout: 110_000 });
+    await page.getByTestId('dlv-batch-dialog').getByRole('button', { name: '閉じる' }).click();
+    await expect(page.getByTestId('dlv-batch-dialog')).toHaveCount(0);
+
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.getByTestId('dlv-approve-all-drafts').click();
+    const dialog = page.getByTestId('dlv-approve-all');
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('dlv-approve-all-count-fields')).toHaveText('5');
+    await expect(page.getByTestId('dlv-approve-all-count-brief')).toHaveText('5');
+    await expect(page.getByTestId('dlv-approve-all-row-task')).toBeVisible();
+    const scan = await new AxeBuilder({ page } as unknown as ConstructorParameters<typeof AxeBuilder>[0])
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .exclude('[data-tabster-dummy]').analyze();
+    expect(scan.violations.map((violation) => ({ id: violation.id, targets: violation.nodes.map((node) => node.target) }))).toEqual([]);
+
+    await page.getByTestId('dlv-approve-all-confirm').click();
+    await expect(page.getByTestId('dlv-approve-all-result')).toContainText('件のドラフトを承認して保存しました', { timeout: 30_000 });
+    const progress = (await page.getByTestId('dlv-approve-all-progress').textContent())!;
+    const [before, after] = progress.match(/\d+/g)!.map(Number);
+    expect(after).toBeGreaterThan(before!);
+    // Drafts of tasks the other approvals completed stay drafts and are counted with their reason, not hidden.
+    await expect(page.getByTestId('dlv-approve-all-row-task')).toContainText('この承認で別のドラフトにより完了した');
+    await expect(page.getByTestId('dlv-approve-all-result')).not.toContainText('ドラフトのまま残したもの: 0 件');
+    await expect(page.getByTestId('dlv-approve-all-confirm')).toHaveCount(0);
+
+    const records = (await deviceSnapshot(page)).records;
+    const saved = JSON.parse(records['bas.scope.demo.proj.deliverables']!.value!);
+    expect(saved.docs.asis.problem.text).toBe('人が入力した成果物');
+    expect(saved.signOffs['asis-field'].by).toBe('担当者');
+    expect(Object.values(saved.recommendations as Record<string, { draft?: unknown }>).some((r) => r.draft)).toBe(false);
+    const fieldDrafts = records['bas.scope.demo.proj.fieldDrafts']?.value;
+    expect(fieldDrafts ? Object.keys(JSON.parse(fieldDrafts)) : []).toEqual([]);
+
+    await page.getByTestId('dlv-approve-all-close').click();
+    await page.getByTestId('dlv-approve-all-drafts').click();
+    await expect(page.getByTestId('dlv-approve-all-confirm')).toBeDisabled();
+  });
+
   test('D-44: a failure keeps completed drafts, the batch goes on, and retry runs only unfinished jobs', async ({ page }) => {
     const requests = await setupBatch(page, 'foundry', '[bas-proj:deliverable:tobe]');
     await openBatch(page);

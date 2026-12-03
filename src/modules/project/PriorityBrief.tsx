@@ -11,13 +11,12 @@ import './advice.css';
 const TONE_COLOR: Record<EmphasisTone, 'danger' | 'warning' | 'informative'> = { focus: 'danger', caution: 'warning', info: 'informative' };
 
 /** FR-358: executive summary of prioritisation aids for the step, from the project's data and a fixed list of sources (no AI, no web). */
-export function PriorityBriefPanel({ step, ctx }: { step: ImprovementStep; ctx: CheckContext }) {
+export function PriorityBriefPanel({ step, ctx, candidates = true }: { step: ImprovementStep; ctx: CheckContext; candidates?: boolean }) {
   const { t } = useI18n();
   const brief = useMemo(() => priorityBrief(step, ctx), [step, ctx]);
   const key = (suffix: string) => `proj.prio.${suffix}` as MessageKey;
   return (
-    <Panel title={t('proj.prio.title')} testId="step-priority" className="span-full">
-      <p className="muted">{t('proj.prio.lead')}</p>
+    <Panel title={t('proj.prio.title')} note="proj.prio.lead" testId="step-priority" className="span-full">
       <section className="prio-block" aria-labelledby={`prio-sum-${step}`}>
         <h4 id={`prio-sum-${step}`} className="prio-label">{t('proj.prio.summaryLabel')}</h4>
         <p className="prio-summary" data-testid="step-priority-summary"><strong>{t(key(`summary.${step}`), brief.vars)}</strong></p>
@@ -33,7 +32,7 @@ export function PriorityBriefPanel({ step, ctx }: { step: ImprovementStep; ctx: 
           ))}
         </ul>
       </section>
-      {brief.candidates.length > 0 && (
+      {candidates && brief.candidates.length > 0 && (
         <section className="prio-block" aria-labelledby={`prio-cand-${step}`}>
           <h4 id={`prio-cand-${step}`} className="prio-label">{t('proj.prio.candidatesLabel')}</h4>
           <ol className="prio-candidates" data-testid="step-priority-candidates">
@@ -51,6 +50,8 @@ export function PriorityBriefPanel({ step, ctx }: { step: ImprovementStep; ctx: 
         <h4 id={`prio-crit-${step}`} className="prio-label">{t('proj.prio.critiqueLabel')}</h4>
         <p data-testid="step-priority-critique">{t(key(`critique.${step}`))}</p>
       </section>
+      <details className="prio-references">
+        <summary>{t('proj.prio.references')}</summary>
       <section className="prio-block" aria-labelledby={`prio-meth-${step}`}>
         <h4 id={`prio-meth-${step}`} className="prio-label">{t('proj.prio.methodsLabel')}</h4>
         <ul className="prio-methods" data-testid="step-priority-methods">
@@ -79,6 +80,7 @@ export function PriorityBriefPanel({ step, ctx }: { step: ImprovementStep; ctx: 
           ))}
         </ul>
       </section>
+      </details>
     </Panel>
   );
 }

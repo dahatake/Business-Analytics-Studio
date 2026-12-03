@@ -87,8 +87,7 @@ export function HandoffPanel({ ctx, step }: { ctx: AppCheckContext; step: Improv
   const undo = () => useDeliverables.getState().set((v) => clearHandoff(normalizeDeliverables(v), step));
 
   return (
-    <Panel title={t('dlv.handoff.title')} className="span-full" testId="step-handoff" id="step-handoff">
-      <p className="muted">{t('dlv.handoff.intro')}</p>
+    <Panel title={t('dlv.handoff.title')} note="dlv.handoff.intro" className="span-full" testId="step-handoff" id="step-handoff">
       {inherited.from && (
         <section aria-label={t('dlv.handoff.inherited')} data-testid="step-handoff-inherited">
           <h3 className="proj-h3">{t('dlv.handoff.inheritedFrom', { step: t(`proj.step.${inherited.from}`) })}</h3>

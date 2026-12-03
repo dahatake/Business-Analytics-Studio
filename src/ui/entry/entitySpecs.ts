@@ -1,5 +1,5 @@
 import type { Lang, MessageKey } from '../../i18n/core.ts';
-import { Entity, type EntityKind, type LText } from '../../data/schema.ts';
+import { Entity, SOLUTION_RUNGS, type EntityKind, type LText } from '../../data/schema.ts';
 
 /** Kinds that can be entered in the app. Suppliers and sources come from pack generation or attachments. */
 export const EDITABLE_KINDS = ['issue', 'cause', 'kpi', 'solution', 'initiative', 'customer', 'deal', 'deliverable', 'invoice', 'person', 'product', 'site'] as const satisfies readonly EntityKind[];
@@ -12,7 +12,7 @@ export type FieldSpec =
   | { key: string; type: 'ltext'; label: MessageKey; required?: boolean; optional?: boolean; multiline?: boolean }
   | { key: string; type: 'number'; label: MessageKey; min?: number; max?: number; step?: number }
   | { key: string; type: 'date'; label: MessageKey }
-  | { key: string; type: 'enum'; label: MessageKey; options: Option[]; numeric?: boolean }
+  | { key: string; type: 'enum'; label: MessageKey; options: Option[]; numeric?: boolean; optional?: boolean }
   | { key: string; type: 'ref'; label: MessageKey; kind: EditableKind }
   | { key: string; type: 'refs'; label: MessageKey; kind: EditableKind | 'source'; min?: number }
   | { key: string; type: 'region'; label: MessageKey }
@@ -50,6 +50,10 @@ export const FIELDS: Record<EditableKind, FieldSpec[]> = {
     { key: 'kpiIds', type: 'refs', label: 'entry.field.kpis', kind: 'kpi' },
     { key: 'msProducts', type: 'list', label: 'field.msProducts' },
     { key: 'msProductReason', type: 'ltext', label: 'field.msProductReason', optional: true, multiline: true },
+    { key: 'rung', type: 'enum', label: 'field.rung', options: opts('sol.ladder.rung', [...SOLUTION_RUNGS]), optional: true },
+    { key: 'rungReason', type: 'ltext', label: 'field.rungReason', optional: true, multiline: true },
+    { key: 'feasibility', type: 'enum', label: 'field.solutionFeasibility', options: SCORE, numeric: true, optional: true },
+    { key: 'feasibilityReason', type: 'ltext', label: 'field.feasibilityReason', optional: true, multiline: true },
     { key: 'costJpy', type: 'number', label: 'field.cost', min: 1 },
     { key: 'annualBenefitJpy', type: 'number', label: 'field.annualBenefit', min: 1 },
   ],
@@ -208,7 +212,8 @@ export function fromForm(kind: EditableKind, base: Record<string, unknown>, form
         break;
       }
       case 'enum':
-        raw[f.key] = f.numeric ? Number(v) : v;
+        if (f.optional && !v) delete raw[f.key];
+        else raw[f.key] = f.numeric ? Number(v) : v;
         break;
       case 'date':
         if (!v) errors[f.key] = 'required';

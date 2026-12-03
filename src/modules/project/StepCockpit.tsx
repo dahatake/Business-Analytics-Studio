@@ -17,6 +17,7 @@ import { SimulationLink } from './SimulationLink.tsx';
 import { solutionCandidates } from './whatIf.ts';
 import { BASE_KPI_LEVER, kpiWhatIf, type KpiLever } from './kpiWhatIf.ts';
 import { ActionPlanPanel, SolutionActionsPanel } from './ActionPlanPanel.tsx';
+import { SolutionLadderPanel } from './SolutionLadderPanel.tsx';
 import { normalizeActionPlan, useActionPlan } from './cockpitStore.ts';
 import './cockpit.css';
 
@@ -279,6 +280,7 @@ export function StepCockpit({ step, d, ctx, audience, visible, nameOf }: {
   return (
     <>
       <CockpitSummary d={d} ctx={ctx} audience={audience} cards={cards} />
+      {d.detail.step === 'solution' && <SolutionLadderPanel rows={d.detail.ladder} visible={visible} />}
       {step === 'deliverable' ? <SolutionActionsPanel ctx={ctx} visible={visible} nameOf={nameOf} cands={solutions} /> : <PrimaryData step={step} d={d} ctx={ctx} nameOf={nameOf} />}
       <SimulationLink step={step} />
       {step === 'deliverable' && (

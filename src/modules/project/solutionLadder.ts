@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { translate, type Lang, type MessageKey } from '../../i18n/core.ts';
+import { SOLUTION_RUNGS } from '../../data/schema.ts';
 import type { SolutionType } from './strategy.ts';
 
 /**
@@ -15,7 +16,7 @@ import type { SolutionType } from './strategy.ts';
  * complements only, because on their own they are the weakest rung of those hierarchies.
  */
 
-export const RUNGS = ['eliminate', 'simplify', 'mechanism', 'buy', 'lowcode', 'custom', 'external'] as const;
+export const RUNGS = SOLUTION_RUNGS;
 export type Rung = (typeof RUNGS)[number];
 export const VERDICTS = ['adopt', 'partial', 'reject'] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -42,6 +43,39 @@ export const testKey = (t: EliminationTest) => `sol.ladder.test.${t}` as Message
 
 /** The earliest rung whose deliverable is this type. */
 export const earliestRung = (type: SolutionType): Rung => RUNGS.find((r) => RUNG_TYPES[r].includes(type))!;
+
+interface Candidate { id: string; issueIds: readonly string[]; rung?: Rung; rungReason?: { ja: string; en: string }; feasibility?: number }
+
+const reasoned = (s: Candidate) => !!s.rung && !!s.rungReason && !!(s.rungReason.ja.trim() || s.rungReason.en.trim());
+
+/**
+ * FR-398: the issue's ladder is walked when it has candidates and every one stands on a rung with the reason for it
+ * (for "eliminate": the tests and the stop trial; for a later rung: why the earlier rungs, above all eliminating the
+ * work, do not solve it).
+ */
+export function ladderWalked(issueId: string, solutions: readonly Candidate[]): boolean {
+  const mine = solutions.filter((s) => s.issueIds.includes(issueId));
+  return mine.length > 0 && mine.every(reasoned);
+}
+
+/** FR-398: candidates in the selection order (earliest rung first, then the more feasible); unclassified ones last. */
+export function byLadder<T extends Candidate>(a: T, b: T): number {
+  const rank = (s: T) => (s.rung ? RUNGS.indexOf(s.rung) : RUNGS.length);
+  return rank(a) - rank(b) || (b.feasibility ?? 0) - (a.feasibility ?? 0) || a.id.localeCompare(b.id);
+}
+
+/** The feasibility from which a candidate is recommended (on a 1-5 scale). */
+export const FEASIBLE = 3;
+
+/**
+ * FR-398: the recommended candidate: the earliest rung that is feasible enough. Eliminating the work wins over any later
+ * rung once it is feasible; when nothing is, the most feasible candidate in ladder order.
+ */
+export function recommendedCandidate<T extends Candidate>(candidates: readonly T[]): T | undefined {
+  const ranked = candidates.filter((s) => s.rung).sort(byLadder);
+  return ranked.find((s) => (s.feasibility ?? 0) >= FEASIBLE)
+    ?? [...ranked].sort((a, b) => (b.feasibility ?? 0) - (a.feasibility ?? 0) || byLadder(a, b))[0];
+}
 
 /** As the model writes it; `checkLadder` decides whether it holds. Loose so one bad step never discards the whole draft. */
 export const LadderStepSchema = z.object({

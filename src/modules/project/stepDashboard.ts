@@ -17,6 +17,7 @@ import type { KpiOrigin } from './model.ts';
 import { realisedShare, triangularMean, validRange, type KpiSimulation } from './simulate.ts';
 import { isSystemType, type SolutionType } from './strategy.ts';
 import { simulationPath } from './simulationHref.ts';
+import { byLadder, ladderWalked, recommendedCandidate, type Rung } from './solutionLadder.ts';
 
 /**
  * FR-317: the step dashboard. Criterion tiles show the actual data verdict; the stepper and ToDo band separately
@@ -150,6 +151,8 @@ export interface SolutionRow {
   id: string;
   type: SolutionType;
   confirmed: boolean;
+  /** FR-398: the rung of the selection order the solution stands on, once judged. */
+  rung?: Rung;
   contributions: number;
   costJpy: number | undefined;
   annualBenefitJpy: number | undefined;
@@ -198,6 +201,40 @@ export function vitalCount(causes: CauseBar[]): number {
   return i >= 0 ? i + 1 : causes.length;
 }
 
+/** FR-398: one candidate solution of an issue as the selection order shows it. */
+export interface LadderCandidateRow {
+  id: string;
+  rung?: Rung;
+  feasibility?: number;
+}
+
+/** FR-398: one pursued issue (rank order) with its causes and its candidates in the selection order. */
+export interface LadderRow {
+  issueId: string;
+  causeIds: string[];
+  candidates: LadderCandidateRow[];
+  /** Every candidate stands on a rung with its reason (the sol-ladder criterion). */
+  walked: boolean;
+  recommendedId?: string;
+}
+
+/** FR-398: the issues × rungs matrix of the solution step. */
+export function ladderRows(c: CheckContext): LadderRow[] {
+  const solutions = c.pack.pack.entities.filter((e): e is EntityOf<'solution'> => e.kind === 'solution');
+  return pursuedIssues(c).map((issue) => {
+    const mine = solutions.filter((s) => s.issueIds.includes(issue.id));
+    const candidates = mine.map((s) => ({ id: s.id, issueIds: s.issueIds, ...(s.rung ? { rung: s.rung } : {}), ...(s.feasibility ? { feasibility: s.feasibility } : {}) })).sort(byLadder);
+    const recommended = recommendedCandidate(candidates);
+    return {
+      issueId: issue.id,
+      causeIds: issue.causeIds.filter((id) => c.pack.byId.get(id)?.kind === 'cause'),
+      candidates: candidates.map(({ id, rung, feasibility }) => ({ id, ...(rung ? { rung } : {}), ...(feasibility ? { feasibility } : {}) })),
+      walked: ladderWalked(issue.id, mine),
+      ...(recommended ? { recommendedId: recommended.id } : {}),
+    };
+  });
+}
+
 /** The P10–P90 range of a project KPI at its deadline, and how each solution builds the expected value. */
 export interface SimRow {
   kpiId: string;
@@ -229,7 +266,7 @@ export type StepDetail =
     proposed: { kpis: KpiRow[]; okrs: OkrRow[] };
   }
   | { step: 'kpi'; definition: DefinitionStatus; basis: KpiBasisInfo; kpis: KpiRow[]; okrs: OkrRow[] }
-  | { step: 'solution'; solutions: SolutionRow[]; coverage: CoverageRow[]; sims: SimRow[]; issues: IssueCoverage[]; qualifiedOut: number }
+  | { step: 'solution'; solutions: SolutionRow[]; coverage: CoverageRow[]; sims: SimRow[]; issues: IssueCoverage[]; qualifiedOut: number; ladder: LadderRow[] }
   | { step: 'deliverable'; initiatives: InitiativeRow[]; paybackLimit: number; solutions: SolutionRow[]; gaps: number; trace: TraceRow[] };
 
 /** The detail of one step. */
@@ -498,6 +535,7 @@ function solutionRows(c: CheckContext): SolutionRow[] {
       id: s.id,
       type: t?.type ?? 'process',
       confirmed: t?.typeConfirmed ?? false,
+      ...(s.rung ? { rung: s.rung } : {}),
       contributions: (c.strategy?.contributions ?? []).filter((x) => x.solutionId === s.id).length,
       costJpy: s.costJpy,
       annualBenefitJpy: s.annualBenefitJpy,
@@ -515,6 +553,7 @@ function solution(c: CheckContext): { tiles: DashTile[]; detail: StepDetail } {
   });
   const closed = coverage.filter((r) => r.coverage !== undefined && (r.coverage === null || r.coverage >= 1));
   const issues = issueCoverage(c, useCaseRows(c));
+  const ladder = ladderRows(c);
   const contributions = c.strategy?.contributions ?? [];
   const sims: SimRow[] = c.kpi.kpis.flatMap((k) => {
     const sim = thread.sims.find((x) => x.kpiId === k.id);
@@ -537,11 +576,12 @@ function solution(c: CheckContext): { tiles: DashTile[]; detail: StepDetail } {
   return {
     tiles: [
       { id: 'issuesSolved', kind: 'ratio', value: issues.filter((i) => i.solutionIds.length > 0).length, total: issues.length, todoId: 'sol-issues', href: '/relations?view=table' },
+      { id: 'ladderWalked', kind: 'ratio', value: ladder.filter((r) => r.walked).length, total: ladder.length, todoId: 'sol-ladder', href: '/step?step=solution' },
       { id: 'typesConfirmed', kind: 'ratio', value: solutions.filter((s) => s.confirmed).length, total: solutions.length, todoId: 'sol-type', href: '/deliverables?step=solution&target=sol-types' },
       { id: 'solutionsEstimated', kind: 'ratio', value: solutions.filter((s) => !thread.gaps.solutionsWithoutContribution.includes(s.id)).length, total: solutions.length, todoId: 'sol-contribution', href: '/deliverables?step=solution&target=sol-types' },
       { id: 'gapsClosed', kind: 'ratio', value: closed.length, total: coverage.length, todoId: 'sol-target', href: simulationPath({ step: 'solution', tab: 'kpi', target: 'sol-sim' }) },
     ],
-    detail: { step: 'solution', solutions, coverage, sims, issues, qualifiedOut: qualifiedOutCount(c) },
+    detail: { step: 'solution', solutions, coverage, sims, issues, qualifiedOut: qualifiedOutCount(c), ladder },
   };
 }
 

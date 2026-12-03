@@ -217,7 +217,7 @@ export function todoHref(r: TodoResult): string {
   } else if (path === '/plan') {
     q.set('target', r.todo.id === 'plan-schedule' ? 'gantt-panel' : 'plan-table');
   } else if (path === '/step') {
-    q.set('target', 'step-dash-issues');
+    q.set('target', r.todo.id === 'sol-ladder' ? 'sol-ladder-panel' : 'step-dash-issues');
   }
   return hrefFor(path, q);
 }

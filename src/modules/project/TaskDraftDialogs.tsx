@@ -8,6 +8,7 @@ import { useSettings } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { PAYBACK_MAX_YEARS, QUALIFY_VERDICTS, resultKey, STEP_DEFS, todoKey, type QualifyVerdict } from './deliverables.ts';
 import { useCheckContext } from './deliverablesUi.tsx';
+import { isRung, RUNGS, rungKey } from './solutionLadder.ts';
 import { useProjTransient } from './stores.ts';
 import { approveTaskDrafts, discardTaskDraft, saveTaskDraft } from './taskDraftCommit.ts';
 import {
@@ -77,6 +78,28 @@ export function OpEditor({ op, index, onChange, onValidityChange }: {
         )}
         {e.kind === 'solution' && (
           <>
+            <Field label={t('field.rung')}>
+              <Select value={e.rung ?? ''} onChange={(_, d) => onChange({ ...op, entity: { ...e, rung: isRung(d.value) ? d.value : undefined } }, [`${k}.rung`])} data-testid={`${id}-rung`}>
+                <option value="">{t('entry.none')}</option>
+                {RUNGS.map((r) => <option key={r} value={r}>{t(rungKey(r))}</option>)}
+              </Select>
+            </Field>
+            <Field label={t('field.rungReason')}>
+              <Textarea resize="vertical" rows={4} value={e.rungReason ? loc(e.rungReason, lang) : ''}
+                onChange={(_, d) => onChange({ ...op, entity: { ...e, rungReason: d.value.trim() ? { ...(e.rungReason ?? { ja: d.value, en: d.value }), [lang]: d.value } : undefined } }, [`${k}.rung`])}
+                data-testid={`${id}-rungReason`} />
+            </Field>
+            <Field label={t('field.solutionFeasibility')}>
+              <Select value={e.feasibility ? String(e.feasibility) : ''} onChange={(_, d) => onChange({ ...op, entity: { ...e, feasibility: d.value ? Number(d.value) : undefined } }, [`${k}.rung`])} data-testid={`${id}-feasibility`}>
+                <option value="">{t('entry.none')}</option>
+                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={String(n)}>{String(n)}</option>)}
+              </Select>
+            </Field>
+            <Field label={t('field.feasibilityReason')}>
+              <Textarea resize="vertical" value={e.feasibilityReason ? loc(e.feasibilityReason, lang) : ''}
+                onChange={(_, d) => onChange({ ...op, entity: { ...e, feasibilityReason: d.value.trim() ? { ...(e.feasibilityReason ?? { ja: d.value, en: d.value }), [lang]: d.value } : undefined } }, [`${k}.rung`])}
+                data-testid={`${id}-feasibilityReason`} />
+            </Field>
             <Field label={t('field.msProducts')} hint={t('entry.listHint')}>
               <Input value={e.msProducts.join(', ')} onChange={(_, d) => onChange({ ...op, entity: { ...e, msProducts: d.value.split(/[,、\n]/).map((s) => s.trim()).filter(Boolean) } }, [`${k}.products`])} data-testid={`${id}-products`} />
             </Field>

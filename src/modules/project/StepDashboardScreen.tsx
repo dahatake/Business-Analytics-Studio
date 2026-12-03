@@ -28,6 +28,8 @@ import { KpiBasisNote, OriginBadge } from './StrategyPanels.tsx';
 import { BridgeChart, CauseParetoChart, GanttChart, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
 import { stepDashboard, tileTone, type DashTile, type DetailOf, type KpiRow, type OkrRow, type SolutionRow, type StepDashboard, type StepDetail } from './stepDashboard.ts';
 import { StepCockpit } from './StepCockpit.tsx';
+import { SolutionLadderPanel } from './SolutionLadderPanel.tsx';
+import { rungKey } from './solutionLadder.ts';
 import './project.css';
 
 const isStep = (s: string | null): s is ImprovementStep => !!s && (IMPROVEMENT_STEPS as readonly string[]).includes(s);
@@ -448,6 +450,7 @@ function SolutionsTable({ rows, visible, limit, title }: { rows: SolutionRow[]; 
         <table className="data-table compact">
           <thead><tr>
             <th scope="col">{t('proj.dash.col.solution')}</th>
+            <th scope="col">{t('proj.dash.col.rung')}</th>
             <th scope="col">{t('proj.dash.col.type')}</th>
             <th scope="col" className="num">{t('proj.dash.col.contributions')}</th>
             <th scope="col" className="num">{t('proj.dash.col.cost')}</th>
@@ -458,6 +461,7 @@ function SolutionsTable({ rows, visible, limit, title }: { rows: SolutionRow[]; 
             {shown.map((s) => (
               <tr key={s.id}>
                 <th scope="row"><EntityRef id={s.id} /></th>
+                <td data-testid={`sol-rung-${s.id}`}>{s.rung ? t(rungKey(s.rung)) : t('sol.ladder.panel.unclassified')}</td>
                 <td>{t(`sol.type.${s.type}` as MessageKey)} <Badge size="small" appearance="outline" color={s.confirmed ? 'success' : 'warning'}>{t(s.confirmed ? 'proj.dash.confirmed' : 'proj.dash.inferred')}</Badge></td>
                 <td className="num">{s.contributions}</td>
                 <td className="num">{fmt.yen(s.costJpy)}</td>
@@ -481,6 +485,7 @@ function SolutionDetail({ d, visible, nameOf, useCases }: { d: DetailOf<'solutio
   const issues = d.issues.filter((i) => visible(i.id));
   return (
     <>
+      <SolutionLadderPanel rows={d.ladder} visible={visible} />
       <Panel title={t('proj.dash.sol.issues')} testId="step-dash-issue-solutions" className="span-full">
         <p className="muted">{t('proj.dash.sol.issuesHint')}</p>
         {d.issues.length === 0 ? <Empty text="proj.dash.tobe.noIssues" /> : (

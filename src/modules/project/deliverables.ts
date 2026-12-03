@@ -14,6 +14,7 @@ import { validateKpi, kpiBasis, kpiDefinitionState, needsReview } from './kpiOkr
 import type { AnalysisData, DiscussionData, KpiData, KpiDef } from './model.ts';
 import { checkAnyLanguage } from './requirementQuality.ts';
 import { buildSolutionDoc } from './solutionDocs.ts';
+import { ladderWalked } from './solutionLadder.ts';
 import { emptyStrategy, strategyThread, type CompanyObjective, type StrategyData, type StrategyThread } from './strategy.ts';
 
 /**
@@ -976,6 +977,18 @@ export const STEP_DEFS: Record<ImprovementStep, StepDef> = {
           const solutions = kindOf(c.pack, 'solution');
           const bad = pursued.filter((i) => !solutions.some((s) => s.issueIds.includes(i.id)));
           return bad.length ? fail('issuesWithoutSolution', entityRefs(bad), { n: bad.length }) : pass(out ? 'pursuedIssuesSolved' : 'allIssuesSolved', { n: pursued.length, out });
+        },
+      },
+      {
+        id: 'sol-ladder', kind: 'auto', href: '/step?step=solution',
+        check: (c) => {
+          const pursued = pursuedIssues(c);
+          if (pursued.length === 0) return fail('noPursuedIssues');
+          const solutions = kindOf(c.pack, 'solution');
+          const bad = pursued.filter((i) => !ladderWalked(i.id, solutions));
+          if (bad.length) return fail('ladderNotWalked', entityRefs(bad), { n: bad.length });
+          const eliminate = solutions.filter((s) => s.rung === 'eliminate' && s.issueIds.some((id) => pursued.some((i) => i.id === id)));
+          return pass('ladderWalked', { n: pursued.length, eliminate: eliminate.length });
         },
       },
       {

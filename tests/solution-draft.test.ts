@@ -13,7 +13,7 @@ import { attachmentCandidates, buildSolutionDoc, hasToFill } from '../src/module
 import {
   applySolutionDraft, checkSolutionDraft, mockSolutionDraft, requestLiveSolutionDraft, solutionBaseline, solutionDraftContext, solutionDraftRequest, solutionWithProducts, type SolutionDraft, type SolutionDraftInput,
 } from '../src/modules/project/solutionDraft.ts';
-import { earliestRung, RUNGS, type LadderStepInput } from '../src/modules/project/solutionLadder.ts';
+import { earliestRung, ladderWalked, recommendedCandidate, RUNGS, type LadderStepInput } from '../src/modules/project/solutionLadder.ts';
 import { MS_PRODUCTS } from '../src/modules/project/msProducts.ts';
 import { Entity } from '../src/data/schema.ts';
 import { emptyStrategy, normalizeStrategy, setSection, setSolutionApproach, setSolutionType, SOLUTION_TYPES, type SolutionType, type StrategyData } from '../src/modules/project/strategy.ts';
@@ -284,5 +284,23 @@ describe('solution type and whole-document draft (last phase of a Project pack)'
     expect(view.getUint32(central, true)).toBe(0x02014b50);
     expect(new TextDecoder().decode(bytes.subarray(central + 46, central + 46 + view.getUint16(central + 28, true)))).toBe('a/指示書.md');
     expect(() => zipFiles([{ name: 'x', content: '' }, { name: 'x', content: '' }])).toThrow('Duplicate');
+  });
+});
+
+describe('FR-398: candidates in the selection order', () => {
+  const bi = { ja: '理由', en: 'Reason' };
+  const c = (id: string, rung?: (typeof RUNGS)[number], feasibility?: number) => ({ id, issueIds: ['issue-a'], ...(rung ? { rung, rungReason: bi } : {}), ...(feasibility ? { feasibility } : {}) });
+
+  it('recommends the earliest feasible rung: eliminating the work wins once it is feasible, else the most feasible', () => {
+    expect(recommendedCandidate([c('buy', 'buy', 5), c('elim', 'eliminate', 3), c('simp', 'simplify', 4)])?.id).toBe('elim');
+    expect(recommendedCandidate([c('buy', 'buy', 4), c('elim', 'eliminate', 2), c('simp', 'simplify', 2)])?.id).toBe('buy');
+    expect(recommendedCandidate([c('buy', 'buy', 2), c('elim', 'eliminate', 2)])?.id).toBe('elim');
+    expect(recommendedCandidate([c('none')])).toBeUndefined();
+  });
+
+  it('an issue\'s ladder is walked only when it has candidates and every one has a rung with a reason', () => {
+    expect(ladderWalked('issue-a', [])).toBe(false);
+    expect(ladderWalked('issue-a', [c('elim', 'eliminate', 3), c('none')])).toBe(false);
+    expect(ladderWalked('issue-a', [c('elim', 'eliminate'), c('buy', 'buy', 4)])).toBe(true);
   });
 });

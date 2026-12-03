@@ -138,7 +138,7 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - invoice（digital/data）: deliverableId, amountJpy, issuedDate, status は "draft"・"sent"・"paid"・"overdue"
 - issue（real/event）: impact（1〜5）, feasibility（1〜5）, causeIds（cause）, kpiIds（kpi）
 - cause（real/event）: 共通の項目だけ
-- solution（digital/system）: issueIds（1 件以上）, kpiIds, msProducts（製品名の配列。なければ []）, msProductReason（製品ごとの効く理由）, costJpy, annualBenefitJpy
+- solution（digital/system）: issueIds（1 件以上）, kpiIds, msProducts（製品名の配列。なければ []）, msProductReason（製品ごとの効く理由）, rung（eliminate〜external。なくす案を先に）, rungReason, feasibility（1〜5）, feasibilityReason, costJpy, annualBenefitJpy
 - kpi（digital/metric）: unit（表示文）, baseline, current, target, direction は "increase"・"decrease", scale は "ratio"（0 に意味がある量）・"interval", period（表示文）, ownerId（person。不明なら ownerRole 表示文）
 - initiative（real/operation）: solutionId, start, end, progress（0〜1）, dependsOn（initiative の id。なければ []）, ownerId（person。不明なら ownerRole 表示文）
 - supplier（real/organization）: regionId
@@ -205,7 +205,7 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - invoice (digital/data): deliverableId, amountJpy, issuedDate, status "draft"/"sent"/"paid"/"overdue"
 - issue (real/event): impact (1–5), feasibility (1–5), causeIds (cause), kpiIds (kpi)
 - cause (real/event): common fields only
-- solution (digital/system): issueIds (1+), kpiIds, msProducts (names or []), msProductReason (why each), costJpy, annualBenefitJpy
+- solution (digital/system): issueIds (1+), kpiIds, msProducts (names/[]), msProductReason (why), rung/rungReason (eliminate first), feasibility/feasibilityReason (1–5), costJpy, annualBenefitJpy
 - kpi (digital/metric): unit, baseline, current, target, direction "increase"/"decrease", scale "ratio" (true zero)/"interval", period, ownerId (person; else ownerRole text)
 - initiative (real/operation): solutionId, start, end, progress (0–1), dependsOn (initiative ids or []), ownerId (person; else ownerRole text)
 - supplier (real/organization): regionId
@@ -217,7 +217,7 @@ id, kind, name, description, world, type, classification, author, sourceIds
 - dataCatalog: {items:[{id,name,description,columns:[column],domain,owner,provenance,license,personalData,quality,updateFrequency,retention,url}]}. Only name required; no records or secrets.
 - requirementEvidence (internal): {items:[{id,kind,title,summary,count,severity:1-5}]}. kind=law/standard/policy/security/privacy/sla/aiPolicy/operations/system|inquiry/complaint/incident/audit/feedback.
 - engagements (internal): {items:[{id,name,period?,customer?,customerId?,status?,type?,owner?,count?,outcome?}]}. Need id, name, sourceIds and one of period/customer/customerId/status. type=workshop/briefing/poc/programme/deliverable/deal/other; owner=name/title; verbatim facts; no deal/deliverable/initiative duplicates.
-- externalLinks (internal): {partners:[{id,name,kind:company/department,relation,partyId?,steps,sourceIds}],resources:[{id,name,type:api/data,provider,direction:receive/send/both,purpose,partnerId?,steps,sourceIds}]}. Partner companies/departments and external APIs/data only; steps ⊆ asis/tobe/kpi/solution/deliverable.
+- externalLinks (internal): {partners:[{id,name,kind:company/department,relation,partyId?,steps,sourceIds}],resources:[{id,name,type:api/data,provider,direction:receive/send/both,purpose,partnerId?,steps,sourceIds}]}. Partners, external APIs/data only; steps ⊆ asis/tobe/kpi/solution/deliverable.
 - glossary: [{term,definition,it (optional)}]
 - workflow (always create): {parties:[{id,name,side:external/internal,kind}],phases:[{id,name}],title,stages:[{id,name,partyId,phaseId,description,inputs:[{name,form}],activities,outputs,data,next,handoffTo,hiddenWork:[{name,form}],asIs:{touchMinutes,waitHours,volumePerMonth,firstPassPct,people},toBe:{change:keep/improve/combine/remove/new,note,basis}}],loops:[{id,from,to,kind:rework/iteration}],laborCostPerHourJpy,draftNote}. Customers/suppliers external, departments internal; form=excel/email/paper/pdf/system/other. Fill every field and both states; here only, estimate missing numbers with evidence {status:"stated|estimate",method,sourceIds,quote?} per metric (evidence.people) and laborCostEvidence. toBe basis=stated/hypothesis; unknowns in draftNote.
 - architecture: {asIs:[{layer,name}],toBe:[{layer,name:approved future system}]}. layer=edge/data/intelligence/process/experience.

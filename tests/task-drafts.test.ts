@@ -394,44 +394,109 @@ describe('FR-376: drafts that resolve every open task', () => {
     expect(signOff.states[0]).toBe('estimate');
   });
 
-  it('FR-394: new solutions carry catalogued Microsoft products with a reason; invented or unsupported answers fall back to the labelled rule', async () => {
+  it('FR-394/FR-398: Copilot drafts several candidates per issue in the selection order; eliminate needs every test, buy carries catalogued products', async () => {
     const raw = structuredClone(samplePack) as { entities: Record<string, unknown>[] } & Record<string, unknown>;
     raw.entities = raw.entities.filter((e) => e.kind !== 'solution' && e.kind !== 'initiative');
     const pack = loadPack(raw);
     const ctx: AppCheckContext = { ...demo(), pack, kpi: demoKpis(pack.pack), analysis: demoAnalyses(pack.pack) };
     let catalog = '';
+    let prompt = '';
+    const bi = (ja: string, en: string) => ({ ja, en });
+    const tests = { consumer: '月次会議の参加者 (仮説)', stop: '判断は日次の画面で足りる (仮説)', mandate: 'なし', failureDemand: '差し戻しの問い合わせ (仮説)', duplicate: '基幹システムに同じ数字がある (仮説)' };
+    const eliminate = { rung: 'eliminate', name: bi('月次の手集計報告をやめる', 'Stop the monthly manual report'), description: bi('【仮説】計画分断の原因に作用する', '[Hypothesis] Acts on the split planning cause'), tests, remove: ['月次の手集計報告'], verify: '一か月、報告を止めて判断の遅れを見る', feasibility: 4, feasibilityReason: bi('決裁だけで止められる', 'Needs only a decision') };
+    const buy = (products: unknown[]) => ({ rung: 'buy', name: bi('在庫と出荷の計画の一体化', 'Unified inventory and shipping plan'), description: bi('【仮説】計画分断の原因に作用する', '[Hypothesis] Acts on the split planning cause'), rungReason: bi('報告をやめても計画の分断は残る', 'Stopping the report leaves the split plan'), feasibility: 3, feasibilityReason: bi('導入の決裁が要る', 'Needs a purchase decision'), products });
     const transport: ResolutionTransport = {
       fits: () => true,
       tooLarge: () => new Error('too large'),
       async send(request) {
         if (!request.prompt.startsWith('[bas-proj:task:sol-issues]')) throw new Error('not answered');
+        prompt = request.prompt;
         catalog = /Microsoft products: (\[.*\])/.exec(request.prompt)![1]!;
         const ids = JSON.parse(/Issues: (\[.*\])/.exec(request.prompt)![1]!) as string[];
-        return JSON.stringify({ items: ids.map((issueId, i) => ({
-          issueId, name: { ja: '在庫と出荷の計画の一体化', en: 'Unified inventory and shipping plan' },
-          description: { ja: '【仮説】原因の計画分断に作用する', en: '[Hypothesis] Acts on the split planning cause' },
-          products: i === 0
-            ? [{ name: 'Dynamics 365 Supply Chain Management', reason: { ja: '在庫・生産・物流の計画を一体で管理し、計画の分断という原因を除く', en: 'Plans inventory, production and logistics together, removing the split planning cause' } },
-              { name: 'Contoso Planner', reason: { ja: '架空', en: 'Invented' } }]
-            : [{ name: 'Power BI', reason: { ja: '不良を 987654 件減らす', en: 'Cuts defects by 987654' } }],
-        })) });
+        expect(ids.length).toBeGreaterThan(3);
+        return JSON.stringify({ items: [
+          // Buy is listed first: BAS orders the candidates by the ladder.
+          { issueId: ids[0], candidates: [
+            buy([{ name: 'Dynamics 365 Supply Chain Management', reason: bi('在庫・生産・物流の計画を一体で管理し、計画の分断という原因を除く', 'Plans inventory, production and logistics together, removing the split planning cause') }, { name: 'Contoso Planner', reason: bi('架空', 'Invented') }]),
+            eliminate,
+          ] },
+          // An eliminate candidate without every test is dropped; an ungrounded product reason falls back to the rule pick.
+          { issueId: ids[1], candidates: [{ ...eliminate, tests: { consumer: '不明' } }, buy([{ name: 'Power BI', reason: bi('不良を 987654 件減らす', 'Cuts defects by 987654') }])] },
+          // A grounded reason why nothing can stop replaces the rule eliminate candidate.
+          { issueId: ids[2], noEliminate: bi('契約で求められる報告で、止められない (仮説)', 'A contractual report that cannot stop (assumption)'), candidates: [{ ...buy([]), rung: 'simplify', name: bi('報告様式の統一', 'One report format') }] },
+          // A feasibility outside 1-5 is not a candidate.
+          { issueId: ids[3], candidates: [{ ...eliminate, feasibility: 9 }] },
+        ] });
       },
     };
     const { drafts } = await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined }, { transport, aborted: () => false });
+    expect(prompt).toContain('Eliminate first and hardest');
     expect(JSON.parse(catalog).some((x: { name: string }) => x.name === 'Foundry IQ (Azure AI Search)')).toBe(true);
     const draft = drafts.find((d) => d.todoId === 'sol-issues')!;
     const created = draft.ops.flatMap((op) => (op.op === 'create' && op.entity.kind === 'solution' ? [op.entity] : []));
-    expect(created.length).toBeGreaterThan(1);
-    expect(created[0]!.msProducts).toEqual(['Dynamics 365 Supply Chain Management']);
-    expect(created[0]!.msProductReason?.ja).toBe('・Dynamics 365 Supply Chain Management: 在庫・生産・物流の計画を一体で管理し、計画の分断という原因を除く');
-    expect(draft.states['0.products']).toBe('estimate');
-    // A reason with a number that is not in the facts is not used: the rule pick stands, labelled provisional.
-    expect(created[1]!.msProducts.length).toBeGreaterThan(0);
-    expect(created[1]!.msProducts.every((name) => MS_PRODUCTS.some((m) => m.name === name))).toBe(true);
-    expect(created[1]!.msProductReason?.ja).toContain('仮の選定');
-    expect(draft.states['1.products']).toBe('provisional');
+    const issueIds = [...new Set(created.map((e) => e.issueIds[0]!))];
+    const of = (i: number) => created.filter((e) => e.issueIds[0] === issueIds[i]);
+    // Issue 0: eliminate first, with the five tests, the work that stops and the stop trial; then buy with the catalogued product only.
+    expect(of(0).map((e) => e.rung)).toEqual(['eliminate', 'buy']);
+    expect(of(0)[0]!.rungReason?.ja).toContain('月次の手集計報告');
+    expect(of(0)[0]!.rungReason?.ja).toContain('一か月、報告を止めて判断の遅れを見る');
+    expect(of(0)[0]!.feasibility).toBe(4);
+    expect(of(0)[0]!.msProducts).toEqual([]);
+    expect(of(0)[0]!.world).toBe('real');
+    expect(of(0)[1]!.msProducts).toEqual(['Dynamics 365 Supply Chain Management']);
+    expect(of(0)[1]!.msProductReason?.ja).toBe('・Dynamics 365 Supply Chain Management: 在庫・生産・物流の計画を一体で管理し、計画の分断という原因を除く');
+    expect(draft.states['0']).toBe('estimate');
+    expect(draft.states['1.products']).toBe('estimate');
+    // Issue 1: the incomplete eliminate is replaced by BAS's labelled stop trial; the buy candidate keeps a rule product pick, labelled provisional.
+    expect(of(1).map((e) => e.rung)).toEqual(['eliminate', 'buy']);
+    expect(of(1)[0]!.feasibility).toBeUndefined();
+    expect(draft.states['2']).toBe('provisional');
+    expect(of(1)[1]!.msProducts.length).toBeGreaterThan(0);
+    expect(of(1)[1]!.msProducts.every((name) => MS_PRODUCTS.some((m) => m.name === name))).toBe(true);
+    expect(of(1)[1]!.msProductReason?.ja).toContain('仮の選定');
+    expect(draft.states['3.products']).toBe('provisional');
+    // Issue 2: no eliminate candidate, the reason why not leads the first candidate.
+    expect(of(2).map((e) => e.rung)).toEqual(['simplify']);
+    expect(of(2)[0]!.rungReason?.ja).toMatch(/^業務をなくせない理由: 契約で求められる報告/);
+    expect(of(2)[0]!.msProducts).toEqual([]);
+    // Issue 3 and the rest: nothing valid, so BAS's rule drafts a stop trial and a product candidate.
+    for (let i = 3; i < issueIds.length; i += 1) expect(of(i).map((e) => e.rung)).toEqual(['eliminate', 'buy']);
     const lines = draftLines(draft, ctx, 'ja').map((l) => l.text);
     expect(lines).toContain('Microsoft 製品: Dynamics 365 Supply Chain Management');
+    expect(lines.some((l) => l.startsWith('選ぶ順序の段（手段の種類）: ') && l.includes('月次の手集計報告'))).toBe(true);
+  });
+
+  it('FR-398: without Copilot, every issue still gets an eliminate candidate (a stop trial) before a product candidate', async () => {
+    const raw = structuredClone(samplePack) as { entities: Record<string, unknown>[] } & Record<string, unknown>;
+    raw.entities = raw.entities.filter((e) => e.kind !== 'solution' && e.kind !== 'initiative');
+    const pack = loadPack(raw);
+    const ctx: AppCheckContext = { ...demo(), pack, kpi: demoKpis(pack.pack), analysis: demoAnalyses(pack.pack) };
+    const { drafts } = await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined }, null);
+    const draft = drafts.find((d) => d.todoId === 'sol-issues')!;
+    const created = draft.ops.flatMap((op) => (op.op === 'create' && op.entity.kind === 'solution' ? [op.entity] : []));
+    expect(created.length).toBeGreaterThan(0);
+    for (const issueId of new Set(created.map((e) => e.issueIds[0]))) {
+      expect(created.filter((e) => e.issueIds[0] === issueId).map((e) => e.rung)).toEqual(['eliminate', 'buy']);
+    }
+    expect(Object.values(draft.states).every((s) => s === 'provisional')).toBe(true);
+    // Approving it completes the ladder criterion too.
+    expect(doneIds(allResults(replay(ctx, drafts))).has('sol-ladder')).toBe(true);
+  });
+
+  it('FR-398: sol-ladder places unjudged solutions on a rung and adds a stop trial where no candidate eliminates work', async () => {
+    const raw = structuredClone(samplePack) as { entities: Record<string, unknown>[] } & Record<string, unknown>;
+    raw.entities = raw.entities.map((e) => (e.kind === 'solution' ? { ...e, rung: undefined, rungReason: undefined, feasibility: undefined, feasibilityReason: undefined } : e));
+    const pack = loadPack(raw);
+    const ctx: AppCheckContext = { ...demo(), pack };
+    expect(allResults(ctx).get('sol-ladder')?.done).toBe(false);
+    const draft = await draftTask({ ctx, lang: 'ja', audience: 'internal', editor: '', step: 'solution', todoId: 'sol-ladder' }, null);
+    expect(draft).not.toBeNull();
+    const sets = draft!.ops.filter((op) => op.op === 'set');
+    expect(sets.length).toBe(pack.pack.entities.filter((e) => e.kind === 'solution').length);
+    expect(sets.every((op) => op.op === 'set' && op.values.rung !== 'eliminate')).toBe(true);
+    const creates = draft!.ops.filter((op) => op.op === 'create' && op.entity.kind === 'solution' && op.entity.rung === 'eliminate');
+    expect(creates.length).toBeGreaterThan(0);
+    expect(doneIds(allResults(applyTaskOps(ctx, draft!.ops).ctx)).has('sol-ladder')).toBe(true);
   });
 
   it('never replaces a field a person wrote, even when the check calls it vague', async () => {

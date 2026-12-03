@@ -193,6 +193,7 @@ export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 
         return (
           <Field key={f.key} label={t(f.label)}>
             <Select value={String(value ?? '')} onChange={(_, d) => set(f.key, d.value)} data-testid={testId}>
+              {f.optional && <option value="">{t('entry.none')}</option>}
               {f.options.map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
             </Select>
           </Field>

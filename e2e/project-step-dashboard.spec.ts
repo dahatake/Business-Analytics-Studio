@@ -47,6 +47,32 @@ test.describe('step dashboard', () => {
     expect(await scan(page)).toEqual([]);
   });
 
+  for (const lang of ['ja', 'en'] as const) {
+    test(`FR-398: the solution step shows each issue through the selection order with feasibility and one recommendation (${lang})`, async ({ page }) => {
+      await go(page, '/step?step=solution', lang);
+      const ladder = page.getByTestId('ck-ladder');
+      await expect(ladder).toBeVisible();
+      await expect(ladder.locator('thead th').nth(2)).toHaveText(lang === 'ja' ? '① 業務をなくす' : '1. Eliminate the work');
+      await expect(page.getByTestId('ladder-summary')).toBeVisible();
+      const rows = ladder.locator('tbody tr');
+      expect(await rows.count()).toBeGreaterThan(0);
+      // Every issue with candidates recommends exactly one; each candidate shows its feasibility.
+      for (const row of await rows.all()) {
+        const n = await row.locator('[data-testid^="ladder-cand-"]').count();
+        await expect(row.getByTestId('ladder-recommended')).toHaveCount(n ? 1 : 0);
+      }
+      const sample = page.getByTestId('ladder-cand-sol-e-invoice');
+      await expect(sample).toContainText(lang === 'ja' ? '実現性 4/5' : 'Feasibility 4/5');
+      await expect(page.locator('[data-testid$="-buy"] [data-testid="ladder-cand-sol-e-invoice"]')).toHaveCount(1);
+      // The details view shows the same matrix and the rung column.
+      await page.goto('/#/step?step=solution&view=details');
+      await expect(page.getByTestId('ck-ladder')).toBeVisible();
+      await expect(page.getByTestId('sol-rung-sol-e-invoice')).toHaveText(lang === 'ja' ? '④ 既製品を買う・使う' : '4. Buy or use an existing product');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await scan(page)).toEqual([]);
+    });
+  }
+
   test('use-case references show names and open the selected use case in every dashboard section', async ({ page }) => {
     await go(page, '/step?step=tobe&view=details');
     const topIssueRefs = page.getByTestId('step-dash-top-issues').locator('[data-usecase-ref]');

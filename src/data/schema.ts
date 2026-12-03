@@ -109,6 +109,8 @@ export const Issue = z.object({
   kpiIds: z.array(z.string()),
 });
 export const Cause = z.object({ ...base, kind: z.literal('cause') });
+/** FR-395 / FR-398: the selection order of the means of a solution, from eliminating the work to sourcing it out. */
+export const SOLUTION_RUNGS = ['eliminate', 'simplify', 'mechanism', 'buy', 'lowcode', 'custom', 'external'] as const;
 export const Solution = z.object({
   ...base, kind: z.literal('solution'),
   issueIds: z.array(z.string()).min(1),
@@ -116,6 +118,11 @@ export const Solution = z.object({
   msProducts: z.array(z.string()),
   /** FR-394: why each product fits: which capability acts on which issue, cause or KPI (one line per product). */
   msProductReason: LText.optional(),
+  /** FR-398: the rung of the selection order this candidate stands on, why (for "eliminate": the tests, what stops, the stop trial; otherwise why the earlier rungs do not solve it), and how feasible it is (1-5) with the reason. */
+  rung: z.enum(SOLUTION_RUNGS).optional(),
+  rungReason: LText.optional(),
+  feasibility: z.number().min(1).max(5).optional(),
+  feasibilityReason: LText.optional(),
   /** Optional: unknown until an internal document states it (a hypothesis until then). */
   costJpy: z.number().positive().optional(),
   annualBenefitJpy: z.number().positive().optional(),

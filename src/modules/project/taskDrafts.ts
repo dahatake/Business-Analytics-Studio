@@ -40,6 +40,7 @@ import {
   unsupportedNumbers, valueBasis, type EntityDraft, type RepairOption, type ResolutionInput, type ResolutionTransport,
 } from './taskResolution.ts';
 import { buildSolutionDoc } from './solutionDocs.ts';
+import { byLadder, ELIMINATION_TESTS, isRung, RUNG_TYPES, RUNGS, rungKey, testKey, type EliminationTest, type Rung } from './solutionLadder.ts';
 
 type Audience = 'internal' | 'external';
 
@@ -691,26 +692,175 @@ const BiText = z.object({ ja: z.string().trim().min(1).max(400), en: z.string().
 const BiLong = z.object({ ja: z.string().trim().min(1).max(2000), en: z.string().trim().min(1).max(2000) });
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-/* New solutions for pursued issues that have none (sol-issues): Copilot's hypothesis, else BAS's rule. */
+/* ---------- FR-398: solution candidates in the selection order ---------- */
+
+type Bi = { ja: string; en: string };
+
+/** One candidate as drafted: its rung, why that rung, how feasible, and (buy / low-code / custom only) the products. */
+interface LadderCandidate {
+  rung: Rung;
+  name: Bi;
+  description: Bi;
+  rungReason: Bi;
+  feasibility?: number;
+  feasibilityReason?: Bi;
+  products: ProductPick[];
+}
+
+/** At most this many candidates per issue, of which at most this many eliminate work (each stopping different work). */
+const MAX_CANDIDATES = 6;
+const MAX_ELIMINATE = 3;
+const PRODUCT_RUNGS: readonly Rung[] = ['buy', 'lowcode', 'custom'];
+
+const LADDER_RULES: readonly string[] = [
+  'FR-398: diagnose first: read each issue\'s causes in Facts, then walk the selection order from the first rung and propose 2-6 candidate solutions, each standing on exactly one rung: "eliminate" (stop the work or the output), "simplify" (cut, merge, reorder and standardise steps, inputs and rules), "mechanism" (change the environment so the error cannot happen: defaults, forcing functions, layout, equipment, policy), "buy" (an existing product used as is, including Microsoft 365 Copilot with a prompt), "lowcode" (low-code, workflow or an AI agent configured on a platform), "custom" (software built for this), "external" (an outside partner does it).',
+  'Eliminate first and hardest: break the issue into the reports, approvals, checks, hand-offs, re-keying, meetings and inquiries around it, and propose a separate "eliminate" candidate for each one that could stop (up to 3). Each answers every test in "tests" from Facts, marked "(仮説)" / "(assumption)" when inferred: "consumer" (who uses the output and for which decision), "stop" (what would happen if it stopped tomorrow), "mandate" (law, regulation or contract that requires it, or "none found"), "failureDemand" (how much of it exists only because something earlier failed: rework, inquiries, corrections), "duplicate" (where the same data or check is already made); "remove" names the work that stops; "verify" is the time-boxed stop trial (with whom, what to watch) or the clause that mandates it.',
+  'When no work around the issue can stop, give "noEliminate": why, in both languages, citing Facts (for example the law or contract that requires it). Still try "simplify" and "mechanism" before buying or building.',
+  'Every candidate on a later rung gives "rungReason" in both languages: what part of the issue it solves and why the earlier rungs, above all eliminating the work, do not solve that part.',
+  '"feasibility" is an integer 1-5 (5: can start next week with today\'s people, budget, rules and systems; 3: needs a decision and a few months; 1: needs a change the organisation cannot make within a year) with "feasibilityReason" in both languages citing Facts. Rate honestly: a hard elimination stays a candidate with a low score, it is not dropped.',
+  '"name" and "description" in both Japanese and English; the description starts with 【仮説】 / [Hypothesis] and names the cause it acts on. Dialogue, meetings or training alone are never a candidate.',
+  'FR-394: only candidates on "buy", "lowcode" or "custom" give "products": 1-3 Microsoft products, each "name" written exactly as in "Microsoft products" (current official names; never any other product), and a "reason" in both languages that says which capability acts on which issue, cause or KPI of Facts and why. Choose by the mechanism of the cause, not by popularity.',
+];
+
+const LADDER_EXAMPLE = {
+  issueId: 'issue id',
+  candidates: [
+    {
+      rung: 'eliminate', name: { ja: '名前', en: 'Name' }, description: { ja: '【仮説】説明', en: '[Hypothesis] Description' },
+      tests: { consumer: '...', stop: '...', mandate: '...', failureDemand: '...', duplicate: '...' }, remove: ['work that stops'], verify: 'stop trial',
+      feasibility: 3, feasibilityReason: { ja: '理由', en: 'Reason' },
+    },
+    {
+      rung: 'buy', name: { ja: '名前', en: 'Name' }, description: { ja: '【仮説】説明', en: '[Hypothesis] Description' },
+      rungReason: { ja: '前の段で解けない理由', en: 'Why the earlier rungs do not solve it' }, feasibility: 4, feasibilityReason: { ja: '理由', en: 'Reason' },
+      products: [{ name: 'catalog name', reason: { ja: '機能 → 課題・原因・KPI への作用と理由', en: 'capability → effect on the issue, cause or KPI, and why' } }],
+    },
+  ],
+  noEliminate: { ja: 'なくせない理由（なくす案があるときは省く）', en: 'Why no work can stop (omit when there is an eliminate candidate)' },
+};
+
+const CandidateInput = z.object({
+  rung: z.string(), name: BiText, description: BiLong,
+  rungReason: BiLong.optional(),
+  tests: z.record(z.string(), z.string()).optional(), remove: z.array(z.string()).max(12).optional(), verify: z.string().max(2000).optional(),
+  feasibility: z.number(), feasibilityReason: BiLong,
+  products: z.array(z.unknown()).max(6).optional(),
+});
+
+/** The reason of an "eliminate" candidate: the five tests, the work that stops and the stop trial, labelled in both languages. */
+function eliminateReason(tests: Record<EliminationTest, string>, remove: readonly string[], verify: string): Bi {
+  return both((l) => [
+    ...ELIMINATION_TESTS.map((t) => `${tr(l, testKey(t))}: ${tests[t]}`),
+    `${tr(l, 'sol.ladder.remove')}: ${remove.join(tr(l, 'sol.ladder.sep'))}`,
+    `${tr(l, 'sol.ladder.verify')}: ${verify}`,
+  ].join('\n'));
+}
+
+/** Copilot's candidate when it holds: a known rung, a feasibility of 1-5, every reason given and grounded, and for "eliminate" every test answered. */
+function parseCandidate(raw: unknown, evidence: string): LadderCandidate | null {
+  const parsed = parseModelOutput(CandidateInput, raw);
+  if (!parsed.success) return null;
+  const c = parsed.data;
+  const rung = c.rung.trim();
+  if (!isRung(rung) || !Number.isInteger(c.feasibility) || c.feasibility < 1 || c.feasibility > 5) return null;
+  let rungReason: Bi;
+  if (rung === 'eliminate') {
+    const tests = Object.fromEntries(ELIMINATION_TESTS.map((t) => [t, (c.tests?.[t] ?? '').trim()])) as Record<EliminationTest, string>;
+    const remove = (c.remove ?? []).map((s) => s.trim()).filter(Boolean);
+    const verify = (c.verify ?? '').trim();
+    if (ELIMINATION_TESTS.some((t) => !tests[t]) || !remove.length || !verify) return null;
+    rungReason = eliminateReason(tests, remove, verify);
+  } else {
+    if (!c.rungReason) return null;
+    rungReason = c.rungReason;
+  }
+  const texts = [c.name, c.description, rungReason, c.feasibilityReason].flatMap((x) => [x.ja, x.en]).join('\n');
+  if (!grounded(texts, evidence)) return null;
+  return {
+    rung, name: c.name, description: c.description, rungReason, feasibility: c.feasibility, feasibilityReason: c.feasibilityReason,
+    products: PRODUCT_RUNGS.includes(rung) ? copilotProducts(c.products ?? [], evidence) : [],
+  };
+}
+
+/** Copilot's candidates for one issue: valid ones only, at most three that eliminate work, in the selection order. */
+function ladderCandidates(items: unknown[], evidence: string): { candidates: LadderCandidate[] } {
+  const candidates: LadderCandidate[] = [];
+  for (const raw of items) {
+    const c = parseCandidate(raw, evidence);
+    if (!c) continue;
+    if (c.rung === 'eliminate' && candidates.filter((x) => x.rung === 'eliminate').length >= MAX_ELIMINATE) continue;
+    if (candidates.some((x) => x.rung === c.rung && x.name.ja === c.name.ja)) continue;
+    candidates.push(c);
+  }
+  const ordered = candidates.map((c, i) => ({ ...c, id: String(i).padStart(2, '0'), issueIds: [] })).sort(byLadder).slice(0, MAX_CANDIDATES);
+  return { candidates: ordered };
+}
+
+/** BAS's labelled eliminate candidate: the tests left as questions to ask and a stop trial, so the eliminate rung is never skipped. */
+function ruleEliminate(issue: EntityOf<'issue'>): LadderCandidate {
+  const ask = both((l) => tr(l, 'dlv.td.ruleEliminateAsk'));
+  return {
+    rung: 'eliminate',
+    name: both((l) => tr(l, 'dlv.td.ruleEliminateName', { issue: issue.name[l] })),
+    description: both((l) => tr(l, 'dlv.td.ruleEliminateDesc', { issue: issue.name[l] })),
+    rungReason: both((l) => [
+      ...ELIMINATION_TESTS.map((t) => `${tr(l, testKey(t))}: ${ask[l]}`),
+      `${tr(l, 'sol.ladder.remove')}: ${tr(l, 'dlv.td.ruleEliminateRemove')}`,
+      `${tr(l, 'sol.ladder.verify')}: ${tr(l, 'dlv.td.ruleEliminateVerify')}`,
+    ].join('\n')),
+    products: [],
+  };
+}
+
+/** The rung BAS's rule gives a solution that has none: the type a person chose, else what the solution carries (never "eliminate"). */
+function ruleRung(ctx: CheckContext, solution: EntityOf<'solution'>): Rung {
+  const type = ctx.strategy?.types[solution.id]?.type;
+  if (type) return RUNGS.find((r) => r !== 'eliminate' && RUNG_TYPES[r].includes(type)) ?? 'simplify';
+  return solution.msProducts.length ? 'buy' : solution.world === 'digital' ? 'lowcode' : 'simplify';
+}
+
+const ruleRungReason = (rung: Rung) => both((l) => tr(l, 'dlv.td.ruleRungReason', { rung: tr(l, rungKey(rung)) }));
+const withNoEliminate = (reason: Bi, why: Bi | undefined): Bi =>
+  (why ? both((l) => `${tr(l, 'sol.ladder.noEliminate')}: ${why[l]}\n${reason[l]}`) : reason);
+
+/** A candidate as a new solution entity of the issue (eliminate, simplify and mechanism change the work itself, not a system). */
+function candidateEntity(input: TaskDraftInput, issue: EntityOf<'issue'>, id: string, c: LadderCandidate, products: ProductPick[]): Entity {
+  const digital = PRODUCT_RUNGS.includes(c.rung);
+  return Entity.parse({
+    id, kind: 'solution', world: digital ? 'digital' : 'real', type: digital ? 'system' : 'operation',
+    classification: issue.classification, author: 'ai', sourceIds: sourcesOf(input.ctx, issue.sourceIds),
+    name: c.name, description: c.description,
+    issueIds: [issue.id], kpiIds: issue.kpiIds.filter((k) => input.ctx.pack.byId.get(k)?.kind === 'kpi'),
+    msProducts: products.map((p) => p.name), ...(products.length ? { msProductReason: productReasonText(products) } : {}),
+    rung: c.rung, rungReason: c.rungReason,
+    ...(c.feasibility ? { feasibility: c.feasibility } : {}), ...(c.feasibilityReason ? { feasibilityReason: c.feasibilityReason } : {}),
+  });
+}
+
+/**
+ * FR-398: new solution candidates for pursued issues that have none (sol-issues): Copilot walks the selection order and
+ * drafts several candidates per issue, as many that eliminate work as Facts support, each with its rung, reason and
+ * feasibility. BAS's labelled rule always adds an eliminate candidate (a stop trial) unless Copilot said why none exists.
+ */
 async function solutionsDraft(input: TaskDraftInput, ai: TaskAi | null, result: TodoResult): Promise<Draft | null> {
   const ids = (result.outcome?.refs ?? []).flatMap((r) => (r.type === 'entity' ? [r.id] : []));
   const issues = ids.map((id) => input.ctx.pack.byId.get(id)).filter((e): e is EntityOf<'issue'> => e?.kind === 'issue' && entityVisible(input.ctx, input.audience)(e));
   if (!issues.length) return null;
   const evidence = JSON.stringify(facts(input.ctx, input.audience, input.lang));
-  const answers = new Map<string, { name: Localizable; description: Localizable; products: ProductPick[] }>();
+  const answers = new Map<string, { candidates: LadderCandidate[]; noEliminate?: Bi }>();
   let notice: string | undefined;
   try {
-    const raw = await askJson(ai, request(input, [
-      'For each issue in "Issues" propose one solution that addresses it, as a hypothesis grounded in Facts: "name" and "description" in both Japanese and English; the description starts with 【仮説】 / [Hypothesis] and says which cause it acts on.',
-      'FR-395: choose the means in the selection order: first eliminate the work (who uses its output, what happens if it stops, whether law or contract requires it, how much of it is failure demand or duplication), then simplify and standardise, then change the environment or a mechanism, and only then buy, build with low-code or AI, build custom or source out. The description names the rung chosen and why the earlier rungs (above all eliminating the work) do not solve the issue. Dialogue or training alone is never the solution.',
-      'FR-394: also give "products": 1-3 Microsoft products, each "name" written exactly as in "Microsoft products" (current official names; never any other product), and a "reason" in both languages that says which capability of that product acts on which issue, cause or KPI of Facts and why that changes it. Choose by the mechanism of the cause, not by popularity.',
-    ], { items: [{ issueId: 'issue id', name: { ja: '名前', en: 'Name' }, description: { ja: '【仮説】説明', en: '[Hypothesis] Description' }, products: [{ name: 'catalog name', reason: { ja: '機能 → 課題・原因・KPI への作用と理由', en: 'capability → effect on the issue, cause or KPI, and why' } }] }] },
-    { Issues: issues.map((i) => i.id), 'Microsoft products': productCatalog(input.lang), Facts: JSON.parse(evidence) }));
+    const raw = await askJson(ai, request(input, [...LADDER_RULES], { items: [LADDER_EXAMPLE] },
+      { Issues: issues.map((i) => i.id), 'Microsoft products': productCatalog(input.lang), Facts: JSON.parse(evidence) }));
+    const Item = z.object({ issueId: z.string(), candidates: z.array(z.unknown()).max(12), noEliminate: BiLong.optional() });
     for (const item of parseModelOutputOrThrow(z.object({ items: z.array(z.unknown()) }), raw).items) {
-      const parsed = parseModelOutput(z.object({ issueId: z.string(), name: BiText, description: BiLong, products: z.array(z.unknown()).max(6).optional() }), item);
+      const parsed = parseModelOutput(Item, item);
       if (!parsed.success || !issues.some((i) => i.id === parsed.data.issueId)) continue;
-      if (!grounded(`${parsed.data.name.ja}\n${parsed.data.name.en}\n${parsed.data.description.ja}\n${parsed.data.description.en}`, evidence)) continue;
-      answers.set(parsed.data.issueId, { name: parsed.data.name, description: parsed.data.description, products: copilotProducts(parsed.data.products ?? [], evidence) });
+      const { candidates } = ladderCandidates(parsed.data.candidates, evidence);
+      if (!candidates.length) continue;
+      const why = parsed.data.noEliminate;
+      const noEliminate = why && grounded(`${why.ja}\n${why.en}`, evidence) ? why : undefined;
+      answers.set(parsed.data.issueId, { candidates, ...(noEliminate ? { noEliminate } : {}) });
     }
   } catch (value) {
     if (ai?.aborted()) throw value;
@@ -720,23 +870,125 @@ async function solutionsDraft(input: TaskDraftInput, ai: TaskAi | null, result: 
   const taken = (id: string) => input.ctx.pack.byId.has(id) || reserved.has(id);
   const ops: TaskOp[] = [];
   const states: Record<string, DataState> = {};
-  for (const issue of issues) {
-    const answer = answers.get(issue.id);
-    const id = freshId('sol', issue.id, taken);
+  const push = (issue: EntityOf<'issue'>, c: LadderCandidate, state: DataState, products: ProductPick[], productState: DataState) => {
+    const id = freshId('sol', `${issue.id}-${c.rung}`, taken);
     reserved.add(id);
     const k = ops.length;
-    states[k] = answer ? 'estimate' : 'provisional';
-    const products = answer?.products.length ? answer.products : ruleProducts(issueWording(input.ctx, issue), { subject: issue.name });
-    states[`${k}.products`] = answer?.products.length ? 'estimate' : 'provisional';
-    ops.push({ op: 'create', entity: Entity.parse({
-      id, kind: 'solution', world: 'digital', type: 'system', classification: issue.classification, author: 'ai', sourceIds: sourcesOf(input.ctx, issue.sourceIds),
-      name: answer?.name ?? both((l) => tr(l, 'dlv.td.ruleSolutionName', { issue: issue.name[l] })),
-      description: answer?.description ?? both((l) => tr(l, 'dlv.td.ruleSolutionDesc', { issue: issue.name[l] })),
-      issueIds: [issue.id], kpiIds: issue.kpiIds.filter((k) => input.ctx.pack.byId.get(k)?.kind === 'kpi'),
-      msProducts: products.map((p) => p.name), msProductReason: productReasonText(products),
-    }) });
+    states[k] = state;
+    states[`${k}.rung`] = state;
+    if (products.length) states[`${k}.products`] = productState;
+    ops.push({ op: 'create', entity: candidateEntity(input, issue, id, c, products) });
+  };
+  for (const issue of issues) {
+    const answer = answers.get(issue.id);
+    if (!answer) {
+      push(issue, ruleEliminate(issue), 'provisional', [], 'provisional');
+      const rung: Rung = 'buy';
+      const products = ruleProducts(issueWording(input.ctx, issue), { subject: issue.name });
+      push(issue, {
+        rung, products,
+        name: both((l) => tr(l, 'dlv.td.ruleSolutionName', { issue: issue.name[l] })),
+        description: both((l) => tr(l, 'dlv.td.ruleSolutionDesc', { issue: issue.name[l] })),
+        rungReason: ruleRungReason(rung),
+      }, 'provisional', products, 'provisional');
+      continue;
+    }
+    const eliminates = answer.candidates.some((c) => c.rung === 'eliminate');
+    if (!eliminates && !answer.noEliminate) push(issue, ruleEliminate(issue), 'provisional', [], 'provisional');
+    answer.candidates.forEach((c, i) => {
+      const first = !eliminates && i === 0;
+      const candidate = first ? { ...c, rungReason: withNoEliminate(c.rungReason, answer.noEliminate) } : c;
+      const rule = PRODUCT_RUNGS.includes(c.rung) && !c.products.length;
+      const products = rule ? ruleProducts(issueWording(input.ctx, issue), { subject: issue.name }) : c.products;
+      push(issue, candidate, 'estimate', products, rule ? 'provisional' : 'estimate');
+    });
   }
-  return { ops, states, rationale: tr(input.lang, 'dlv.td.solutionsWhy'), ...(notice ? { notice } : answers.size < issues.length && ai ? { notice: tr(input.lang, 'dlv.td.ruleFilled', { n: issues.length - answers.size }) } : {}) };
+  const ruled = issues.length - answers.size;
+  return { ops, states, rationale: tr(input.lang, 'dlv.td.ladderWhy'), ...(notice ? { notice } : ruled && ai ? { notice: tr(input.lang, 'dlv.td.ruleFilled', { n: ruled }) } : {}) };
+}
+
+/**
+ * FR-398 (sol-ladder): issues whose candidates are not yet judged by the selection order. Copilot places each unjudged
+ * solution on its rung with the reason and feasibility and adds eliminate candidates where none exists; BAS's labelled rule
+ * does both when Copilot cannot.
+ */
+async function ladderDraft(input: TaskDraftInput, ai: TaskAi | null, result: TodoResult): Promise<Draft | null> {
+  const ids = (result.outcome?.refs ?? []).flatMap((r) => (r.type === 'entity' ? [r.id] : []));
+  const show = entityVisible(input.ctx, input.audience);
+  const issues = ids.map((id) => input.ctx.pack.byId.get(id)).filter((e): e is EntityOf<'issue'> => e?.kind === 'issue' && show(e));
+  if (!issues.length) return null;
+  const all = input.ctx.pack.pack.entities.filter((e): e is EntityOf<'solution'> => e.kind === 'solution');
+  const open = (s: EntityOf<'solution'>) => !s.rung || !s.rungReason;
+  const subjects = issues.map((issue) => {
+    const mine = all.filter((s) => s.issueIds.includes(issue.id));
+    return { issue, unjudged: mine.filter(open).filter(show), eliminates: mine.some((s) => s.rung === 'eliminate') };
+  });
+  const evidence = JSON.stringify(facts(input.ctx, input.audience, input.lang));
+  const placed = new Map<string, { rung: Rung; rungReason: Bi; feasibility: number; feasibilityReason: Bi }>();
+  const answers = new Map<string, { candidates: LadderCandidate[]; noEliminate?: Bi }>();
+  let notice: string | undefined;
+  try {
+    const raw = await askJson(ai, request(input, [
+      ...LADDER_RULES,
+      'For each item of "Issues": "classify" places every id in "unjudged" on one rung with "rungReason" and "feasibility" / "feasibilityReason" as above ("eliminate" only when the solution stops work; then "tests", "remove" and "verify" too). "candidates" adds new candidates only where "needEliminate" is true: eliminate candidates first, as many as Facts support (up to 3).',
+    ], { items: [{ ...LADDER_EXAMPLE, classify: [{ solutionId: 'solution id', rung: 'simplify', rungReason: { ja: '理由', en: 'Reason' }, feasibility: 3, feasibilityReason: { ja: '理由', en: 'Reason' } }] }] }, {
+      Issues: subjects.map((s) => ({ issueId: s.issue.id, unjudged: s.unjudged.map((x) => x.id), needEliminate: !s.eliminates })),
+      'Microsoft products': productCatalog(input.lang), Facts: JSON.parse(evidence),
+    }));
+    const Item = z.object({ issueId: z.string(), classify: z.array(z.unknown()).max(20).optional(), candidates: z.array(z.unknown()).max(12).optional(), noEliminate: BiLong.optional() });
+    for (const item of parseModelOutputOrThrow(z.object({ items: z.array(z.unknown()) }), raw).items) {
+      const parsed = parseModelOutput(Item, item);
+      const subject = parsed.success ? subjects.find((s) => s.issue.id === parsed.data.issueId) : undefined;
+      if (!parsed.success || !subject) continue;
+      for (const c of parsed.data.classify ?? []) {
+        const solutionId = parseModelOutput(z.object({ solutionId: z.string() }), c);
+        const target = solutionId.success ? subject.unjudged.find((s) => s.id === solutionId.data.solutionId) : undefined;
+        const candidate = target ? parseCandidate({ name: { ja: '-', en: '-' }, description: { ja: '-', en: '-' }, ...(c as object) }, evidence) : null;
+        if (target && candidate) placed.set(target.id, { rung: candidate.rung, rungReason: candidate.rungReason, feasibility: candidate.feasibility!, feasibilityReason: candidate.feasibilityReason! });
+      }
+      if (!subject.eliminates) {
+        const { candidates } = ladderCandidates(parsed.data.candidates ?? [], evidence);
+        const why = parsed.data.noEliminate;
+        const noEliminate = why && grounded(`${why.ja}\n${why.en}`, evidence) ? why : undefined;
+        answers.set(subject.issue.id, { candidates: candidates.filter((c) => c.rung === 'eliminate'), ...(noEliminate ? { noEliminate } : {}) });
+      }
+    }
+  } catch (value) {
+    if (ai?.aborted()) throw value;
+    if (ai) notice = tr(input.lang, 'dlv.td.copilotFailed', { detail: errorOf(value, input.lang) });
+  }
+  const reserved = new Set<string>();
+  const taken = (id: string) => input.ctx.pack.byId.has(id) || reserved.has(id);
+  const ops: TaskOp[] = [];
+  const states: Record<string, DataState> = {};
+  let ruled = 0;
+  for (const { issue, unjudged, eliminates } of subjects) {
+    const answer = answers.get(issue.id);
+    for (const s of unjudged) {
+      const done = placed.get(s.id);
+      const rung = done?.rung ?? ruleRung(input.ctx, s);
+      const reason = done?.rungReason ?? ruleRungReason(rung);
+      states[ops.length] = done ? 'estimate' : 'provisional';
+      if (!done) ruled += 1;
+      ops.push({ op: 'set', entityId: s.id, values: {
+        rung, rungReason: eliminates || answer?.candidates.length ? reason : withNoEliminate(reason, answer?.noEliminate),
+        ...(done ? { feasibility: done.feasibility, feasibilityReason: done.feasibilityReason } : {}),
+      } });
+    }
+    if (eliminates) continue;
+    const candidates = answer?.candidates.length ? answer.candidates : answer?.noEliminate ? [] : [ruleEliminate(issue)];
+    for (const c of candidates) {
+      const id = freshId('sol', `${issue.id}-${c.rung}`, taken);
+      reserved.add(id);
+      const k = ops.length;
+      const state: DataState = answer?.candidates.length ? 'estimate' : 'provisional';
+      states[k] = state;
+      states[`${k}.rung`] = state;
+      ops.push({ op: 'create', entity: candidateEntity(input, issue, id, c, []) });
+    }
+  }
+  if (!ops.length) return null;
+  return { ops, states, rationale: tr(input.lang, 'dlv.td.ladderWhy'), ...(notice ? { notice } : ruled && ai ? { notice: tr(input.lang, 'dlv.td.ruleFilled', { n: ruled }) } : {}) };
 }
 
 /** The issue in its own words with its causes and KPIs: what a rule product pick reads (both languages). */
@@ -979,7 +1231,9 @@ function gapDraft(input: TaskDraftInput, result: TodoResult): Draft | null {
     return null;
   } else if (todoId === 'sol-type') {
     for (const solution of solutions()) {
-      if (!ctx.strategy?.types[solution.id]) add({ op: 'solutionType', solutionId: solution.id, type: solution.msProducts.length ? 'digital' : solution.world === 'digital' ? 'digital' : 'process' });
+      // FR-398: a candidate on a rung ends in that rung's first type (eliminate and simplify → process).
+      const type = solution.rung ? RUNG_TYPES[solution.rung][0]! : solution.msProducts.length || solution.world === 'digital' ? 'digital' : 'process';
+      if (!ctx.strategy?.types[solution.id]) add({ op: 'solutionType', solutionId: solution.id, type });
     }
   } else if (todoId === 'sol-contribution') {
     const show = entityVisible(ctx, input.audience);
@@ -1147,8 +1401,8 @@ function gapDraft(input: TaskDraftInput, result: TodoResult): Draft | null {
   return ops.length ? { ops, states, rationale: tr(input.lang, 'dlv.td.gapWhy') } : null;
 }
 
-const RESOLVERS_BY_ID: Record<string, 'qualify' | 'decision' | 'solutions' | 'plan' | 'kpiValues'> = {
-  'asis-qualify': 'qualify', 'define-decision': 'decision', 'plan-decision': 'decision', 'sol-issues': 'solutions',
+const RESOLVERS_BY_ID: Record<string, 'qualify' | 'decision' | 'solutions' | 'ladder' | 'plan' | 'kpiValues'> = {
+  'asis-qualify': 'qualify', 'define-decision': 'decision', 'plan-decision': 'decision', 'sol-issues': 'solutions', 'sol-ladder': 'ladder',
   'plan-coverage': 'plan', 'plan-schedule': 'plan', 'plan-owner': 'plan', 'asis-baseline': 'kpiValues', 'kpi-direction': 'kpiValues',
 };
 const GAP_TASKS = new Set([
@@ -1174,6 +1428,7 @@ export async function draftTask(input: TaskDraftInput, ai: TaskAi | null): Promi
     if (kind === 'qualify') draft = await qualifyDraft(input, ai);
     else if (kind === 'decision') draft = await decisionDraft(input, ai);
     else if (kind === 'solutions') draft = await solutionsDraft(input, ai, result);
+    else if (kind === 'ladder') draft = await ladderDraft(input, ai, result);
     else if (kind === 'plan') draft = await planDraft(input, ai);
     else if (kind === 'kpiValues') draft = kpiValuesDraft(input, result);
     else if (GAP_TASKS.has(input.todoId)) draft = gapDraft(input, result);
@@ -1238,6 +1493,14 @@ export async function draftAllTasks(
 
 export interface DraftLine { key: string; text: string; state: DataState }
 
+/** FR-398: a candidate's rung with its reason and feasibility, as the review shows it. */
+function rungLine(s: { rung?: Rung; rungReason?: Localizable; feasibility?: number; feasibilityReason?: Localizable }, lang: Lang): string {
+  const out = [`${tr(lang, 'field.rung')}: ${s.rung ? tr(lang, rungKey(s.rung)) : '—'}`];
+  if (s.rungReason) out.push(loc(s.rungReason, lang));
+  out.push(s.feasibility ? `${tr(lang, 'sol.ladder.panel.feasibility', { n: s.feasibility })}${s.feasibilityReason ? `: ${loc(s.feasibilityReason, lang)}` : ''}` : tr(lang, 'sol.ladder.panel.feasibilityUnknown'));
+  return out.join('\n');
+}
+
 /** The draft as reviewable lines, each with the state of its value (shown with an icon and a label, never colour alone). */
 export function draftLines(draft: TaskDraft, ctx: CheckContext, lang: Lang): DraftLine[] {
   const lines: DraftLine[] = [];
@@ -1256,12 +1519,16 @@ export function draftLines(draft: TaskDraft, ctx: CheckContext, lang: Lang): Dra
       } else if (e.kind === 'initiative') {
         lines.push({ key: `${k}.start`, text: `${tr(lang, 'dlv.td.start')}: ${e.start} – ${e.end}`, state: state(`${k}.start`) });
         if (e.ownerRole) lines.push({ key: `${k}.owner`, text: `${tr(lang, 'dlv.resolve.human.ownerId')}: ${loc(e.ownerRole, lang)}`, state: state(`${k}.owner`) });
-      } else if (e.kind === 'solution' && e.msProducts.length) {
+      } else if (e.kind === 'solution') {
+        if (e.rung) lines.push({ key: `${k}.rung`, text: rungLine(e, lang), state: state(`${k}.rung`) });
+        if (!e.msProducts.length) return;
         lines.push({ key: `${k}.products`, text: `${tr(lang, 'field.msProducts')}: ${e.msProducts.join(', ')}`, state: state(`${k}.products`) });
         if (e.msProductReason) lines.push({ key: `${k}.productReason`, text: `${tr(lang, 'field.msProductReason')}: ${loc(e.msProductReason, lang)}`, state: state(`${k}.products`) });
       }
     } else if (op.op === 'link') {
       lines.push({ key: k, text: tr(lang, `dlv.td.line.link.${op.field}`, { from: name(ctx, op.entityId, lang), to: draft.ops.some((o) => o.op === 'create' && o.entity.id === op.relatedId) ? loc((draft.ops.find((o) => o.op === 'create' && o.entity.id === op.relatedId) as { entity: Entity }).entity.name, lang) : name(ctx, op.relatedId, lang) }), state: state(k) });
+    } else if (op.op === 'set' && typeof op.values.rung === 'string' && isRung(op.values.rung)) {
+      lines.push({ key: k, text: `${name(ctx, op.entityId, lang)}\n${rungLine(op.values as Parameters<typeof rungLine>[0], lang)}`, state: state(k) });
     } else if (op.op === 'set') {
       const values = Object.entries(op.values).map(([f, v]) => `${f}: ${typeof v === 'object' && v ? loc(v as Localizable, lang) : String(v)}`).join(' / ');
       lines.push({ key: k, text: tr(lang, 'dlv.td.line.set', { name: name(ctx, op.entityId, lang), values }), state: state(k) });

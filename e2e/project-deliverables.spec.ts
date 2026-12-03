@@ -119,7 +119,7 @@ test.describe('FR-387 task approvals', () => {
         count += 1;
       }
     }
-    expect(count).toBe(45);
+    expect(count).toBe(46);
   });
 
   test('every task input link opens its destination', async ({ page }) => {
@@ -138,7 +138,7 @@ test.describe('FR-387 task approvals', () => {
         count += 1;
       }
     }
-    expect(count).toBe(45);
+    expect(count).toBe(46);
   });
 
   for (const lang of ['ja', 'en'] as const) {

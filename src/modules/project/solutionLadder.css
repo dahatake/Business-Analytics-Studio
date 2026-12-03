@@ -1,0 +1,11 @@
+/* FR-398: the selection order matrix. Fluent 2 tokens only; the "eliminate" column is the one read first. */
+
+.ladder-summary { margin: 0 0 var(--spacingVerticalS); font-weight: var(--fontWeightSemibold); }
+.ladder-table th, .ladder-table td { vertical-align: top; min-width: 120px; }
+.ladder-table .ladder-cause-col { min-width: 140px; }
+.ladder-table .ladder-eliminate { background: var(--colorPaletteGreenBackground1); min-width: 180px; }
+.ladder-table thead .ladder-eliminate { border-top: 3px solid var(--colorPaletteGreenBorder2); }
+.ladder-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--spacingVerticalS); }
+.ladder-cand { display: grid; gap: var(--spacingVerticalXXS); }
+.ladder-cand[data-recommended] { padding-inline-start: var(--spacingHorizontalXS); border-inline-start: 3px solid var(--colorBrandStroke1); }
+.ladder-badges { display: flex; flex-wrap: wrap; gap: var(--spacingHorizontalXS); }

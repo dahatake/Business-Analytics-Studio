@@ -554,7 +554,7 @@ export const dlvJa = {
   'dlv.todo.plan-approve.why': '承認は人にしか確かめられないため、確認した人と日付を残します。',
 
   'dlv.r.issuesWithoutSolution': '解決策のない課題が {n} 件あります',
-  'dlv.r.ladderNotWalked': '選ぶ順序の段と理由がない解決策候補を持つ課題が {n} 件あります',
+  'dlv.r.ladderNotWalked': '選ぶ順序の段と理由がない解決策候補を持つ課題、または業務をなくす案もなくせない理由もない課題が {n} 件あります',
   'dlv.r.ladderWalked': '取り組む {n} 件の課題すべてを選ぶ順序で判断しました（業務をなくす案 {eliminate} 件）',
   'dlv.r.allIssuesSolved': '{n} 件の課題すべてに解決策があります',
   'dlv.r.pursuedIssuesSolved': '取り組む {n} 件の課題すべてに解決策があります（取り組まないと判断した {out} 件を除く）',

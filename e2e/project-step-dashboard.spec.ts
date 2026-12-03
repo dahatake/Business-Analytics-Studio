@@ -64,6 +64,10 @@ test.describe('step dashboard', () => {
       const sample = page.getByTestId('ladder-cand-sol-e-invoice');
       await expect(sample).toContainText(lang === 'ja' ? '実現性 4/5' : 'Feasibility 4/5');
       await expect(page.locator('[data-testid$="-buy"] [data-testid="ladder-cand-sol-e-invoice"]')).toHaveCount(1);
+      // No issue skips "eliminate" silently: the sample issues state why their work cannot stop.
+      const cashEliminate = page.locator('[data-testid="ladder-row-issue-cash"] [data-testid="ladder-cell-issue-cash-eliminate"]');
+      await expect(cashEliminate.getByTestId('ladder-no-eliminate-stated')).toHaveText(lang === 'ja' ? 'なくせない理由を記載済み' : 'Reason it cannot be eliminated is recorded');
+      await expect(ladder.getByTestId('ladder-no-eliminate')).toHaveCount(0);
       // The details view shows the same matrix and the rung column.
       await page.goto('/#/step?step=solution&view=details');
       await expect(page.getByTestId('ck-ladder')).toBeVisible();

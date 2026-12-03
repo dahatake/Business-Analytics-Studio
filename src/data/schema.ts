@@ -121,7 +121,7 @@ export const Solution = z.object({
   /** FR-398: the rung of the selection order this candidate stands on, why (for "eliminate": the tests, what stops, the stop trial; otherwise why the earlier rungs do not solve it), and how feasible it is (1-5) with the reason. */
   rung: z.enum(SOLUTION_RUNGS).optional(),
   rungReason: LText.optional(),
-  feasibility: z.number().min(1).max(5).optional(),
+  feasibility: z.number().int().min(1).max(5).optional(),
   feasibilityReason: LText.optional(),
   /** Optional: unknown until an internal document states it (a hypothesis until then). */
   costJpy: z.number().positive().optional(),

@@ -48,14 +48,29 @@ interface Candidate { id: string; issueIds: readonly string[]; rung?: Rung; rung
 
 const reasoned = (s: Candidate) => !!s.rung && !!s.rungReason && !!(s.rungReason.ja.trim() || s.rungReason.en.trim());
 
+/** FR-398: the reason states why the work cannot be eliminated, labelled as `withNoEliminate` writes it ("業務をなくせない理由: …"). */
+export function statesNoEliminate(reason: { ja: string; en: string } | undefined): boolean {
+  if (!reason) return false;
+  return (['ja', 'en'] as const).some((l) => {
+    const label = `${translate(l, 'sol.ladder.noEliminate')}:`;
+    return reason[l].split('\n').some((line) => line.trim().startsWith(label) && line.trim().length > label.length);
+  });
+}
+
+/** FR-398: eliminating the work was considered for the issue: a candidate eliminates it, or one states why it cannot. */
+export function eliminateConsidered(issueId: string, solutions: readonly Candidate[]): boolean {
+  const mine = solutions.filter((s) => s.issueIds.includes(issueId));
+  return mine.some((s) => s.rung === 'eliminate') || mine.some((s) => statesNoEliminate(s.rungReason));
+}
+
 /**
- * FR-398: the issue's ladder is walked when it has candidates and every one stands on a rung with the reason for it
- * (for "eliminate": the tests and the stop trial; for a later rung: why the earlier rungs, above all eliminating the
- * work, do not solve it).
+ * FR-398: the issue's ladder is walked when it has candidates, every one stands on a rung with the reason for it
+ * (for "eliminate": the tests and the stop trial; for a later rung: why the earlier rungs do not solve it), and the
+ * first rung was not skipped: a candidate eliminates work or one states why no work can stop.
  */
 export function ladderWalked(issueId: string, solutions: readonly Candidate[]): boolean {
   const mine = solutions.filter((s) => s.issueIds.includes(issueId));
-  return mine.length > 0 && mine.every(reasoned);
+  return mine.length > 0 && mine.every(reasoned) && eliminateConsidered(issueId, mine);
 }
 
 /** FR-398: candidates in the selection order (earliest rung first, then the more feasible); unclassified ones last. */

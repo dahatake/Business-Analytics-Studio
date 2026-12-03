@@ -40,7 +40,7 @@ import {
   unsupportedNumbers, valueBasis, type EntityDraft, type RepairOption, type ResolutionInput, type ResolutionTransport,
 } from './taskResolution.ts';
 import { buildSolutionDoc } from './solutionDocs.ts';
-import { byLadder, ELIMINATION_TESTS, isRung, RUNG_TYPES, RUNGS, rungKey, testKey, type EliminationTest, type Rung } from './solutionLadder.ts';
+import { byLadder, eliminateConsidered, ELIMINATION_TESTS, isRung, RUNG_TYPES, RUNGS, rungKey, testKey, type EliminationTest, type Rung } from './solutionLadder.ts';
 
 type Audience = 'internal' | 'external';
 
@@ -921,7 +921,7 @@ async function ladderDraft(input: TaskDraftInput, ai: TaskAi | null, result: Tod
   const open = (s: EntityOf<'solution'>) => !s.rung || !s.rungReason;
   const subjects = issues.map((issue) => {
     const mine = all.filter((s) => s.issueIds.includes(issue.id));
-    return { issue, unjudged: mine.filter(open).filter(show), eliminates: mine.some((s) => s.rung === 'eliminate') };
+    return { issue, mine: mine.filter(show), unjudged: mine.filter(open).filter(show), eliminates: eliminateConsidered(issue.id, mine) };
   });
   const evidence = JSON.stringify(facts(input.ctx, input.audience, input.lang));
   const placed = new Map<string, { rung: Rung; rungReason: Bi; feasibility: number; feasibilityReason: Bi }>();
@@ -962,8 +962,11 @@ async function ladderDraft(input: TaskDraftInput, ai: TaskAi | null, result: Tod
   const ops: TaskOp[] = [];
   const states: Record<string, DataState> = {};
   let ruled = 0;
-  for (const { issue, unjudged, eliminates } of subjects) {
+  for (const { issue, mine, unjudged, eliminates } of subjects) {
     const answer = answers.get(issue.id);
+    // An unjudged solution Copilot placed on "eliminate" already covers the first rung: no further eliminate candidate.
+    const considered = eliminates || unjudged.some((s) => placed.get(s.id)?.rung === 'eliminate');
+    const why = considered || answer?.candidates.length ? undefined : answer?.noEliminate;
     for (const s of unjudged) {
       const done = placed.get(s.id);
       const rung = done?.rung ?? ruleRung(input.ctx, s);
@@ -971,11 +974,20 @@ async function ladderDraft(input: TaskDraftInput, ai: TaskAi | null, result: Tod
       states[ops.length] = done ? 'estimate' : 'provisional';
       if (!done) ruled += 1;
       ops.push({ op: 'set', entityId: s.id, values: {
-        rung, rungReason: eliminates || answer?.candidates.length ? reason : withNoEliminate(reason, answer?.noEliminate),
+        rung, rungReason: withNoEliminate(reason, why),
         ...(done ? { feasibility: done.feasibility, feasibilityReason: done.feasibilityReason } : {}),
       } });
     }
-    if (eliminates) continue;
+    if (considered) continue;
+    if (why && !unjudged.length) {
+      // Every candidate is already judged: the reason no work can stop goes on the first one in the selection order.
+      const first = [...mine].sort(byLadder)[0];
+      if (first?.rung && first.rungReason) {
+        states[ops.length] = 'estimate';
+        ops.push({ op: 'set', entityId: first.id, values: { rung: first.rung, rungReason: withNoEliminate(first.rungReason, why) } });
+      }
+      continue;
+    }
     const candidates = answer?.candidates.length ? answer.candidates : answer?.noEliminate ? [] : [ruleEliminate(issue)];
     for (const c of candidates) {
       const id = freshId('sol', `${issue.id}-${c.rung}`, taken);

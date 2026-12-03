@@ -88,7 +88,9 @@ export function SolutionLadderPanel({ rows, visible }: { rows: LadderRow[]; visi
                             {here.length ? (
                               <ul className="ladder-list">{here.map((c) => <Candidate key={c.id} c={c} recommended={c.id === r.recommendedId} />)}</ul>
                             ) : col === 'eliminate'
-                              ? <Badge size="small" appearance="tint" color="warning">{t('sol.ladder.panel.noEliminate')}</Badge>
+                              ? (r.eliminateConsidered
+                                ? <Badge size="small" appearance="tint" color="informative" data-testid="ladder-no-eliminate-stated">{t('sol.ladder.panel.noEliminateStated')}</Badge>
+                                : <Badge size="small" appearance="tint" color="warning" data-testid="ladder-no-eliminate">{t('sol.ladder.panel.noEliminate')}</Badge>)
                               : <span className="muted">—</span>}
                           </td>
                         );

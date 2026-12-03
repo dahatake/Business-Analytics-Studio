@@ -499,6 +499,47 @@ describe('FR-376: drafts that resolve every open task', () => {
     expect(doneIds(allResults(applyTaskOps(ctx, draft!.ops).ctx)).has('sol-ladder')).toBe(true);
   });
 
+  it('FR-398: judged candidates that skip "eliminate" without a reason keep sol-ladder open; Copilot adds eliminate candidates or the reason', async () => {
+    const raw = structuredClone(samplePack) as { entities: Record<string, unknown>[] } & Record<string, unknown>;
+    const strip = (t: string) => t.replace(/^(業務をなくせない理由|Why the work cannot be eliminated): /, '');
+    raw.entities = raw.entities.map((e) => (e.kind === 'solution' ? { ...e, rungReason: { ja: strip((e.rungReason as { ja: string }).ja), en: strip((e.rungReason as { en: string }).en) } } : e));
+    const pack = loadPack(raw);
+    const ctx: AppCheckContext = { ...demo(), pack };
+    expect(allResults(ctx).get('sol-ladder')?.done).toBe(false);
+    const bi = (ja: string, en: string) => ({ ja, en });
+    let asked: { issueId: string; unjudged: string[]; needEliminate: boolean }[] = [];
+    const transport: ResolutionTransport = {
+      fits: () => true,
+      tooLarge: () => new Error('too large'),
+      async send(request) {
+        asked = JSON.parse(/Issues: (\[.*\])/.exec(request.prompt)![1]!);
+        return JSON.stringify({ items: [
+          { issueId: asked[0]!.issueId, candidates: [{
+            rung: 'eliminate', name: bi('二重の確認をやめる', 'Stop the double check'), description: bi('【仮説】原因に作用する', '[Hypothesis] Acts on the cause'),
+            tests: { consumer: '使う人はいない (仮説)', stop: '影響なし (仮説)', mandate: 'なし', failureDemand: '差し戻し (仮説)', duplicate: '基幹システムにある (仮説)' },
+            remove: ['二重の確認'], verify: '一か月止めて差し戻しを見る', feasibility: 4, feasibilityReason: bi('決裁だけで止められる', 'Needs only a decision'),
+          }] },
+          { issueId: asked[1]!.issueId, noEliminate: bi('契約で求められる業務のため止められない (仮説)', 'Required by contract, so it cannot stop (assumption)') },
+        ] });
+      },
+    };
+    const draft = await draftTask({ ctx, lang: 'ja', audience: 'internal', editor: '', step: 'solution', todoId: 'sol-ladder' }, { transport, aborted: () => false });
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked.every((a) => a.needEliminate && a.unjudged.length === 0)).toBe(true);
+    const creates = draft!.ops.flatMap((op) => (op.op === 'create' && op.entity.kind === 'solution' ? [op.entity] : []));
+    expect(creates.every((e) => e.rung === 'eliminate')).toBe(true);
+    expect(creates.find((e) => e.issueIds[0] === asked[0]!.issueId)?.feasibility).toBe(4);
+    // The reason goes on the issue's first judged candidate; no stop trial is added for it.
+    const sets = draft!.ops.filter((op) => op.op === 'set');
+    expect(sets).toHaveLength(1);
+    expect(creates.some((e) => e.issueIds[0] === asked[1]!.issueId)).toBe(false);
+    expect(asked.slice(2).every((a) => creates.some((e) => e.issueIds[0] === a.issueId))).toBe(true);
+    const after = applyTaskOps(ctx, draft!.ops).ctx;
+    expect(doneIds(allResults(after)).has('sol-ladder')).toBe(true);
+    const reason = after.pack.pack.entities.find((e) => e.kind === 'solution' && e.issueIds.includes(asked[1]!.issueId))!;
+    expect(reason.kind === 'solution' && reason.rungReason?.ja.startsWith('業務をなくせない理由: 契約で求められる')).toBe(true);
+  });
+
   it('never replaces a field a person wrote, even when the check calls it vague', async () => {
     const ctx = demo();
     ctx.deliverables = { ...ctx.deliverables, docs: { asis: { problem: { text: '人が入力した成果物', author: 'human', updatedAt: '2026-11-09' } } } };

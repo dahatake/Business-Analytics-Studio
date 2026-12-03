@@ -17,7 +17,7 @@ import type { KpiOrigin } from './model.ts';
 import { realisedShare, triangularMean, validRange, type KpiSimulation } from './simulate.ts';
 import { isSystemType, type SolutionType } from './strategy.ts';
 import { simulationPath } from './simulationHref.ts';
-import { byLadder, ladderWalked, recommendedCandidate, type Rung } from './solutionLadder.ts';
+import { byLadder, eliminateConsidered, ladderWalked, recommendedCandidate, type Rung } from './solutionLadder.ts';
 
 /**
  * FR-317: the step dashboard. Criterion tiles show the actual data verdict; the stepper and ToDo band separately
@@ -215,6 +215,8 @@ export interface LadderRow {
   candidates: LadderCandidateRow[];
   /** Every candidate stands on a rung with its reason (the sol-ladder criterion). */
   walked: boolean;
+  /** A candidate eliminates work or one states why no work can stop (the first rung was not skipped). */
+  eliminateConsidered: boolean;
   recommendedId?: string;
 }
 
@@ -230,6 +232,7 @@ export function ladderRows(c: CheckContext): LadderRow[] {
       causeIds: issue.causeIds.filter((id) => c.pack.byId.get(id)?.kind === 'cause'),
       candidates: candidates.map(({ id, rung, feasibility }) => ({ id, ...(rung ? { rung } : {}), ...(feasibility ? { feasibility } : {}) })),
       walked: ladderWalked(issue.id, mine),
+      eliminateConsidered: eliminateConsidered(issue.id, mine),
       ...(recommended ? { recommendedId: recommended.id } : {}),
     };
   });

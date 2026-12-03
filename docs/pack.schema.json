@@ -1515,7 +1515,7 @@
                 "additionalProperties": false
               },
               "feasibility": {
-                "type": "number",
+                "type": "integer",
                 "minimum": 1,
                 "maximum": 5
               },

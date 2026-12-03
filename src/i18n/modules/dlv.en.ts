@@ -555,7 +555,7 @@ export const dlvEn: Record<keyof typeof dlvJa, string> = {
   'dlv.todo.plan-approve.why': 'Only a person can confirm approval, so who confirmed it and when is recorded.',
 
   'dlv.r.issuesWithoutSolution': '{n} issues have no solution',
-  'dlv.r.ladderNotWalked': '{n} issues have solution candidates without a rung of the selection order and its reason',
+  'dlv.r.ladderNotWalked': '{n} issues have solution candidates without a rung of the selection order and its reason, or neither a candidate that eliminates work nor the reason it cannot',
   'dlv.r.ladderWalked': 'All {n} pursued issues were judged by the selection order ({eliminate} candidates eliminate work)',
   'dlv.r.allIssuesSolved': 'All {n} issues have a solution',
   'dlv.r.pursuedIssuesSolved': 'All {n} pursued issues have a solution ({out} qualified out)',

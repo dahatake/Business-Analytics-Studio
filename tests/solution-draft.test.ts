@@ -13,7 +13,7 @@ import { attachmentCandidates, buildSolutionDoc, hasToFill } from '../src/module
 import {
   applySolutionDraft, checkSolutionDraft, mockSolutionDraft, requestLiveSolutionDraft, solutionBaseline, solutionDraftContext, solutionDraftRequest, solutionWithProducts, type SolutionDraft, type SolutionDraftInput,
 } from '../src/modules/project/solutionDraft.ts';
-import { earliestRung, ladderWalked, recommendedCandidate, RUNGS, type LadderStepInput } from '../src/modules/project/solutionLadder.ts';
+import { earliestRung, ladderWalked, recommendedCandidate, RUNGS, statesNoEliminate, type LadderStepInput } from '../src/modules/project/solutionLadder.ts';
 import { MS_PRODUCTS } from '../src/modules/project/msProducts.ts';
 import { Entity } from '../src/data/schema.ts';
 import { emptyStrategy, normalizeStrategy, setSection, setSolutionApproach, setSolutionType, SOLUTION_TYPES, type SolutionType, type StrategyData } from '../src/modules/project/strategy.ts';
@@ -298,9 +298,15 @@ describe('FR-398: candidates in the selection order', () => {
     expect(recommendedCandidate([c('none')])).toBeUndefined();
   });
 
-  it('an issue\'s ladder is walked only when it has candidates and every one has a rung with a reason', () => {
+  it('an issue\'s ladder is walked only when it has candidates, every one has a rung with a reason, and eliminating the work was considered', () => {
     expect(ladderWalked('issue-a', [])).toBe(false);
     expect(ladderWalked('issue-a', [c('elim', 'eliminate', 3), c('none')])).toBe(false);
     expect(ladderWalked('issue-a', [c('elim', 'eliminate'), c('buy', 'buy', 4)])).toBe(true);
+    // The first rung is never skipped silently: a later rung alone needs the stated reason no work can stop.
+    expect(ladderWalked('issue-a', [c('buy', 'buy', 4)])).toBe(false);
+    const stated = (l: 'ja' | 'en') => ({ ...c('buy', 'buy', 4), rungReason: { ...bi, [l]: `${l === 'ja' ? '業務をなくせない理由' : 'Why the work cannot be eliminated'}: 契約で必須\n${bi[l]}` } });
+    expect(ladderWalked('issue-a', [stated('ja')])).toBe(true);
+    expect(ladderWalked('issue-a', [stated('en')])).toBe(true);
+    expect(statesNoEliminate({ ja: '業務をなくせない理由:', en: '' })).toBe(false);
   });
 });

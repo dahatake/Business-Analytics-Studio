@@ -1240,7 +1240,7 @@ export const projJa = {
   'proj.gen.provider': '接続先: {provider}（{model}）',
   'proj.gen.openSettings': 'AI 設定を開く',
   'proj.gen.calls': '送信の回数',
-  'proj.gen.callsValue': '{min}〜{max} 回（最低 3 回は基盤・業務・5 手法の分析。追加取得や検査修正があれば追加で送ります）',
+  'proj.gen.callsValue': '{min}〜{max} 回（最低 {min} 回は基盤・業務・業務プロセス・5 手法の分析。追加取得や検査修正があれば追加で送ります）',
   'proj.gen.inputTooLarge': '送る内容が 1 回の上限を超えます。資料を減らしてください。',
   'proj.gen.dailyShort': '今日の残りの送信回数は {left} 回で、この作成の最大 {max} 回に足りません。途中で上限に達すると作成が止まり、何も保存されません。追加取得の最大回数を減らすか、明日に作成してください。',
   'proj.gen.sends': '送る内容: 上の入力、公式サイトから取得したページ本文、ニュースの見出し、添付した資料と調査メモ、および検査済みProjectパックと資料を使った 5 手法の分析。無関係なアプリ内データは送りません。',

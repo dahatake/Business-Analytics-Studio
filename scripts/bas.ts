@@ -381,10 +381,15 @@ export async function workIqCheck(io: Io, lang: 'ja' | 'en', timeoutMs: number, 
     `[3/3] CLI sign-in account: ${account ?? '(none saved yet; the CLI asks you to sign in during the BAS connection test)'}`);
   say(`      EULA への同意: ${eula ? '同意済み（I-accept-EULA=true）' : '未同意（BAS の画面で同意します）'}`,
     `      EULA: ${eula ? 'accepted (I-accept-EULA=true)' : 'not accepted yet (accept it in BAS)'}`);
-  if (!hasRetrieve) {
-    say('次にすること: この組織では Work IQ の retrieve ツールが提供されていません（公開プレビュー・テナントの方針による）。管理者に Work IQ MCP の提供状況を確認してください。BAS は retrieve がないと Work IQ を使えません。',
-      'Next action: this organisation does not offer the Work IQ "retrieve" tool (public preview / tenant policy). Ask your administrator about Work IQ MCP. BAS cannot use Work IQ without it.');
+  // Same fallback as WorkIqCliService.startSearchSession: restart without retrieve, then search with ask.
+  if (!hasRetrieve && !info.tools.includes('ask')) {
+    say('次にすること: この CLI には Work IQ の検索ツール（retrieve・ask）がどちらもありません。管理者に Work IQ MCP の提供状況（公開プレビュー・テナントの方針）を確認してください。BAS は検索ツールがないと Work IQ を使えません。',
+      'Next action: this CLI offers neither Work IQ search tool (retrieve or ask). Ask your administrator about Work IQ MCP (public preview / tenant policy). BAS cannot use Work IQ without a search tool.');
     return 1;
+  }
+  if (!hasRetrieve) {
+    say('      注意: 今回の起動では retrieve ツールがありませんでした（一時的な場合があります）。BAS は CLI を最大 2 回起動し直し、それでもなければ ask で検索します（精度は下がります）。毎回なしになる場合は、管理者に Work IQ MCP の提供状況を確認してください。',
+      '      Note: this start offered no "retrieve" tool (this can be temporary). BAS restarts the CLI up to twice and otherwise searches with "ask" (less precise). If it is missing every time, ask your administrator about Work IQ MCP.');
   }
   say('この確認では Work IQ の検索（課金の対象）は行わず、EULA への同意もしていません。', 'This check ran no Work IQ search (nothing billed) and did not accept the EULA.');
   say('次にすること（BAS の画面）:', 'Next steps (in BAS):');

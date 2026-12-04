@@ -374,7 +374,7 @@ describe('D-14 workiq check (first-time Work IQ CLI check)', () => {
     expect(text).toContain('Work IQ の情報取得を検証');
   });
 
-  it('fails with a concrete next action when the CLI is missing, times out or lacks retrieve', async () => {
+  it('fails with a concrete next action when the CLI is missing, times out or offers no search tool', async () => {
     const fail = (code: string) => async () => { throw Object.assign(new Error(code), { code }); };
     for (const [code, hint] of [['workiqCliMissing', 'BAS_WORKIQ_CLI'], ['workiqTimeout', 'auth login'], ['workiqUnavailable', 'workiq.svc.cloud.microsoft']] as const) {
       const { lines, io } = capture();
@@ -382,9 +382,20 @@ describe('D-14 workiq check (first-time Work IQ CLI check)', () => {
       expect(lines.join('\n')).toContain(hint);
     }
     const { lines, io } = capture();
-    const noRetrieve = async () => ({ name: 'WorkIQ', version: '1.0.0', tools: ['ask'] });
-    expect(await workIqCheck(io, 'en', 60_000, { command, list: noRetrieve, config: async () => null })).toBe(1);
+    const noSearch = async () => ({ name: 'WorkIQ', version: '1.0.0', tools: ['accept_eula'] });
+    expect(await workIqCheck(io, 'en', 60_000, { command, list: noSearch, config: async () => null })).toBe(1);
     expect(lines.join('\n')).toContain('retrieve: missing');
+    expect(lines.join('\n')).toContain('neither Work IQ search tool');
+  });
+
+  it('passes without retrieve when ask is offered, explaining the restart-then-ask fallback', async () => {
+    const { lines, io } = capture();
+    const askOnly = async () => ({ name: 'WorkIQ', version: '1.0.0', tools: ['ask'] });
+    expect(await workIqCheck(io, 'ja', 60_000, { command, list: askOnly, config: async () => null })).toBe(0);
+    const text = lines.join('\n');
+    expect(text).toContain('retrieve: なし');
+    expect(text).toContain('最大 2 回起動し直し');
+    expect(text).toContain('Work IQ の情報取得を検証');
   });
 });
 

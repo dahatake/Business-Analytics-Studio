@@ -20,7 +20,8 @@
     "package:portable": "node scripts/portable.ts",
     "clean:e2e": "node scripts/clean-e2e.ts",
     "guide:screenshots": "node scripts/guide-screenshots.ts",
-    "guide:screenshots:locked-down": "node scripts/guide-screenshots-locked-down.ts"
+    "guide:screenshots:locked-down": "node scripts/guide-screenshots-locked-down.ts",
+    "guide:screenshots:users": "node scripts/user-guide-screenshots.ts"
   },
   "dependencies": {
     "@azure/msal-node": "^7.2.2",

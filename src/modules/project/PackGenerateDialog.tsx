@@ -228,6 +228,7 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
     const prompt = stageAPrompt(input, []) + materials.map((m) => m.text).join('\n') + researchNote + ' '.repeat(Math.max(0, plan.promptChars - chars));
     const pf = preflight({ use: 'packBuild', lang, prompt, maxOutputTokens: PER_USE_LIMITS.packBuild?.maxOutputTokens });
     return {
+      minCalls: plan.minCalls,
       calls: plan.maxCalls,
       tokens: pf.estimatedInputTokens,
       inputTooLarge: pf.budget.reasons.includes('inputTooLarge'),
@@ -575,7 +576,7 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
                       <Button icon={<Settings20Regular />} onClick={() => { setSettingsTab('ai'); setSettingsOpen(true); }} data-testid="gen-open-settings">{t('proj.gen.openSettings')}</Button>
                     </div>
                     <dl className="gen-estimate" data-testid="gen-estimate">
-                      <dt>{t('proj.gen.calls')}</dt><dd>{t('proj.gen.callsValue', { min: 2, max: estimate.calls })}</dd>
+                      <dt>{t('proj.gen.calls')}</dt><dd>{t('proj.gen.callsValue', { min: estimate.minCalls, max: estimate.calls })}</dd>
                     </dl>
                     {estimate.inputTooLarge && <MessageBar intent="error"><MessageBarBody>{t('proj.gen.inputTooLarge')}</MessageBarBody></MessageBar>}
                     {estimate.callsLeft < estimate.calls && <MessageBar intent="warning" data-testid="gen-daily-short"><MessageBarBody>{t('proj.gen.dailyShort', { left: estimate.callsLeft, max: estimate.calls })}</MessageBarBody></MessageBar>}

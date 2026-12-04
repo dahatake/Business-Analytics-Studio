@@ -34,7 +34,7 @@
   <path d="M710 148 V180 H270 V214" class="line"/>
   <path d="M710 148 V180 H705 V214" class="line"/>
   <text x="365" y="202" class="label">会議のKPI・分析</text>
-  <text x="810" y="202" class="label">概要・関係・最適化に反映</text>
+  <text x="810" y="202" class="label">メイン画面・関係・シミュレーションに反映</text>
   <rect x="125" y="220" width="290" height="72" class="done"/>
   <text x="270" y="250" class="head">Projectに入力・保存</text>
   <text x="270" y="273" class="sub">KPI・分析・議論</text>

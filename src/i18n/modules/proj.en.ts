@@ -1241,7 +1241,7 @@ export const projEn: Record<keyof typeof projJa, string> = {
   'proj.gen.provider': 'Provider: {provider} ({model})',
   'proj.gen.openSettings': 'Open AI settings',
   'proj.gen.calls': 'Sends',
-  'proj.gen.callsValue': '{min} to {max} (at least three for foundation, business and all five analyses; more for follow-ups or fixes)',
+  'proj.gen.callsValue': '{min} to {max} (at least {min} for foundation, business, business process and all five analyses; more for follow-ups or fixes)',
   'proj.gen.inputTooLarge': 'What would be sent exceeds the per-call limit. Attach less material.',
   'proj.gen.dailyShort': 'Only {left} calls are left today, fewer than the {max} this run may need. If the daily limit is reached partway, the run stops and nothing is saved. Lower the follow-up rounds or create the pack tomorrow.',
   'proj.gen.sends': 'What is sent: the fields above, official-site page text, news headlines, attached files and research note, plus the verified Project pack and its materials for all five analyses. No unrelated app data is sent.',

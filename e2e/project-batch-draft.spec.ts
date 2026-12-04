@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { deviceSnapshot, JAPANESE, open, seedDeviceData, visibleTextExcludingOtherLang } from './helpers.ts';
+import { deviceSnapshot, expandBrief, JAPANESE, open, seedDeviceData, visibleTextExcludingOtherLang } from './helpers.ts';
 import { emptyDeliverables, setField, setSignOff, STEP_DEFS } from '../src/modules/project/deliverables.ts';
 import type { ImprovementStep } from '../src/state/projects.ts';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
@@ -180,9 +180,11 @@ test.describe('all-step live drafts', () => {
       await page.reload();
       await expect(page.getByTestId('strategy-draft')).toBeVisible();
       await page.goto('/#/step?step=tobe&view=details');
+      await expandBrief(page);
       await expect(page.getByTestId('step-dash-brief-ai')).toHaveAttribute('data-mode', 'live');
       await expect(page.getByTestId('step-dash-brief-ai')).toHaveAttribute('data-stale', 'false');
       await page.reload();
+      await expandBrief(page);
       await expect(page.getByTestId('step-dash-brief-ai')).toHaveAttribute('data-mode', 'live');
       await page.goto('/#/deliverables?step=asis');
       await expect(page.getByTestId('dlv-field-problem')).toHaveValue('人が入力した成果物');

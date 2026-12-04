@@ -10,7 +10,7 @@
  * the team can run (list scheduling; the WSJF order of the what-if).
  */
 import type { EntityOf } from '../../data/schema.ts';
-import type { SolutionType } from './strategy.ts';
+import { isSystemType, type SolutionType } from './strategy.ts';
 
 export const ACTION_TYPES = ['copilotPrompt', 'agent', 'app', 'dataPipeline', 'analytics', 'mlModel', 'process', 'change', 'investment', 'sourcing'] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
@@ -49,12 +49,17 @@ const TYPE_ACTION: Partial<Record<SolutionType, ActionType>> = {
   prompt: 'copilotPrompt', agent: 'agent', process: 'process', people: 'change', asset: 'investment', partner: 'sourcing',
 };
 
-/** The kinds of action a solution needs, inferred from its type, products and wording (the display language first). */
+/**
+ * The kinds of action a solution needs, inferred from its type, products and wording (the display language first). A
+ * business change (process, people, asset, partner) gets only its own action (FR-400): words such as "連携" or "画面"
+ * in a process change do not make it software. A person can still add a software action to it.
+ */
 export function inferActions(s: Pick<EntityOf<'solution'>, 'name' | 'description' | 'msProducts'>, type: SolutionType, lang: 'ja' | 'en' = 'ja'): ActionDef[] {
   const out = new Map<ActionType, ActionDef>();
   const add = (t: ActionType, reason: string) => { if (!out.has(t)) out.set(t, { type: t, origin: 'inferred', reason }); };
   const own = TYPE_ACTION[type];
   if (own) add(own, 'type');
+  if (!isSystemType(type)) return [...out.values()];
   const other: 'ja' | 'en' = lang === 'ja' ? 'en' : 'ja';
   const words = (v: unknown, l: 'ja' | 'en') => (typeof v === 'string' ? v : v && typeof v === 'object' ? flatText((v as Record<string, unknown>)[l]) : '');
   const texts = [

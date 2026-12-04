@@ -9,14 +9,18 @@ import { AI_PROMPT_SUFFIX } from '../src/ai/promptSuffix.ts';
 import { demoDiscussion } from '../src/modules/project/discussion.ts';
 import { emptyDeliverables, threadOf, type AppCheckContext } from '../src/modules/project/deliverables.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
-import { attachmentCandidates, buildSolutionDoc, hasToFill } from '../src/modules/project/solutionDocs.ts';
+import { attachmentCandidates, buildSolutionDoc, hasToFill, NEED_OF_KIND, solutionDocMarkdown } from '../src/modules/project/solutionDocs.ts';
+import { checkSurfaceAnswers, decideSurface, inferSurfaceAnswers, SURFACE_CRITERIA, surfaceText, type SurfaceCriterion } from '../src/modules/project/copilotSurface.ts';
+import { inferActions, isDevType } from '../src/modules/project/actionPlan.ts';
 import {
   applySolutionDraft, checkSolutionDraft, mockSolutionDraft, requestLiveSolutionDraft, solutionBaseline, solutionDraftContext, solutionDraftRequest, solutionWithProducts, type SolutionDraft, type SolutionDraftInput,
 } from '../src/modules/project/solutionDraft.ts';
 import { earliestRung, ladderWalked, recommendedCandidate, RUNGS, statesNoEliminate, type LadderStepInput } from '../src/modules/project/solutionLadder.ts';
 import { MS_PRODUCTS } from '../src/modules/project/msProducts.ts';
-import { Entity } from '../src/data/schema.ts';
-import { emptyStrategy, normalizeStrategy, setSection, setSolutionApproach, setSolutionType, SOLUTION_TYPES, type SolutionType, type StrategyData } from '../src/modules/project/strategy.ts';
+import { Entity, type EntityOf } from '../src/data/schema.ts';
+import {
+  DELIVERABLE_OF, emptyStrategy, normalizeStrategy, setSection, setSolutionApproach, setSolutionType, setSurface, softwareNeed, solutionType, SOLUTION_TYPES, type SolutionType, type StrategyData,
+} from '../src/modules/project/strategy.ts';
 import { crc32, zipFiles } from '../src/modules/project/zipFiles.ts';
 
 const SOLUTION = 'sol-knowledge-copilot';
@@ -284,6 +288,87 @@ describe('solution type and whole-document draft (last phase of a Project pack)'
     expect(view.getUint32(central, true)).toBe(0x02014b50);
     expect(new TextDecoder().decode(bytes.subarray(central + 46, central + 46 + view.getUint16(central + 28, true)))).toBe('a/指示書.md');
     expect(() => zipFiles([{ name: 'x', content: '' }, { name: 'x', content: '' }])).toThrow('Duplicate');
+  });
+});
+
+describe('FR-400: one answer to "does it need software?" and Copilot Chat or Cowork', () => {
+  const sol = (over: Partial<EntityOf<'solution'>>): EntityOf<'solution'> => {
+    const base = context().pack.byId.get(SOLUTION);
+    if (base?.kind !== 'solution') throw new Error('fixture');
+    return { ...base, id: 'sol-x', msProducts: [], ...over };
+  };
+  const ans = (v: Partial<Record<SurfaceCriterion, 'yes' | 'no' | 'unknown'>>) => Object.fromEntries(SURFACE_CRITERIA.map((c) => [c, { answer: v[c] ?? 'no', evidence: v[c] === 'unknown' ? '' : `${c} の根拠（仮説）` }]));
+
+  it('never contradicts itself: the rung bounds the inferred type, and a business change gets no software action', () => {
+    const copilotOnly = solutionType(sol({ msProducts: ['Microsoft 365 Copilot'], rung: 'buy' }), emptyStrategy()).type;
+    expect([copilotOnly, softwareNeed(copilotOnly), DELIVERABLE_OF[copilotOnly]]).toEqual(['prompt', 'copilot', 'promptSpec']);
+    expect(solutionType(sol({ msProducts: ['Power BI'], rung: 'eliminate' }), emptyStrategy()).type).toBe('process');
+    expect(solutionType(sol({ msProducts: ['Microsoft 365 Copilot'], rung: 'custom' }), emptyStrategy()).type).toBe('digital');
+
+    const wording = sol({ name: { ja: '部門間の連携ルールを見直す', en: 'Revise hand-offs' }, description: { ja: '画面確認の手順を統一する', en: 'One screen-check procedure' } });
+    expect(inferActions(wording, 'process').map((a) => a.type)).toEqual(['process']);
+    expect(inferActions(wording, 'digital').some((a) => isDevType(a.type))).toBe(true);
+    for (const t of SOLUTION_TYPES) expect(NEED_OF_KIND[DELIVERABLE_OF[t]]).toBe(softwareNeed(t));
+  });
+
+  it('decides Cowork only when a Cowork-only capability is needed, and gives both reasons', () => {
+    expect(decideSurface(ans({}) as never)).toEqual({ surface: 'chat', decisive: [], unknown: [] });
+    expect(decideSurface(ans({ unattended: 'yes', files: 'unknown' }) as never)).toEqual({ surface: 'cowork', decisive: ['unattended'], unknown: ['files'] });
+    const chat = surfaceText(ans({ act: 'unknown' }) as never, 'copilot', 'ja');
+    expect(chat).toContain('推奨: Copilot Chat');
+    expect(chat).toContain('Cowork にしない理由');
+    expect(chat).toContain('未確認の問い: 本人に代わる操作');
+    const cowork = surfaceText(ans({ act: 'yes', multiStep: 'yes' }) as never, 'copilot', 'en');
+    expect(cowork).toContain('Recommended: Copilot Cowork');
+    expect(cowork).toContain('Why not Copilot Chat');
+    expect(cowork).toContain('Fallback: without Cowork, draft the output in Copilot Chat and do acting for the person, several steps by hand.');
+    expect(cowork).toContain('https://learn.microsoft.com/copilot/cowork/cowork-faq');
+
+    expect(checkSurfaceAnswers({ act: { answer: 'yes' } })).toBeNull();
+    expect(checkSurfaceAnswers({ ...ans({}), act: { answer: 'yes', evidence: ' ' } })).toBeNull();
+    expect(checkSurfaceAnswers({ ...ans({}), files: { answer: 'maybe', evidence: 'x' } })).toBeNull();
+    expect(decideSurface(inferSurfaceAnswers('毎朝 8 時に受注状況を集計して Teams に投稿する', 'ja')).decisive).toEqual(['act', 'unattended']);
+    expect(decideSurface(inferSurfaceAnswers('会議の議事録を要約し、決定事項を一覧にする', 'ja')).surface).toBe('chat');
+    expect(decideSurface(inferSurfaceAnswers('Used daily by planners to review the forecast', 'en')).surface).toBe('chat');
+  });
+
+  it('a prompt draft answers the questions, BAS decides; approval reaches the document, the instructions and the bundle', () => {
+    const ctx = context();
+    const prompt = solutionDraftRequest(input(ctx))!.prompt;
+    expect(prompt).toContain('"copilotSurface"');
+    expect(prompt).toContain('do not name the surface yourself');
+    expect((solutionDraftContext(input(ctx)) as unknown as Ctx).types.prompt!.open).not.toContain('copilotSurface');
+
+    const s = ctx.pack.byId.get(SOLUTION);
+    if (s?.kind !== 'solution') throw new Error('fixture');
+    const promptThread = (c: AppCheckContext) => threadOf(c).solutions.find((x) => x.id === SOLUTION)!;
+    const before = context(setSolutionType(emptyStrategy(), SOLUTION, 'prompt', '担当者', '2026-12-04'));
+    expect(buildSolutionDoc(s, promptThread(before), threadOf(before), before, 'ja').sections.find((x) => x.id === 'copilotSurface')!.open).toBe(true);
+
+    const { draft } = checkSolutionDraft(input(ctx), answer(ctx, 'prompt', { copilotSurface: ans({ act: 'yes', files: 'yes' }) }));
+    expect(draft?.surfaceByRule).toBeUndefined();
+    const approved = applySolutionDraft(ctx.strategy, SOLUTION, draft!, [], { by: 'レビュー者', at: '2026-12-04' });
+    expect(approved.surfaces?.[SOLUTION]?.source).toBe('copilot');
+    expect(normalizeStrategy(JSON.parse(JSON.stringify(approved))).surfaces).toEqual(approved.surfaces);
+    expect(solutionBaseline(approved, SOLUTION)).toContain('"surface"');
+
+    const after = context(approved);
+    const doc = buildSolutionDoc(s, promptThread(after), threadOf(after), after, 'ja');
+    expect(doc.copilotSurface).toEqual({ surface: 'cowork', source: 'copilot' });
+    expect(doc.sections.find((x) => x.id === 'copilotSurface')).toMatchObject({ open: false });
+    expect(solutionDocMarkdown(doc, '技能伝承', 'ja')).toContain('> ソフトウェアの要否: Copilot にプロンプトだけ（開発なし）。実行場所: Copilot Cowork');
+    const readme = String(instructionFiles(doc, '技能伝承', [], 'ja')[0]!.content);
+    expect(readme).toContain('上部の切り替えで Cowork を選ぶ');
+    expect(readme).toContain('Copilot Chat にしない理由');
+    expect(String(systemBundle([{ name: '技能伝承', doc, candidates: [], system: true }], '成果物', 'ja')[0]!.content)).toContain('プロンプト仕様書（Copilot Cowork）');
+
+    // A person's answers survive a later draft; an answer the rule cannot trust is labelled as the rule's.
+    const person = setSurface(approved, SOLUTION, { answers: ans({}) as never, source: 'person', by: '担当者', at: '2026-12-04' });
+    expect(applySolutionDraft(person, SOLUTION, draft!, [], { by: 'レビュー者', at: '2026-12-05' }).surfaces?.[SOLUTION]?.source).toBe('person');
+    const byRule = checkSolutionDraft(input(ctx), answer(ctx, 'prompt', { copilotSurface: { act: { answer: 'yes', evidence: '' } } })).draft!;
+    expect(byRule.surfaceByRule).toBe(true);
+    expect(applySolutionDraft(ctx.strategy, SOLUTION, byRule, [], { by: 'レビュー者', at: '2026-12-04' }).surfaces?.[SOLUTION]?.source).toBe('rule');
+    expect(checkSolutionDraft(input(ctx), answer(ctx, 'digital', { copilotSurface: ans({ act: 'yes' }) })).draft?.copilotSurface).toBeUndefined();
   });
 });
 

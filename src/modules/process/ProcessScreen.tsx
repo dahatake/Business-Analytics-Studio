@@ -16,7 +16,8 @@ import { useDeliverables } from '../project/stores.ts';
 import { buildProcess, metricStatus, presentIn, totals, type ProcessView, type ProcState } from './model.ts';
 import { ProcessMap, ZOOM_LEVELS, type ZoomLevel } from './ProcessMap.tsx';
 import { StepSummary } from './HoverCard.tsx';
-import { IoPanel, ReconcilePanel, ResourcePanel, StepTable, SummaryTiles, TimelinePanel } from './ProcessPanels.tsx';
+import { IoPanel, ReconcilePanel, ResourcePanel, StepTable, SummaryTiles, TimelinePanel, WaitHotspotsPanel } from './ProcessPanels.tsx';
+import { DeepPanel } from './DeepPanel.tsx';
 import { StepEditor } from './StepEditor.tsx';
 import { effectiveWorkflow, removeStage, saveWorkflow, setLaborRate, starterWorkflow, useProcessEdits } from './store.ts';
 import { duration, hoursMonth } from './format.ts';
@@ -198,6 +199,8 @@ export function ProcessScreen() {
               </div>
               <div className="bp-panels">
                 <TimelinePanel view={view} />
+                <WaitHotspotsPanel view={view} state={state} onSelect={onSelect} />
+                <DeepPanel view={view} onSelect={onSelect} />
                 <ReconcilePanel view={view} onSpans={(kpiSpans) => workflow && saveWorkflow({ ...workflow, kpiSpans })} />
                 <ResourcePanel key={String(view.laborRate)} view={view} onRate={(rate) => workflow && saveWorkflow(setLaborRate(workflow, rate, lang))} />
                 <IoPanel view={view} state={state} />

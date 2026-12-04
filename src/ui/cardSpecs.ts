@@ -3,6 +3,7 @@ import { getEntity, entitiesOf, isNewsDerived, regionName, neighbors } from '../
 import type { Formatters, MessageKey } from '../i18n/index.ts';
 import type { LText } from '../data/schema.ts';
 import { kpiProgress } from '../domain/kpi.ts';
+import { isWorkIqSource } from '../data/workIqSources.ts';
 
 export interface CardContext {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -165,6 +166,10 @@ export function specFor<K extends EntityKind>(kind: K): CardSpec<K> {
 export function routeFor(e: Entity): string | null {
   const spec = specFor(e.kind) as CardSpec;
   return spec.route ? spec.route(e as never) : null;
+}
+
+export function displayName(e: Entity, ctx: Pick<CardContext, 't' | 'tx'>): string {
+  return isWorkIqSource(e) ? ctx.t('card.workIqName') : ctx.tx(e.name);
 }
 
 export function isHidden(e: Entity, audience: 'internal' | 'external'): boolean {

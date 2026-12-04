@@ -112,6 +112,11 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'card.restrictedBody': 'This item is hidden in the external view.',
   'card.fieldsHidden': '{count} confidential value(s) hidden',
   'card.maskedValue': 'Hidden',
+  'card.workIqName': 'Work IQ (Microsoft 365 work data)',
+  'card.workIqDescription': 'A Work IQ answer based on Microsoft 365 work data. Citations support the answer as a whole; check the originals for each item.',
+  'card.workIqCitations': 'Cited files, emails and other sources',
+  'card.invalidCitations': '{count} citation(s) without a safe URL or title cannot be displayed.',
+  'card.unverifiedCitations': 'Citations for {count} shared source(s) cannot be verified; check the original records.',
 
   'kind.site': 'Site',
   'kind.person': 'Person',
@@ -379,6 +384,7 @@ const coreEn: Record<keyof typeof coreJa, string> = {
 
   'entity.back': 'Back',
   'entity.imageAlt': 'Illustration of {name}',
+  'entity.additionalDescription': 'Another description of this location:',
   'entity.facts': 'Key facts',
   'entity.related': 'Related items',
   'entity.noRelated': 'No related items.',

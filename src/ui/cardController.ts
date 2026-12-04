@@ -7,6 +7,7 @@ export interface OpenCard {
   entityId: string;
   trigger: Element;
   via: CardVia;
+  relatedSourceIds?: readonly string[];
 }
 
 interface CardState {
@@ -34,17 +35,17 @@ const clear = () => {
 };
 
 export const cardController = {
-  openNow(entityId: string, trigger: Element, via: CardVia) {
+  openNow(entityId: string, trigger: Element, via: CardVia, relatedSourceIds?: readonly string[]) {
     clear();
-    useCardStore.getState().show({ entityId, trigger, via });
+    useCardStore.getState().show({ entityId, trigger, via, ...(relatedSourceIds ? { relatedSourceIds } : {}) });
   },
-  scheduleOpen(entityId: string, trigger: Element) {
+  scheduleOpen(entityId: string, trigger: Element, relatedSourceIds?: readonly string[]) {
     if (closeTimer !== null) window.clearTimeout(closeTimer);
     closeTimer = null;
     const current = useCardStore.getState().open;
     if (current?.trigger === trigger) return;
     if (openTimer !== null) window.clearTimeout(openTimer);
-    openTimer = window.setTimeout(() => cardController.openNow(entityId, trigger, 'hover'), PARAMS.cardOpenDelayMs);
+    openTimer = window.setTimeout(() => cardController.openNow(entityId, trigger, 'hover', relatedSourceIds), PARAMS.cardOpenDelayMs);
   },
   scheduleClose() {
     if (openTimer !== null) window.clearTimeout(openTimer);
@@ -67,11 +68,11 @@ export const cardController = {
 };
 
 /** Handlers shared by React triggers and d3-created SVG triggers. */
-export function triggerHandlers(entityId: string) {
+export function triggerHandlers(entityId: string, relatedSourceIds?: readonly string[]) {
   return {
     onPointerEnter(e: PointerEvent | React.PointerEvent) {
       lastPointerWasTouch = e.pointerType === 'touch';
-      if (e.pointerType !== 'touch') cardController.scheduleOpen(entityId, e.currentTarget as Element);
+      if (e.pointerType !== 'touch') cardController.scheduleOpen(entityId, e.currentTarget as Element, relatedSourceIds);
     },
     onPointerLeave(e: PointerEvent | React.PointerEvent) {
       if (e.pointerType !== 'touch') cardController.scheduleClose();
@@ -81,7 +82,7 @@ export function triggerHandlers(entityId: string) {
     },
     onFocus(e: FocusEvent | React.FocusEvent) {
       const el = e.currentTarget as Element;
-      if (el.matches(':focus-visible')) cardController.openNow(entityId, el, 'focus');
+      if (el.matches(':focus-visible')) cardController.openNow(entityId, el, 'focus', relatedSourceIds);
     },
     onBlur(e: FocusEvent | React.FocusEvent) {
       const next = e.relatedTarget as Node | null;
@@ -93,7 +94,7 @@ export function triggerHandlers(entityId: string) {
       const el = e.currentTarget as Element;
       if (lastPointerWasTouch && !cardController.isOpenFor(el)) {
         e.preventDefault();
-        cardController.openNow(entityId, el, 'touch');
+        cardController.openNow(entityId, el, 'touch', relatedSourceIds);
         return true;
       }
       return false;

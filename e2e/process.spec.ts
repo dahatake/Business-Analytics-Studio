@@ -274,9 +274,84 @@ test.describe('FR-380 business process', () => {
 
     await expect(page.getByTestId('bp-tile-lead')).toContainText('→');
     await expect(page.getByTestId('bp-tile-effort')).toContainText('FTE');
+    // The working share is a diagnosis (no good/bad mark); the own time is what is judged.
+    await expect(page.getByTestId('bp-tile-efficiency').locator('.bp-tile-delta.is-bad')).toHaveCount(0);
+    await expect(page.getByTestId('bp-tile-own-lead').locator('.bp-tile-delta.is-good')).toHaveCount(1);
+    await expect(page.getByTestId('bp-wait-table').locator('tbody tr').first()).toContainText('production plan');
     await expect(page.getByTestId('bp-reconcile-kpi-lead-time-asIs')).toHaveAttribute('data-ok', 'true');
     await expect(page.getByTestId('bp-reconcile-kpi-lead-time-toBe')).toHaveAttribute('data-ok', 'true');
     await expect(page.getByTestId('bp-io-st-plan')).toContainText('Excel');
+  });
+
+  test('a long wait becomes an issue only after a Copilot draft is approved and saved', async ({ page }) => {
+    await open(page, '/process?state=asIs', { lang: 'en' });
+    await page.getByTestId('bp-wait-add-st-plan').click();
+    const dialog = page.getByTestId('entry-dialog');
+    await expect(dialog.getByTestId('entry-field-name')).toHaveValue(/production plan/);
+    // The facts go to the draft as material; the description stays empty until a draft is approved.
+    await expect(dialog.getByTestId('entry-field-description')).toHaveValue('');
+    await dialog.getByTestId('entry-draft-create').click();
+    await expect(dialog.getByTestId('entry-draft-preview')).toBeVisible();
+    await expect(dialog.getByTestId('entry-field-description')).toHaveValue('');
+    await dialog.getByTestId('entry-draft-approve').click();
+    await expect(dialog.getByTestId('entry-field-description')).not.toHaveValue('');
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId('entry-field-name').fill('Production plan waits too long (E2E)');
+    await dialog.getByTestId('entry-save').click();
+    await expect(dialog).toHaveCount(0);
+    await page.goto('/#/workspace');
+    await expect(page.locator('option', { hasText: 'Production plan waits too long (E2E)' }).first()).toBeAttached();
+  });
+
+  test('the deeper analyses run only on request, and the value model gets lines only when they are added', async ({ page }) => {
+    await open(page, '/process?state=asIs', { lang: 'en' });
+    // Nothing is calculated before a button is pressed.
+    await expect(page.getByTestId('bp-deep')).toBeVisible();
+    for (const id of ['bp-cov-asIs', 'bp-range-table', 'bp-vc-table', 'bp-val-basis', 'bp-chg-table']) await expect(page.getByTestId(id)).toHaveCount(0);
+
+    await page.getByTestId('bp-cov-run').click();
+    await expect(page.getByTestId('bp-cov-asIs')).toContainText('own steps');
+    await page.getByTestId('bp-range-run').click();
+    await expect(page.getByTestId('bp-range-none')).toBeVisible();
+    await page.getByTestId('bp-vc-run').click();
+    await expect(page.getByTestId('bp-vc-none')).toBeVisible();
+
+    // A shortest and longest wait and a class, entered in the step editor, change the results.
+    await page.goto('/#/process?state=asIs&level=steps&sel=st-plan');
+    await page.getByTestId('bp-edit-step').click();
+    await page.getByTestId('bp-ed-asis-wait-min').fill('50');
+    await page.getByTestId('bp-ed-asis-wait-max').fill('200');
+    await page.getByTestId('bp-ed-value-class').selectOption('value');
+    await page.getByTestId('bp-ed-save').click();
+    await expect(page.getByTestId('bp-origin-edited')).toBeVisible();
+    await expect(page.getByTestId('bp-range-table')).toHaveCount(0);
+    await page.getByTestId('bp-range-run').click();
+    await expect(page.getByTestId('bp-range-none')).toHaveCount(0);
+    const own = page.getByTestId('bp-range-asIs-own').locator('td');
+    expect(await own.nth(1).innerText()).not.toBe(await own.nth(3).innerText());
+    await page.getByTestId('bp-vc-run').click();
+    await expect(page.getByTestId('bp-vc-none')).toHaveCount(0);
+    await expect(page.getByTestId('bp-vc-asIs')).toContainText('%');
+
+    // The value basis is shown first; the value model is written only by the add button.
+    await page.getByTestId('bp-val-run').click();
+    await expect(page.getByTestId('bp-val-basis')).toContainText('saving 650 h/month');
+    await expect(page.getByTestId('bp-val-add')).toBeDisabled();
+    await page.getByTestId('bp-val-solution').selectOption({ index: 1 });
+    await page.getByTestId('bp-val-owner').fill('Head of planning');
+    await expect(page.getByTestId('bp-val-add')).toBeEnabled();
+    await page.getByTestId('bp-val-conv-low').fill('90');
+    await expect(page.getByTestId('bp-val-add')).toBeDisabled();
+    await page.getByTestId('bp-val-conv-low').fill('50');
+    await page.getByTestId('bp-val-add').click();
+    await expect(page.getByTestId('bp-val-added')).toContainText('Process effort saved');
+
+    // A step change becomes an initiative only through the entry form.
+    await page.getByTestId('bp-chg-run').click();
+    await page.getByTestId('bp-chg-add-st-stock-check').click();
+    await expect(page.getByTestId('entry-dialog').getByTestId('entry-field-name')).toHaveValue(/Check stock/);
+    await page.getByTestId('entry-dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByTestId('entry-dialog')).toHaveCount(0);
   });
 
   test('a step edited in step 2 is saved with the project, and the summary goes into the deliverable', async ({ page }) => {

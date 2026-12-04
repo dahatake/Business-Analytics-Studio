@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
-import { JAPANESE, deviceSnapshot, expandAsisGroup, open, openAiSettings, reopenAiSettings, seedDeviceData, setup, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, deviceSnapshot, expandBrief, expandStepGroup, open, openAiSettings, reopenAiSettings, seedDeviceData, setup, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 
 // The relay (keys, connection, per-use interval) is shared by every test of this preview server, so this file runs in
 // order in one worker. The live tests need the preview server started with BAS_RELAY_TEST_OUTBOUND=1 (see below).
@@ -108,7 +108,7 @@ test.describe('Strategic overview optimization', () => {
 
   test('each step saves its own strategy and tactics without changing source data', async ({ page }) => {
     test.setTimeout(120_000);
-    const steps = ['asis', 'tobe', 'kpi', 'solution', 'deliverable'];
+    const steps = ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const;
     const requests: string[] = [];
     await page.route('**/relay/status', (route) => route.fulfill({ json: {
       secrets: { foundryKey: true }, connection: { endpoint: 'https://test.invalid', deployment: 'fixture', apiVersion: '2024-10-21' },
@@ -136,7 +136,7 @@ test.describe('Strategic overview optimization', () => {
     await expect(page.getByTestId('ai-review-button')).toHaveCount(0);
     for (const step of steps) {
       await page.goto(`/#/step?step=${step}&view=details`);
-      if (step === 'asis') await expandAsisGroup(page, 'strategy');
+      await expandStepGroup(page, step, 'strategy');
       await page.getByTestId('strategy-optimize').click();
       await expect(page.getByTestId('ai-live-confirm')).toHaveCount(0);
       const draft = page.getByTestId('strategy-draft');
@@ -145,14 +145,14 @@ test.describe('Strategic overview optimization', () => {
       await draft.getByTestId('strategy-save').click();
       await expect(page.getByTestId('strategy-saved')).toContainText('Draft saved');
       await page.reload();
-      if (step === 'asis') await expandAsisGroup(page, 'strategy');
+      await expandStepGroup(page, step, 'strategy');
       await expect(page.getByTestId('strategy-draft')).toContainText(`Strategy for ${step}`);
       expect((await deviceSnapshot(page)).records['bas.scope.demo.pack.edits']).toEqual(before);
     }
     expect(requests).toEqual(steps);
     for (const step of steps) {
       await page.goto(`/#/step?step=${step}&view=details`);
-      if (step === 'asis') await expandAsisGroup(page, 'strategy');
+      await expandStepGroup(page, step, 'strategy');
       await expect(page.getByTestId('strategy-draft')).toContainText(`Strategy for ${step}`);
     }
     const key = 'bas.scope.demo.proj.overview';
@@ -197,6 +197,7 @@ test.describe('Strategic overview optimization', () => {
     });
     await page.goto('/#/step?step=solution&view=details');
     await page.reload();
+    await expandStepGroup(page, 'solution', 'strategy');
     await page.getByTestId('strategy-optimize').click();
     await expect(page.getByTestId('strategy-draft')).toBeVisible();
     await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
@@ -213,6 +214,7 @@ test.describe('Strategic overview optimization', () => {
     target.impact = target.impact === 1 ? 2 : 1;
     await seedDeviceData(page, { [key]: batch({ ...shared, baseline: JSON.stringify(snapshot) }) });
     await page.reload();
+    await expandStepGroup(page, 'solution', 'strategy');
     const panel = page.getByTestId('strategy-draft');
     await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'solution');
     await expect(panel).toContainText('全ステップ共通の戦略ドラフト（一括作成）');
@@ -227,6 +229,7 @@ test.describe('Strategic overview optimization', () => {
     changedKpis.kpis[0]!.current += 1;
     await seedDeviceData(page, { [key]: batch(shared), 'bas.scope.demo.proj.kpi': JSON.stringify(changedKpis) });
     await page.reload();
+    await expandStepGroup(page, 'solution', 'strategy');
     await expect(panel).toContainText('全ステップ共通の戦略ドラフト（一括作成）');
     await expect(page.getByTestId('strategy-stale')).toHaveCount(0);
     await expect(page.getByTestId('strategy-changed')).toContainText('KPI/OKR');
@@ -235,6 +238,7 @@ test.describe('Strategic overview optimization', () => {
     await expect(panel.getByTestId('strategy-saved')).toContainText('ドラフトをこのPCに保存しました');
     expect((await deviceSnapshot(page)).records['bas.scope.demo.pack.edits']).toEqual(before);
     await page.reload();
+    await expandStepGroup(page, 'solution', 'strategy');
     await expect(panel).toContainText('一括作成の戦略案');
     await page.getByTestId('strategy-reviewed').check();
     await page.getByTestId('strategy-confirm').click();
@@ -245,6 +249,7 @@ test.describe('Strategic overview optimization', () => {
     expect(after.records['bas.scope.demo.pack.edits']!.value).toContain(issueId);
     expect(JSON.parse(after.records['bas.scope.demo.proj.kpi']!.value!)).toEqual(changedKpis);
     await page.reload();
+    await expandStepGroup(page, 'solution', 'strategy');
     await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'solution');
     await expect(page.getByTestId('strategy-approved')).toBeVisible();
     await expect(page.getByTestId('strategy-draft')).toHaveCount(0);
@@ -1276,6 +1281,7 @@ test.describe('live "explain" through the relay (D-1, D-2, D-3, D-4)', () => {
   test('D-22: [Generate with Copilot] sends without a second confirmation and flags a figure not in the fact ledger', async ({ page }) => {
     await configure(page, 'en');
     await page.goto('/#/step?step=kpi&view=details');
+    await expandBrief(page);
     const gen = page.getByTestId('step-dash-brief-generate');
     await expect(page.getByTestId('step-dash-brief-ai-col')).toContainText('Send consent is given once in AI settings');
     received.length = 0;

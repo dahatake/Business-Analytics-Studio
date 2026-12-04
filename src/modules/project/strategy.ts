@@ -9,6 +9,8 @@ import {
   type RequirementExtras,
 } from './requirementsModel.ts';
 import { EVIDENCE_BASES, simulate, type KpiSimulation } from './simulate.ts';
+import { SurfaceEntrySchema, type SurfaceEntry } from './copilotSurface.ts';
+import { RUNG_TYPES } from './solutionLadder.ts';
 
 /**
  * Strategy linkage (FR-312〜FR-316): company objective → OKR objective → key result / KPI → solution → use case /
@@ -31,6 +33,15 @@ export type SolutionType = (typeof SOLUTION_TYPES)[number];
  * what must be specified (IPA requirements handbook 5.3, 5.4, 8.5).
  */
 export const isSystemType = (t: SolutionType): boolean => t === 'digital' || t === 'prompt' || t === 'agent';
+
+/**
+ * FR-400: whether the solution needs software, in three answers: none (a business change), Microsoft 365 Copilot with a
+ * prompt only (existing software, nothing built or integrated), or software to build or configure (an application or
+ * an AI agent). Derived from the type alone, so every screen and document gives the same answer.
+ */
+export const SOFTWARE_NEEDS = ['none', 'copilot', 'build'] as const;
+export type SoftwareNeed = (typeof SOFTWARE_NEEDS)[number];
+export const softwareNeed = (t: SolutionType): SoftwareNeed => (t === 'prompt' ? 'copilot' : isSystemType(t) ? 'build' : 'none');
 
 /** The final deliverable that fits each type. */
 export const DELIVERABLE_OF: Record<SolutionType, 'requirements' | 'promptSpec' | 'agentSpec' | 'processPlan' | 'changePlan' | 'investmentPlan' | 'sourcingPlan'> = {
@@ -82,6 +93,8 @@ export const StrategyDataSchema = z.object({
   types: z.record(z.string(), TypeEntrySchema),
   /** FR-384: solution id → the AI approach chosen by a person. */
   approaches: z.record(z.string(), ApproachEntrySchema).optional(),
+  /** FR-400: solution id → the answers that decide Copilot Chat or Cowork for a prompt solution. */
+  surfaces: z.record(z.string(), SurfaceEntrySchema).optional(),
   contributions: z.array(ContributionSchema),
   /** Solution id → section id → text written by a person (overrides the generated text). */
   sections: z.record(z.string(), z.record(z.string(), z.string())),
@@ -106,6 +119,11 @@ export function normalizeStrategy(raw: unknown): StrategyData {
     const p = ApproachEntrySchema.safeParse(v);
     return p.success ? [[k, p.data]] : [];
   }));
+  const surfaces = z.record(z.string(), z.unknown()).safeParse(r.surfaces);
+  const okSurfaces = Object.fromEntries(Object.entries(surfaces.success ? surfaces.data : {}).flatMap(([k, v]) => {
+    const p = SurfaceEntrySchema.safeParse(v);
+    return p.success ? [[k, p.data]] : [];
+  }));
   const contributions = Array.isArray(r.contributions) ? r.contributions.flatMap((c) => {
     const p = ContributionSchema.safeParse(c);
     return p.success ? [p.data] : [];
@@ -115,16 +133,25 @@ export function normalizeStrategy(raw: unknown): StrategyData {
   return {
     types: okTypes, contributions, sections: sections.success ? sections.data : {},
     ...(Object.keys(okApproaches).length ? { approaches: okApproaches } : {}),
+    ...(Object.keys(okSurfaces).length ? { surfaces: okSurfaces } : {}),
     ...(definition.success && definition.data ? { definition: definition.data } : {}),
     ...normalizeRequirementExtras(r),
   };
 }
 
-/** Type of a solution: the confirmed one, else inferred (Microsoft products named → digital, else process). */
+const COPILOT = 'Microsoft 365 Copilot';
+
+/**
+ * Type of a solution: the confirmed one, else inferred. The inference reads the products (only Microsoft 365 Copilot →
+ * prompt, other products → digital, none → process) and, when the solution stands on a rung of the selection order, keeps
+ * a type that rung ends in (FR-400: an "eliminate" candidate is never shown as software because it names a product).
+ */
 export function solutionType(s: EntityOf<'solution'>, data: StrategyData): { type: SolutionType; confirmed: boolean } {
   const set = data.types[s.id];
   if (set) return { type: set.type, confirmed: true };
-  return { type: s.msProducts.length ? 'digital' : 'process', confirmed: false };
+  const byProducts: SolutionType = !s.msProducts.length ? 'process' : s.msProducts.every((p) => p === COPILOT) ? 'prompt' : 'digital';
+  const fits = s.rung ? RUNG_TYPES[s.rung] : undefined;
+  return { type: !fits || fits.includes(byProducts) ? byProducts : fits[0]!, confirmed: false };
 }
 
 export interface CompanyObjective {
@@ -243,6 +270,16 @@ export function setSolutionApproach(data: StrategyData, solutionId: string, appr
   else approaches[solutionId] = { approach, by, at };
   const next: StrategyData = { ...data, approaches };
   if (!Object.keys(approaches).length) delete next.approaches;
+  return next;
+}
+
+/** FR-400: records (or clears with null) the Chat/Cowork answers of a prompt solution. */
+export function setSurface(data: StrategyData, solutionId: string, entry: SurfaceEntry | null): StrategyData {
+  const surfaces = { ...(data.surfaces ?? {}) };
+  if (entry === null) delete surfaces[solutionId];
+  else surfaces[solutionId] = entry;
+  const next: StrategyData = { ...data, surfaces };
+  if (!Object.keys(surfaces).length) delete next.surfaces;
   return next;
 }
 

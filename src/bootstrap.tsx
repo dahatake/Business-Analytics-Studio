@@ -5,7 +5,7 @@ import { App } from './App.tsx';
 import { preloadScreensWhenIdle } from './app/modules.ts';
 import { exposeFeedDiagnostics } from './state/feed.ts';
 import { activatePack, loaded, packKey, packOrigin } from './data/pack.ts';
-import { deleteImportedPack, importedPackMeta, loadImportedPack } from './data/packStore.ts';
+import { deleteImportedPack, importedPackMeta, loadImportedPackWithProvenance } from './data/packStore.ts';
 import { onProjectDeleted, scopedKey, scopeOf, useProjects, type WorkTarget } from './state/projects.ts';
 import { startConfidentialGuard } from './state/confidential.ts';
 import { activateBaseWithEdits, hasPackEdits, setBasePackRaw } from './state/packEdits.ts';
@@ -38,9 +38,9 @@ async function loadProjectPack(target: WorkTarget) {
     if (hasPackEdits(scopeOf(target))) activateBaseWithEdits(scopeOf(target));
     return;
   }
-  const raw = await loadImportedPack(target.projectId);
-  if (raw === null) throw new Error('Imported Project pack is missing from device storage');
-  const result = activatePack(raw, { kind: 'imported', projectId: target.projectId });
+  const { pack, provenance } = await loadImportedPackWithProvenance(target.projectId);
+  if (pack === null) throw new Error('Imported Project pack is missing from device storage');
+  const result = activatePack(pack, { kind: 'imported', projectId: target.projectId }, provenance);
   if (result.issues.length) console.warn('Imported Project pack: disabled items', result.issues);
 }
 

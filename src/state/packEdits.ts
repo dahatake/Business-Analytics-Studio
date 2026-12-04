@@ -140,8 +140,8 @@ export async function commitPackChange(change: PackChange): Promise<void> {
     const raw = await loadImportedPack(projectId);
     if (!meta || raw === null) throw new Error('Imported Project pack is missing from device storage');
     const next = applyChange(raw, change) as RawPack;
-    await saveImportedPack({ ...meta, entities: next.entities?.length ?? meta.entities }, next);
-    activatePack(next, packOrigin);
+    const provenance = await saveImportedPack({ ...meta, entities: next.entities?.length ?? meta.entities }, next);
+    activatePack(next, packOrigin, provenance);
   } else {
     const store = usePackEdits.getState();
     store.set(mergeEdit(store.value, change));
@@ -166,15 +166,16 @@ export async function commitPackChanges(changes: PackChange[], expectedScope: st
   const validated = loadPack(next);
   const priorErrors = new Set(expectedPack.issues.map((i) => `${i.path}:${i.message}`));
   if (validated.issues.some((i) => !priorErrors.has(`${i.path}:${i.message}`))) throw new Error('Strategy updates introduce invalid data or dangling references');
+  let provenance = expectedPack.provenance;
   if (origin.kind === 'imported') {
     const meta = importedPackMeta(origin.projectId);
     if (!meta) throw new Error('Imported Project pack metadata is missing');
-    await saveImportedPack({ ...meta, entities: validated.pack.entities.length }, next);
+    provenance = await saveImportedPack({ ...meta, entities: validated.pack.entities.length }, next);
     // A target may have changed while storage was saving. Never activate it in another project.
     if (currentScope() !== expectedScope || loaded !== expectedPack) throw new Error('Pack saved to its original project; work target changed before strategy approval completed');
   } else {
     usePackEdits.getState().set(edits);
   }
-  activatePack(next, origin);
+  activatePack(next, origin, provenance);
   usePackVersion.setState((s) => ({ version: s.version + 1 }));
 }

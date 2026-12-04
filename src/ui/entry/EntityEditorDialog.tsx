@@ -35,13 +35,17 @@ export interface EntityEditorProps {
   /** Nested editors (creating a referenced item) get distinct test ids. */
   depth?: number;
   focusField?: string | null;
+  /** Create only: values the new item starts with (e.g. a candidate found elsewhere). Nothing is saved until the person saves. */
+  seed?: { name?: string; description?: string };
+  /** Material the Copilot draft may quote, next to anything Work IQ finds. */
+  evidence?: { text: string; source: string }[];
 }
 
 /**
  * Data entry for customer-pack entities (issues, KPIs, the business chain, people, …).
  * Saved where the project's data lives: its own imported pack, or the per-target overlay on the base pack.
  */
-export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 0, focusField = null }: EntityEditorProps) {
+export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 0, focusField = null, seed, evidence: givenEvidence }: EntityEditorProps) {
   const { t, tx, lang } = useI18n();
   const audience = useSettings((s) => s.audience);
   usePackVersion((s) => s.version);
@@ -64,7 +68,7 @@ export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 
     if (!kind) return;
     const raw = existing ? (structuredClone(existing) as unknown as Record<string, unknown>) : blankEntity(kind, newEntityId(kind));
     setBase(raw);
-    setForm(toForm(kind, raw, lang));
+    setForm({ ...toForm(kind, raw, lang), ...(existing || !seed ? {} : { ...(seed.name ? { name: seed.name } : {}), ...(seed.description ? { description: seed.description } : {}) }) });
     setAttachments((Array.isArray(raw.sourceIds) ? (raw.sourceIds as string[]) : []).map(itemOfSource).filter((x): x is AttachmentItem => x !== null));
     setErrors({});
     setFailure(null);
@@ -287,7 +291,7 @@ export function EntityEditorDialog({ kind, id = null, onClose, onSaved, depth = 
 
   const draftRequest: FormDraftRequest<'entity'> = async (onProgress) => {
     setWorkIqNote(null);
-    const evidence: { text: string; source: string }[] = [];
+    const evidence: { text: string; source: string }[] = [...(givenEvidence ?? [])];
     if (useWorkIq && workIqOk && (ai.provider === 'foundry' || ai.provider === 'copilotSdk')) {
       onProgress('workiq');
       try {

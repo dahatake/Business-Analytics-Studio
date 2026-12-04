@@ -711,7 +711,12 @@ function SavedSummary({ result }: { result: GenResult }) {
           <div data-testid="gen-sum-workiq">
             <p className="muted">{t('proj.gen.sum.workIq', { sections: wiq.length, citations: urls.size, label: labels.join(', ') || '—' })}</p>
             <ul className="muted" data-testid="gen-sum-workiq-sections">
-              {wiq.map((r) => <li key={r.sourceId}>{`${r.title} — ${t('proj.gen.sum.workIqCitations', { count: r.citations?.length ?? 0 })}`}</li>)}
+              {wiq.map((r) => (
+                <li key={r.sourceId}>
+                  {`${r.title} — ${t('proj.gen.sum.workIqCitations', { count: r.citations?.length ?? 0 })}`}
+                  {r.invalidCitations ? ` ${t('card.invalidCitations', { count: r.invalidCitations })}` : ''}
+                </li>
+              ))}
             </ul>
           </div>
         );

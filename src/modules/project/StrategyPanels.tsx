@@ -21,7 +21,8 @@ import { newId, type KpiData, type KpiOrigin } from './model.ts';
 import type { QualityIssue } from './requirementQuality.ts';
 import { addEvidence } from './requirementsModel.ts';
 import { EVIDENCE_BASES, SIM_RUNS, validRange, type EvidenceBasis } from './simulate.ts';
-import { attachmentCandidates, buildSolutionDoc, kindKey, sectionGuide, sectionKey, solutionDocMarkdown } from './solutionDocs.ts';
+import { attachmentCandidates, buildSolutionDoc, kindKey, NEED_OF_KIND, sectionGuide, sectionKey, solutionDocMarkdown, surfaceOf } from './solutionDocs.ts';
+import { CopilotSurfaceEditor, SoftwareNeedBadge, SoftwareNeedWhy, SurfaceBadge } from './SoftwareNeed.tsx';
 import { instructionFiles, instructionReady, safeName, systemBundle } from './copilotInstruction.ts';
 import { entityVisible } from './deliverableDraft.ts';
 import { solutionDraftKey } from './solutionDraft.ts';
@@ -103,6 +104,7 @@ export function StrategyThreadPanel({ ctx }: { ctx: CheckContext }) {
       <li key={id} data-testid={`sol-thread-solution-${id}`}>
         <a href={hrefFor(`/entity/${id}`)}>{entityName(id, lang)}</a>{' '}
         <Badge size="small" appearance={s.typeConfirmed ? 'filled' : 'outline'} color="informative">{t(`sol.type.${s.type}`)}</Badge>{' '}
+        <SoftwareNeedBadge type={s.type} confirmed={s.typeConfirmed} testId={`sol-thread-need-${id}`} />{' '}
         <span className="muted">{t('sol.type.deliverable', { kind: t(kindKey(s.deliverable)) })}</span>{' '}
         <span className="muted">{t('sol.thread.useCases', { n: s.useCaseIds.length })}</span>{' '}
         <span className="muted">{t('sol.thread.initiatives', { n: s.initiativeIds.length })}</span>
@@ -477,14 +479,19 @@ export function SolutionStrategyPanel({ ctx }: { ctx: CheckContext }) {
         {thread.solutions.length === 0 && <p className="muted">{t('sol.doc.none')}</p>}
         {thread.solutions.map((s) => {
           const approach = approachOf(s.id);
+          const entity = getEntity(s.id);
+          const surface = s.type === 'prompt' && entity?.kind === 'solution' ? surfaceOf(entity, ctx.strategy, lang) : null;
           return (
             <details key={s.id} className="sol-solution" data-testid={`sol-solution-${s.id}`} open={thread.solutions.length <= 3}>
               <summary>
                 <strong>{entityName(s.id, lang)}</strong>{' '}
                 <Badge size="small" appearance={s.typeConfirmed ? 'filled' : 'outline'} color="informative">{t(`sol.type.${s.type}`)}</Badge>{' '}
+                <SoftwareNeedBadge type={s.type} confirmed={s.typeConfirmed} testId={`sol-need-${s.id}`} />{' '}
+                {surface && <><SurfaceBadge answers={surface.answers} source={surface.source} testId={`sol-surface-summary-${s.id}`} />{' '}</>}
                 {approach && <><Badge size="small" appearance="tint" color="brand" data-testid={`sol-approach-badge-${s.id}`}>{t(`sol.approach.short.${approach}`)}</Badge>{' '}</>}
                 <span className="muted">{t('sol.type.deliverable', { kind: t(kindKey(s.deliverable)) })}</span>
               </summary>
+              <SoftwareNeedWhy solutionId={s.id} type={s.type} confirmed={s.typeConfirmed} />
               <Field label={t('sol.type.label')}>
                 <Select value={s.typeConfirmed ? s.type : ''} onChange={(_, d) => setType(s.id, d.value)} data-testid={`sol-type-${s.id}`}>
                   <option value="">{t('sol.type.inferred')}{': '}{t(`sol.type.${s.type}`)}</option>
@@ -497,6 +504,7 @@ export function SolutionStrategyPanel({ ctx }: { ctx: CheckContext }) {
                   {AI_APPROACHES.map((x) => <option key={x} value={x}>{t(`sol.approach.${x}`)}</option>)}
                 </Select>
               </Field>
+              {s.type === 'prompt' && <CopilotSurfaceEditor solutionId={s.id} ctx={ctx} />}
               <ContributionEditor solutionId={s.id} ctx={ctx} />
             </details>
           );
@@ -743,6 +751,8 @@ export function SolutionDocsPanel({ ctx }: { ctx: CheckContext }) {
             <summary>
               <strong>{entityName(d.solutionId, lang)}</strong>{' '}
               <Badge size="small" appearance="filled" color="informative">{t(kindKey(d.kind))}</Badge>{' '}
+              <Badge size="small" appearance="tint" color="brand" data-testid={`sol-doc-need-${d.solutionId}`} data-need={NEED_OF_KIND[d.kind]}>{t(`sol.need.${NEED_OF_KIND[d.kind]}`)}</Badge>{' '}
+              {d.copilotSurface && <><Badge size="small" appearance="tint" color="brand" data-testid={`sol-doc-surface-${d.solutionId}`} data-surface={d.copilotSurface.surface}>{t('sol.surface.badge', { surface: t(`sol.surface.${d.copilotSurface.surface}`) })}</Badge>{' '}</>}
               <Badge size="small" appearance="tint" color={d.complete ? 'success' : 'warning'} data-testid={`sol-doc-state-${d.solutionId}`}>
                 {d.complete ? t('sol.doc.complete') : t('sol.doc.open', { n: open })}
               </Badge>{' '}

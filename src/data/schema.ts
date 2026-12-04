@@ -152,6 +152,12 @@ export const Initiative = z.object({
   ownerRole: LText.optional(),
 });
 export const Supplier = z.object({ ...base, kind: z.literal('supplier'), regionId: z.string() });
+export const SourceCitation = z.object({
+  title: z.string().min(1),
+  url: z.url({ protocol: /^https$/ }),
+});
+export type SourceCitation = z.infer<typeof SourceCitation>;
+
 export const Source = z.object({
   ...base, kind: z.literal('source'),
   publisher: LText,
@@ -160,6 +166,8 @@ export const Source = z.object({
   accessedDate: z.iso.date().optional(),
   locator: z.string().min(1).optional(),
   origin: z.enum(['web', 'm365']).optional(),
+  citations: z.array(SourceCitation).optional(),
+  invalidCitations: z.number().int().nonnegative().optional(),
 });
 
 export const Entity = z.discriminatedUnion('kind', [

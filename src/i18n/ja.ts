@@ -111,6 +111,11 @@ export const coreJa = {
   'card.restrictedBody': '社外向け表示のため、この項目の内容は表示しません。',
   'card.fieldsHidden': '社外秘の値 {count} 件を非表示にしています',
   'card.maskedValue': '非表示',
+  'card.workIqName': 'Work IQ（Microsoft 365 の社内情報）',
+  'card.workIqDescription': 'Microsoft 365 の社内情報をもとにした Work IQ の回答です。引用は回答全体の出典です。各項目の根拠は原文で確認してください。',
+  'card.workIqCitations': '引用されたファイル・メールなど',
+  'card.invalidCitations': '安全な URL または題名がない引用 {count} 件は表示できません。',
+  'card.unverifiedCitations': '共有出典 {count} 件は引用との対応を確認できないため表示できません。元の資料を確認してください。',
 
   'kind.site': '拠点',
   'kind.person': '人',
@@ -378,6 +383,7 @@ export const coreJa = {
 
   'entity.back': '戻る',
   'entity.imageAlt': '{name} のイラスト',
+  'entity.additionalDescription': '同じ拠点の別の説明：',
   'entity.facts': '基本情報',
   'entity.related': '関係する項目',
   'entity.noRelated': '関係する項目はありません。',

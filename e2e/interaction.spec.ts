@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { PARAMS } from '../src/config/params.ts';
+import { splitPack } from '../src/data/packLayers.ts';
 import { samplePack } from '../src/data/sample.ts';
-import { card, open, scan } from './helpers.ts';
+import { card, open, scan, seedDeviceData, setup } from './helpers.ts';
 
 test.describe('FR-379 collapsible nav rail', () => {
   test('collapsing widens main, keeps names and headings, shows tooltips and survives a reload', async ({ page }) => {
@@ -205,5 +206,171 @@ test.describe('F-3.2.4 business relationships', () => {
     await expect(page.locator('[data-entity-ref="issue-outage"], [data-entity-ref^="source-news-"]')).toHaveCount(0);
     await open(page, '/entity/source-news-1', { lang: 'en' });
     await expect(page.getByRole('heading', { name: 'Headline 1' })).toHaveCount(0);
+  });
+
+  test('Work IQ sources combine duplicate relationships and show the actual citations', async ({ page }) => {
+    const l = (s: string) => ({ ja: s, en: s });
+    const source = (id: string, name: string, citations?: { title: string; url: string }[]) => ({
+      id, kind: 'source', name: l(name), description: l('Work IQ answer'), world: 'digital', type: 'data',
+      classification: 'internal', author: 'ai', sourceIds: [], publisher: l('Microsoft 365 (Work IQ)'),
+      origin: 'm365', ...(citations ? { citations } : {}),
+    });
+    const first = source('source-workiq-a2-topic-6', 'Work IQ answer: a2-topic-6');
+    const second = source('source-workiq-locations', 'Work IQ answer: locations', [
+      { title: 'Office plan', url: 'https://contoso.sharepoint.com/office' },
+      { title: 'Planning meeting', url: 'https://outlook.office.com/calendar/meeting' },
+    ]);
+    const site = {
+      id: 'site-hub-one', kind: 'site', name: l('Innovation Hub Tokyo'), description: l('Hub office'),
+      world: 'real', type: 'site', classification: 'shareable', author: 'ai', role: 'office',
+      lat: 35.68, lon: 139.76, sourceIds: [first.id, first.id, 'src-annual-report'],
+    };
+    const person = {
+      id: 'person-hub-two', kind: 'person', name: l('Office analyst'), description: l('Works at the duplicate site'),
+      world: 'real', type: 'person', classification: 'shareable', author: 'ai', role: l('Analyst'),
+      siteId: 'site-hub-two', sourceIds: [],
+    };
+    const pack = {
+      ...samplePack,
+      entities: [...samplePack.entities, first, second, site, { ...site, id: 'site-hub-two', description: l('Another account of the office'), sourceIds: [second.id] }, person],
+      extensions: {
+        ...samplePack.extensions,
+        generation: { retrieved: [
+          { kind: 'workiq', sourceId: first.id, citations: [
+            { title: 'Planning mail', url: 'https://outlook.office.com/mail/one' },
+            { title: 'Office plan', url: 'https://contoso.sharepoint.com/office' },
+            { title: 'Unsafe', url: 'javascript:alert(1)' },
+          ] },
+        ] },
+      },
+    };
+    await page.route('**/data/pack.json', (route) => route.fulfill({ json: pack }));
+    await open(page, '/relations', { lang: 'ja' });
+    const rows = page.getByTestId('relation-table').locator('tbody tr').filter({ has: page.locator('td:first-child [data-entity-ref="site-hub-one"]') });
+    await expect(rows).toHaveCount(2);
+    const workIq = rows.getByRole('button', { name: 'Work IQ（Microsoft 365 の社内情報）' });
+    await expect(workIq).toHaveCount(1);
+    await workIq.focus();
+    await expect(card(page)).toBeVisible();
+    await expect(card(page)).not.toContainText('a2-topic-6');
+    const mail = card(page).getByRole('link', { name: 'Planning mail' });
+    await expect(mail).toHaveAttribute('href', 'https://outlook.office.com/mail/one');
+    await expect(card(page).getByRole('link', { name: 'Office plan' })).toHaveCount(1);
+    await expect(card(page).getByRole('link', { name: 'Planning meeting' })).toHaveAttribute('href', 'https://outlook.office.com/calendar/meeting');
+    await expect(card(page)).toContainText('https://outlook.office.com/mail/one');
+    await expect(card(page)).toContainText('安全な URL または題名がない引用 1 件');
+    await expect(card(page).getByRole('link', { name: 'Unsafe' })).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(mail).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(workIq).toBeFocused();
+    await page.keyboard.press('Escape');
+
+    await page.goto('/#/entity/site-hub-one');
+    await expect(page.getByText('同じ拠点の別の説明：')).toBeVisible();
+    await expect(page.getByText('Another account of the office')).toBeVisible();
+    await expect(page.getByTestId('related-panel')).toContainText('Office analyst');
+    const sources = page.getByRole('region', { name: '出典' });
+    const grouped = sources.getByRole('button', { name: 'Work IQ（Microsoft 365 の社内情報）' });
+    await expect(grouped).toHaveCount(1);
+    await grouped.click();
+    await expect(card(page).getByRole('link', { name: 'Planning meeting' })).toBeVisible();
+    expect(await scan(page)).toEqual([]);
+  });
+
+  test('Work IQ citations are hidden in the external view', async ({ page }) => {
+    const l = (s: string) => ({ ja: s, en: s });
+    const pack = {
+      ...samplePack,
+      entities: [
+        ...samplePack.entities,
+        { id: 'source-workiq-private', kind: 'source', name: l('Work IQ answer: private'), description: l('Private'),
+          world: 'digital', type: 'data', classification: 'internal', author: 'ai', sourceIds: [], publisher: l('Work IQ'),
+          origin: 'm365', citations: [{ title: 'Private email', url: 'https://outlook.office.com/mail/private' }] },
+        { id: 'site-public', kind: 'site', name: l('Public hub'), description: l('Public'),
+          world: 'real', type: 'site', classification: 'shareable', author: 'ai', role: 'office', sourceIds: ['source-workiq-private'] },
+      ],
+    };
+    await page.route('**/data/pack.json', (route) => route.fulfill({ json: pack }));
+    await open(page, '/relations', { lang: 'en', audience: 'external' });
+    await expect(page.getByTestId('relation-table')).not.toContainText('Work IQ');
+    await expect(page.getByText('Private email')).toHaveCount(0);
+    await page.goto('/#/entity/site-public');
+    await expect(page.getByText('Private email')).toHaveCount(0);
+    await expect(page.locator('[data-entity-ref="source-workiq-private"]')).toHaveAttribute('data-restricted', 'true');
+  });
+
+  test('a merged customer detail retains deals from each matching record', async ({ page }) => {
+    const customer = samplePack.entities.find((entity) => entity.kind === 'customer' && entity.id === 'cust-sakura-motors')!;
+    const deal = samplePack.entities.find((entity) => entity.kind === 'deal' && entity.id === 'deal-sakura-ev')!;
+    const pack = {
+      ...samplePack,
+      entities: [
+        ...samplePack.entities,
+        { ...customer, id: 'cust-sakura-copy' },
+        { ...deal, id: 'deal-from-copy', customerId: 'cust-sakura-copy', name: { ja: '追加の案件', en: 'Additional deal' } },
+      ],
+    };
+    await page.route('**/data/pack.json', (route) => route.fulfill({ json: pack }));
+    await open(page, '/entity/cust-sakura-motors', { lang: 'ja' });
+    await expect(page.getByTestId('related-panel')).toContainText('追加の案件');
+    await expect(page.getByTestId('business-chain')).toContainText('追加の案件');
+  });
+
+  test('Work IQ citations do not cross project boundaries for shared sources', async ({ page }) => {
+    const text = (value: string) => ({ ja: value, en: value });
+    const citation = (value: string) => ({ title: value, url: `https://example.com/${value}` });
+    const source = (id: string, citations?: { title: string; url: string }[]) => ({
+      id, kind: 'source', name: text(id), description: text('Work IQ answer'), world: 'digital', type: 'data',
+      classification: 'internal', author: 'ai', sourceIds: [], publisher: text('Work IQ'), origin: 'm365',
+      ...(citations ? { citations } : {}),
+    });
+    const legacy = source('source-workiq-legacy');
+    const current = source('source-workiq-current', [citation('Company-A')]);
+    const site = {
+      id: 'site-shared', kind: 'site', name: text('Shared site'), description: text('Shared site'),
+      world: 'real', type: 'site', classification: 'shareable', author: 'ai', role: 'office',
+      sourceIds: [legacy.id, current.id],
+    };
+    const pack = (project: string) => ({
+      ...samplePack, isSample: false,
+      entities: [...samplePack.entities, legacy, { ...current, citations: [citation(project)] }, site],
+      extensions: { ...samplePack.extensions, generation: { retrieved: [
+        { kind: 'workiq', sourceId: legacy.id, citations: [citation(`Legacy-${project}`)] },
+        { kind: 'workiq', sourceId: current.id, citations: [citation(project)] },
+      ] } },
+    });
+    const company = splitPack(pack('Company-A')).company;
+    const project = splitPack(pack('Project-B')).project;
+    await setup(page, { lang: 'ja' });
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('bas.e2e.sharedSources')) return;
+      sessionStorage.setItem('bas.e2e.sharedSources', '1');
+      const createdAt = '2026-11-10T00:00:00.000Z';
+      localStorage.setItem('bas.projects', JSON.stringify({ version: 1, state: {
+        companies: [{ id: 'co-a', name: 'Contoso', createdAt }],
+        projects: [{ id: 'pj-b', companyId: 'co-a', name: 'B', createdAt, step: 'asis' }],
+        target: { kind: 'project', projectId: 'pj-b' }, lastProjectId: 'pj-b', demoStep: 'asis',
+      } }));
+    });
+    await page.goto('/#/relations');
+    await expect(page.locator('main#main')).toBeVisible();
+    await seedDeviceData(page, {
+      'bas.packs.index': JSON.stringify({ 'pj-b': {
+        projectId: 'pj-b', packId: samplePack.packId, company: samplePack.company, isSample: false,
+        entities: pack('Project-B').entities.length, importedAt: '2026-11-10T00:00:00.000Z', files: ['synthetic.json'],
+      } }),
+      'bas.binary.company.co-a': JSON.stringify(company),
+      'bas.binary.pack.pj-b': JSON.stringify(project),
+    });
+    await page.reload();
+    const row = page.getByTestId('relation-table').locator('tbody tr').filter({ has: page.locator('[data-entity-ref="site-shared"]') });
+    await expect(row).toHaveCount(1);
+    await row.getByRole('button', { name: 'Work IQ（Microsoft 365 の社内情報）' }).click();
+    await expect(card(page)).toContainText('共有出典 2 件は引用との対応を確認できないため表示できません');
+    await expect(card(page)).not.toContainText('Legacy-Project-B');
+    await expect(card(page)).not.toContainText('Company-A');
+    await expect(card(page)).not.toContainText('Project-B');
+    expect(await scan(page)).toEqual([]);
   });
 });

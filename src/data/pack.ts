@@ -18,12 +18,18 @@ export interface PackIssue {
   message: string;
 }
 
+export interface PackProvenance {
+  /** Source ids supplied by a company's shared layer, not necessarily by this project's generation report. */
+  sharedSourceIds: ReadonlySet<string>;
+}
+
 export interface LoadedPack {
   pack: CustomerPack;
   byId: Map<string, Entity>;
   edges: Edge[];
   /** Entities rejected by validation (FR-102: invalid items are disabled, the rest still loads). */
   issues: PackIssue[];
+  provenance: PackProvenance;
 }
 
 /** A news headline, or an item whose every valid source is a news headline. */
@@ -34,7 +40,7 @@ export function isNewsDerived(e: Entity | undefined, byId: Map<string, Entity> =
 }
 
 /** Validate entity-by-entity so one bad item does not block the whole pack (FR-102). */
-export function loadPack(raw: unknown): LoadedPack {
+export function loadPack(raw: unknown, provenance: PackProvenance = { sharedSourceIds: new Set() }): LoadedPack {
   const issues: PackIssue[] = [];
   const shell = CustomerPack.omit({ entities: true }).extend({ entities: z.array(z.unknown()) }).parse(raw);
   const entities: Entity[] = [];
@@ -45,7 +51,7 @@ export function loadPack(raw: unknown): LoadedPack {
   });
   const byId = new Map(entities.map((e) => [e.id, e] as const));
   const edges = buildEdges(entities, shell.flows, byId, issues);
-  return { pack: { ...shell, entities }, byId, edges, issues };
+  return { pack: { ...shell, entities }, byId, edges, issues, provenance };
 }
 
 /** The same pack restricted to some of its (already validated) entities, without validating them again. */
@@ -53,7 +59,7 @@ export function subsetPack(source: LoadedPack, entities: Entity[]): LoadedPack {
   const issues: PackIssue[] = [];
   const byId = new Map(entities.map((e) => [e.id, e] as const));
   const edges = buildEdges(entities, source.pack.flows, byId, issues);
-  return { pack: { ...source.pack, entities }, byId, edges, issues };
+  return { pack: { ...source.pack, entities }, byId, edges, issues, provenance: source.provenance };
 }
 
 function buildEdges(entities: Entity[], flows: CustomerPack['flows'], byId: Map<string, Entity>, issues: PackIssue[]): Edge[] {
@@ -118,8 +124,8 @@ export let loaded: LoadedPack = loadPack(samplePack);
 export let packOrigin: PackOrigin = { kind: 'sample' };
 export let basePack: BasePackInfo = { company: samplePack.company, isSample: samplePack.isSample };
 
-export function activatePack(raw: unknown, origin: PackOrigin = { kind: 'file' }): LoadedPack {
-  loaded = loadPack(raw);
+export function activatePack(raw: unknown, origin: PackOrigin = { kind: 'file' }, provenance?: PackProvenance): LoadedPack {
+  loaded = loadPack(raw, provenance);
   packOrigin = origin;
   if (origin.kind !== 'imported') basePack = { company: loaded.pack.company, isSample: loaded.pack.isSample };
   return loaded;

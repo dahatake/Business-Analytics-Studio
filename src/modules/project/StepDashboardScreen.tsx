@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
 import { Badge, Button, ProgressBar, Tab, TabList } from '@fluentui/react-components';
 import { DocumentText20Regular } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
@@ -24,9 +24,10 @@ import { HandoffPanel } from './HandoffPanel.tsx';
 import { DecisionSupport, useDecisionReport } from './DecisionSupport.tsx';
 import { StrategyOverview } from './StrategyOverview.tsx';
 import { useOverview } from './overviewModel.ts';
-import { isSystemType } from './strategy.ts';
+import { isSystemType, softwareNeed } from './strategy.ts';
+import { SoftwareNeedBadge } from './SoftwareNeed.tsx';
 import { KpiBasisNote, OriginBadge } from './StrategyPanels.tsx';
-import { BridgeChart, CauseParetoChart, GanttChart, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
+import { BridgeChart, CauseParetoChart, GanttChart, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, TopIssueChart, type NameOf } from './stepCharts.tsx';
 import { stepDashboard, tileTone, type DashTile, type DetailOf, type KpiRow, type OkrRow, type SolutionRow, type StepDashboard, type StepDetail } from './stepDashboard.ts';
 import { StepCockpit } from './StepCockpit.tsx';
 import { SolutionProposalPanel } from './SolutionProposalPanel.tsx';
@@ -36,6 +37,8 @@ import './project.css';
 
 const isStep = (s: string | null): s is ImprovementStep => !!s && (IMPROVEMENT_STEPS as readonly string[]).includes(s);
 type Visible = (id: string) => boolean;
+/** The details view draws at most this many items in a step's primary figure; its heading and table still cover all. */
+const PRIMARY_ITEMS = 5;
 
 /** Hash link for a stored "path?query" string. */
 const linkOf = (href: string) => {
@@ -223,7 +226,7 @@ function AsisDetail({ d, visible, nameOf, ctx, part = 'all' }: {
         <HiddenNote n={d.issues.length - issues.length} />
       </Panel>}
       {(part === 'all' || part === 'matrix') && <Panel title={t('proj.dash.chart.matrix.panel')} testId="step-dash-matrix" className="span-full">
-        <PriorityMatrix issues={issues} nameOf={nameOf} maxItems={part === 'matrix' ? 5 : undefined} />
+        <PriorityMatrix issues={issues} nameOf={nameOf} maxItems={part === 'matrix' ? PRIMARY_ITEMS : undefined} />
       </Panel>}
       {(part === 'all' || part === 'evidence') && <>
       <Panel title={t('proj.dash.chart.pareto.panel')} testId="step-dash-pareto" className="span-full">
@@ -323,11 +326,33 @@ function OkrTable({ rows, label }: { rows: OkrRow[]; label: string }) {
   );
 }
 
-function TobeDetail({ d, visible, useCases }: { d: DetailOf<'tobe'>; visible: Visible; useCases: CheckContext['useCases'] }) {
+function TobeDetail({ d, visible, useCases, part }: { d: DetailOf<'tobe'>; visible: Visible; useCases: CheckContext['useCases']; part: 'coverage' | 'objectives' }) {
   const { t, lang, fmt } = useI18n();
   const top = d.topIssues.filter((i) => visible(i.id));
   const ucs = d.useCases.filter((u) => visible(u.id));
   const hasProposed = d.proposed.kpis.length + d.proposed.okrs.length > 0;
+  if (part === 'objectives') return (
+    <>
+      <Panel title={t('proj.dash.tobe.objectives')} testId="step-dash-objectives" className="span-full">
+        {d.objectives.length === 0 ? <Empty text="proj.dash.tobe.noObjectives" /> : (
+          <ScrollRegion label={t('proj.dash.tobe.objectives')}>
+            <table className="data-table compact">
+              <thead><tr><th scope="col">{t('proj.dash.col.objective')}</th><th scope="col">{t('proj.dash.col.linked')}</th></tr></thead>
+              <tbody>
+                {d.objectives.map((o) => <tr key={o.id}><th scope="row">{o.text}</th><td><YesNo ok={o.linked} /></td></tr>)}
+              </tbody>
+            </table>
+          </ScrollRegion>
+        )}
+      </Panel>
+      <Panel title={t('proj.dash.tobe.proposed')} testId="step-dash-proposed" className="span-full">
+        <p className="muted">{t('proj.dash.tobe.proposedHint')}</p>
+        {!hasProposed && <Empty text="proj.dash.tobe.noProposed" />}
+        {d.proposed.kpis.length > 0 && <KpiTable rows={d.proposed.kpis} label={t('proj.dash.tobe.proposed')} />}
+        {d.proposed.okrs.length > 0 && <OkrTable rows={d.proposed.okrs} label={t('proj.dash.kpi.okrs')} />}
+      </Panel>
+    </>
+  );
   return (
     <>
       <Panel title={t('proj.dash.tobe.topIssues')} testId="step-dash-top-issues" className="span-full">
@@ -386,35 +411,19 @@ function TobeDetail({ d, visible, useCases }: { d: DetailOf<'tobe'>; visible: Vi
         )}
         <HiddenNote n={d.useCases.length - ucs.length} />
       </Panel>
-      <Panel title={t('proj.dash.tobe.objectives')} testId="step-dash-objectives" className="span-full">
-        {d.objectives.length === 0 ? <Empty text="proj.dash.tobe.noObjectives" /> : (
-          <ScrollRegion label={t('proj.dash.tobe.objectives')}>
-            <table className="data-table compact">
-              <thead><tr><th scope="col">{t('proj.dash.col.objective')}</th><th scope="col">{t('proj.dash.col.linked')}</th></tr></thead>
-              <tbody>
-                {d.objectives.map((o) => <tr key={o.id}><th scope="row">{o.text}</th><td><YesNo ok={o.linked} /></td></tr>)}
-              </tbody>
-            </table>
-          </ScrollRegion>
-        )}
-      </Panel>
-      <Panel title={t('proj.dash.tobe.proposed')} testId="step-dash-proposed" className="span-full">
-        <p className="muted">{t('proj.dash.tobe.proposedHint')}</p>
-        {!hasProposed && <Empty text="proj.dash.tobe.noProposed" />}
-        {d.proposed.kpis.length > 0 && <KpiTable rows={d.proposed.kpis} label={t('proj.dash.tobe.proposed')} />}
-        {d.proposed.okrs.length > 0 && <OkrTable rows={d.proposed.okrs} label={t('proj.dash.kpi.okrs')} />}
-      </Panel>
     </>
   );
 }
 
-function KpiDetail({ d }: { d: DetailOf<'kpi'> }) {
+function KpiDetail({ d, part }: { d: DetailOf<'kpi'>; part: 'quality' | 'tables' }) {
   const { t } = useI18n();
+  if (part === 'quality') return (
+    <Panel title={t('proj.dash.chart.quality.panel')} testId="step-dash-quality" className="span-full">
+      <KpiQualityChart kpis={d.kpis} maxItems={PRIMARY_ITEMS} />
+    </Panel>
+  );
   return (
     <>
-      <Panel title={t('proj.dash.chart.quality.panel')} testId="step-dash-quality" className="span-full">
-        <KpiQualityChart kpis={d.kpis} />
-      </Panel>
       <Panel title={t('proj.dash.kpi.kpis')} testId="step-dash-kpis" className="span-full">
         <p className="muted">{t('proj.dash.kpi.definition', { status: t(`sol.def.status.${d.definition}` as MessageKey) })}</p>
         <KpiBasisNote info={d.basis} testId="step-dash-kpi-basis" />
@@ -439,6 +448,7 @@ function SolutionsTable({ rows, visible, limit, title }: { rows: SolutionRow[]; 
             <th scope="col">{t('proj.dash.col.solution')}</th>
             <th scope="col">{t('proj.dash.col.rung')}</th>
             <th scope="col">{t('proj.dash.col.type')}</th>
+            <th scope="col">{t('sol.need.label')}</th>
             <th scope="col" className="num">{t('proj.dash.col.contributions')}</th>
             <th scope="col" className="num">{t('proj.dash.col.cost')}</th>
             <th scope="col" className="num">{t('proj.dash.col.benefit')}</th>
@@ -450,6 +460,7 @@ function SolutionsTable({ rows, visible, limit, title }: { rows: SolutionRow[]; 
                 <th scope="row"><EntityRef id={s.id} /></th>
                 <td data-testid={`sol-rung-${s.id}`}>{s.rung ? t(rungKey(s.rung)) : t('sol.ladder.panel.unclassified')}</td>
                 <td>{t(`sol.type.${s.type}` as MessageKey)} <Badge size="small" appearance="outline" color={s.confirmed ? 'success' : 'warning'}>{t(s.confirmed ? 'proj.dash.confirmed' : 'proj.dash.inferred')}</Badge></td>
+                <td><SoftwareNeedBadge type={s.type} confirmed={s.confirmed} testId={`sol-need-row-${s.id}`} /></td>
                 <td className="num">{s.contributions}</td>
                 <td className="num">{fmt.yen(s.costJpy)}</td>
                 <td className="num">{fmt.yen(s.annualBenefitJpy)}</td>
@@ -467,12 +478,11 @@ function SolutionsTable({ rows, visible, limit, title }: { rows: SolutionRow[]; 
   );
 }
 
-function SolutionDetail({ d, visible, nameOf, useCases }: { d: DetailOf<'solution'>; visible: Visible; nameOf: NameOf; useCases: CheckContext['useCases'] }) {
+function SolutionDetail({ d, visible, nameOf, useCases, part }: { d: DetailOf<'solution'>; visible: Visible; nameOf: NameOf; useCases: CheckContext['useCases']; part: 'mapping' | 'effect' }) {
   const { t, lang, fmt } = useI18n();
   const issues = d.issues.filter((i) => visible(i.id));
-  return (
+  if (part === 'mapping') return (
     <>
-      <SolutionLadderPanel rows={d.ladder} visible={visible} />
       <Panel title={t('proj.dash.sol.issues')} testId="step-dash-issue-solutions" className="span-full">
         <p className="muted">{t('proj.dash.sol.issuesHint')}</p>
         {d.issues.length === 0 ? <Empty text="proj.dash.tobe.noIssues" /> : (
@@ -502,14 +512,18 @@ function SolutionDetail({ d, visible, nameOf, useCases }: { d: DetailOf<'solutio
         <HiddenNote n={d.issues.length - issues.length} />
         <QualifiedOutNote n={d.qualifiedOut} />
       </Panel>
+      <Panel title={t('proj.dash.sol.solutions')} testId="step-dash-solutions" className="span-full">
+        <SolutionsTable rows={d.solutions} visible={visible} title={t('proj.dash.sol.solutions')} />
+      </Panel>
+    </>
+  );
+  return (
+    <>
       <Panel title={t('proj.dash.chart.range.panel')} testId="step-dash-range" className="span-full">
         <RangeChart sims={d.sims} />
       </Panel>
       <Panel title={t('proj.dash.chart.bridge.panel')} testId="step-dash-bridge" className="span-full">
         <BridgeChart sims={d.sims} nameOf={nameOf} />
-      </Panel>
-      <Panel title={t('proj.dash.sol.solutions')} testId="step-dash-solutions" className="span-full">
-        <SolutionsTable rows={d.solutions} visible={visible} title={t('proj.dash.sol.solutions')} />
       </Panel>
       <Panel title={t('proj.dash.sol.coverage')} testId="step-dash-coverage" className="span-full">
         {d.coverage.length === 0 ? <Empty /> : (
@@ -539,90 +553,189 @@ function SolutionDetail({ d, visible, nameOf, useCases }: { d: DetailOf<'solutio
   );
 }
 
-function DeliverableDetail({ d, visible, nameOf, today, useCases }: { d: DetailOf<'deliverable'>; visible: Visible; nameOf: NameOf; today: string; useCases: CheckContext['useCases'] }) {
+function DeliverableDetail({ d, visible, nameOf, today, useCases, part }: { d: DetailOf<'deliverable'>; visible: Visible; nameOf: NameOf; today: string; useCases: CheckContext['useCases']; part: 'gantt' | 'trace' | 'plan' | 'payback' }) {
   const { t, fmt } = useI18n();
   const rows = d.initiatives.filter((i) => visible(i.id));
   const trace = d.trace.filter((r) => visible(r.solutionId));
+  if (part === 'gantt') return (
+    <Panel title={t('proj.dash.chart.gantt.panel')} testId="step-dash-gantt" className="span-full">
+      <GanttChart rows={rows} today={today} nameOf={nameOf} maxItems={PRIMARY_ITEMS} />
+    </Panel>
+  );
+  if (part === 'payback') return (
+    <Panel title={t('proj.dash.sol.solutions')} testId="step-dash-payback" className="span-full">
+      <p className="muted">{t('proj.dash.dlv.payback', { max: d.paybackLimit })}</p>
+      <PaybackChart rows={d.solutions} limit={d.paybackLimit} nameOf={nameOf} />
+      <SolutionsTable rows={d.solutions} visible={visible} limit={d.paybackLimit} title={t('proj.dash.sol.solutions')} />
+    </Panel>
+  );
+  if (part === 'trace') return (
+    <Panel title={t('proj.dash.dlv.trace')} testId="step-dash-trace" className="span-full">
+      <p className="muted">{t('proj.dash.dlv.traceHint')}</p>
+      {d.trace.length === 0 ? <Empty /> : (
+        <ScrollRegion label={t('proj.dash.dlv.trace')}>
+          <table className="data-table compact">
+            <thead><tr>
+              <th scope="col">{t('proj.dash.col.solution')}</th>
+              <th scope="col">{t('proj.dash.col.issue')}</th>
+              <th scope="col" className="num">{t('proj.dash.col.kpis')}</th>
+              <th scope="col">{t('proj.dash.col.useCases')}</th>
+              <th scope="col">{t('proj.dash.col.initiative')}</th>
+              <th scope="col" className="num">{t('proj.dash.col.owned')}</th>
+              <th scope="col">{t('proj.dash.col.traced')}</th>
+            </tr></thead>
+            <tbody>
+              {trace.map((r) => (
+                <tr key={r.solutionId} data-solution={r.solutionId} data-complete={r.complete}>
+                  <th scope="row"><EntityRef id={r.solutionId} /> <span className="muted">{t(`sol.type.${r.type}` as MessageKey)}</span> <span className="muted" data-need={softwareNeed(r.type)}>{t(`sol.need.${softwareNeed(r.type)}`)}</span></th>
+                  <td><Refs ids={r.issueIds} visible={visible} /></td>
+                  <td className="num">{r.kpiIds.length}</td>
+                  <td>{isSystemType(r.type) ? <UseCaseRefs ids={r.useCaseIds} useCases={useCases} /> : '–'}</td>
+                  <td><Refs ids={r.initiativeIds} visible={visible} /></td>
+                  <td className="num">{t('proj.dash.ratio', { value: fmt.number(r.owned), total: fmt.number(r.initiativeIds.length) })}</td>
+                  <td><OkNg ok={r.complete} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollRegion>
+      )}
+      <HiddenNote n={d.trace.length - trace.length} />
+    </Panel>
+  );
   return (
-    <>
-      <Panel title={t('proj.dash.dlv.trace')} testId="step-dash-trace" className="span-full">
-        <p className="muted">{t('proj.dash.dlv.traceHint')}</p>
-        {d.trace.length === 0 ? <Empty /> : (
-          <ScrollRegion label={t('proj.dash.dlv.trace')}>
-            <table className="data-table compact">
-              <thead><tr>
-                <th scope="col">{t('proj.dash.col.solution')}</th>
-                <th scope="col">{t('proj.dash.col.issue')}</th>
-                <th scope="col" className="num">{t('proj.dash.col.kpis')}</th>
-                <th scope="col">{t('proj.dash.col.useCases')}</th>
-                <th scope="col">{t('proj.dash.col.initiative')}</th>
-                <th scope="col" className="num">{t('proj.dash.col.owned')}</th>
-                <th scope="col">{t('proj.dash.col.traced')}</th>
-              </tr></thead>
-              <tbody>
-                {trace.map((r) => (
-                  <tr key={r.solutionId} data-solution={r.solutionId} data-complete={r.complete}>
-                    <th scope="row"><EntityRef id={r.solutionId} /> <span className="muted">{t(`sol.type.${r.type}` as MessageKey)}</span></th>
-                    <td><Refs ids={r.issueIds} visible={visible} /></td>
-                    <td className="num">{r.kpiIds.length}</td>
-                    <td>{isSystemType(r.type) ? <UseCaseRefs ids={r.useCaseIds} useCases={useCases} /> : '–'}</td>
-                    <td><Refs ids={r.initiativeIds} visible={visible} /></td>
-                    <td className="num">{t('proj.dash.ratio', { value: fmt.number(r.owned), total: fmt.number(r.initiativeIds.length) })}</td>
-                    <td><OkNg ok={r.complete} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollRegion>
-        )}
-        <HiddenNote n={d.trace.length - trace.length} />
-      </Panel>
-      <Panel title={t('proj.dash.dlv.initiatives')} testId="step-dash-initiatives" className="span-full">
-        <GanttChart rows={d.initiatives} today={today} nameOf={nameOf} />
-        {d.initiatives.length > 0 && (
-          <ScrollRegion label={t('proj.dash.dlv.initiatives')}>
-            <table className="data-table compact">
-              <thead><tr>
-                <th scope="col">{t('proj.dash.col.initiative')}</th>
-                <th scope="col">{t('proj.dash.col.solution')}</th>
-                <th scope="col">{t('proj.dash.col.period')}</th>
-                <th scope="col">{t('proj.dash.col.owner')}</th>
-                <th scope="col" className="num">{t('proj.dash.col.progress')}</th>
-                <th scope="col">{t('proj.dash.col.schedule')}</th>
-              </tr></thead>
-              <tbody>
-                {rows.map((i) => (
-                  <tr key={i.id}>
-                    <th scope="row"><EntityRef id={i.id} /></th>
-                    <td><EntityRef id={i.solutionId} /></td>
-                    <td>{`${fmt.date(i.start)} – ${fmt.date(i.end)}`}</td>
-                    <td>{i.ownerId ? <EntityRef id={i.ownerId} /> : <YesNo ok={false} />}</td>
-                    <td className="num">{fmt.percent(i.progress)}</td>
-                    <td><OkNg ok={!i.conflict} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollRegion>
-        )}
-        <HiddenNote n={d.initiatives.length - rows.length} />
-      </Panel>
-      <Panel title={t('proj.dash.sol.solutions')} testId="step-dash-payback" className="span-full">
-        <p className="muted">{t('proj.dash.dlv.payback', { max: d.paybackLimit })}</p>
-        <PaybackChart rows={d.solutions} limit={d.paybackLimit} nameOf={nameOf} />
-        <SolutionsTable rows={d.solutions} visible={visible} limit={d.paybackLimit} title={t('proj.dash.sol.solutions')} />
-      </Panel>
-    </>
+    <Panel title={t('proj.dash.dlv.initiatives')} testId="step-dash-initiatives" className="span-full">
+      {d.initiatives.length === 0 ? <Empty text="proj.dash.chart.gantt.empty" /> : (
+        <ScrollRegion label={t('proj.dash.dlv.initiatives')}>
+          <table className="data-table compact">
+            <thead><tr>
+              <th scope="col">{t('proj.dash.col.initiative')}</th>
+              <th scope="col">{t('proj.dash.col.solution')}</th>
+              <th scope="col">{t('proj.dash.col.period')}</th>
+              <th scope="col">{t('proj.dash.col.owner')}</th>
+              <th scope="col" className="num">{t('proj.dash.col.progress')}</th>
+              <th scope="col">{t('proj.dash.col.schedule')}</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((i) => (
+                <tr key={i.id}>
+                  <th scope="row"><EntityRef id={i.id} /></th>
+                  <td><EntityRef id={i.solutionId} /></td>
+                  <td>{`${fmt.date(i.start)} – ${fmt.date(i.end)}`}</td>
+                  <td>{i.ownerId ? <EntityRef id={i.ownerId} /> : <YesNo ok={false} />}</td>
+                  <td className="num">{fmt.percent(i.progress)}</td>
+                  <td><OkNg ok={!i.conflict} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollRegion>
+      )}
+      <HiddenNote n={d.initiatives.length - rows.length} />
+    </Panel>
   );
 }
 
-function StepDetailPanels({ d, visible, nameOf, today, ctx }: { d: StepDetail; visible: Visible; nameOf: NameOf; today: string; ctx: CheckContext }) {
+/** A closed-by-default group of the details view; its heading says how many items in it need checking. */
+function Group({ step, id, title, toCheck = 0, extra, children }: {
+  step: ImprovementStep; id: string; title: MessageKey; toCheck?: number; extra?: ReactNode; children: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <details className="step-dash-disclosure span-full" data-testid={`${step}-group-${id}`} data-to-check={toCheck}>
+      <summary>
+        {t(title)}
+        {extra}
+        {toCheck > 0 && <Badge appearance="tint" color="warning">{t('proj.dash.group.toCheck', { n: toCheck })}</Badge>}
+      </summary>
+      <div className="step-dash-disclosure-body">{children}</div>
+    </details>
+  );
+}
+
+/** The one figure that answers the step's question, drawn with at most PRIMARY_ITEMS items. */
+function PrimaryFigure({ d, visible, nameOf, ctx }: { d: StepDetail; visible: Visible; nameOf: NameOf; ctx: CheckContext }) {
+  const { t, lang } = useI18n();
   switch (d.step) {
-    case 'asis': return <AsisDetail d={d} visible={visible} nameOf={nameOf} ctx={ctx} />;
-    case 'tobe': return <TobeDetail d={d} visible={visible} useCases={ctx.useCases} />;
-    case 'kpi': return <KpiDetail d={d} />;
-    case 'solution': return <SolutionDetail d={d} visible={visible} nameOf={nameOf} useCases={ctx.useCases} />;
-    case 'deliverable': return <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={today} useCases={ctx.useCases} />;
+    case 'asis': return <AsisDetail d={d} visible={visible} nameOf={nameOf} ctx={ctx} part="matrix" />;
+    case 'tobe': {
+      const byId = new Map(ctx.useCases.map((u) => [u.id, u]));
+      const name = (id: string) => { const u = byId.get(id); return u ? loc(u.name, lang) : undefined; };
+      return (
+        <Panel title={t('proj.dash.chart.top.panel')} testId="step-dash-top" className="span-full">
+          <TopIssueChart issues={d.topIssues.filter((i) => visible(i.id)).slice(0, PRIMARY_ITEMS)} nameOf={nameOf} useCaseName={name} />
+          <QualifiedOutNote n={d.qualifiedOut} />
+        </Panel>
+      );
+    }
+    case 'kpi': return <KpiDetail d={d} part="quality" />;
+    case 'solution': return <SolutionLadderPanel rows={d.ladder} visible={visible} />;
+    case 'deliverable': return <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={ctx.today} useCases={ctx.useCases} part="gantt" />;
+  }
+}
+
+const kpiGaps = (k: KpiRow) => !k.valid || !k.ahead || !k.inOkr || k.target === k.baseline;
+
+/** The step's own data, grouped by purpose; the counts in the headings cover everything in each group. */
+function DataGroups({ d, visible, nameOf, ctx }: { d: StepDetail; visible: Visible; nameOf: NameOf; ctx: CheckContext }) {
+  const mismatches = d.step === 'asis' ? d.mismatches.filter((m) => m.where.type !== 'issue' || visible(m.where.id)).length : 0;
+  const { t } = useI18n();
+  switch (d.step) {
+    case 'asis': return (
+      <>
+        <Group step="asis" id="issues" title="proj.dash.asis.group.issues">
+          <AsisDetail d={d} visible={visible} nameOf={nameOf} ctx={ctx} part="issues" />
+        </Group>
+        <Group step="asis" id="evidence" title="proj.dash.asis.group.evidence"
+          extra={mismatches > 0 && <Badge appearance="tint" color="warning">{t('proj.dash.asis.group.mismatches', { n: mismatches })}</Badge>}>
+          <AsisDetail d={d} visible={visible} nameOf={nameOf} ctx={ctx} part="evidence" />
+        </Group>
+      </>
+    );
+    case 'tobe': return (
+      <>
+        <Group step="tobe" id="coverage" title="proj.dash.tobe.group.coverage"
+          toCheck={d.useCases.filter((u) => visible(u.id) && (!u.hasEffect || u.issueIds.length === 0)).length}>
+          <TobeDetail d={d} visible={visible} useCases={ctx.useCases} part="coverage" />
+        </Group>
+        <Group step="tobe" id="objectives" title="proj.dash.tobe.group.objectives" toCheck={d.objectives.filter((o) => !o.linked).length}>
+          <TobeDetail d={d} visible={visible} useCases={ctx.useCases} part="objectives" />
+        </Group>
+      </>
+    );
+    case 'kpi': return (
+      <Group step="kpi" id="definitions" title="proj.dash.kpi.group.definitions"
+        toCheck={d.kpis.filter(kpiGaps).length + d.okrs.filter((o) => !o.linked || !o.aligned).length}>
+        <KpiDetail d={d} part="tables" />
+      </Group>
+    );
+    case 'solution': return (
+      <>
+        <Group step="solution" id="mapping" title="proj.dash.sol.group.mapping" toCheck={d.issues.filter((i) => visible(i.id) && i.solutionIds.length === 0).length}>
+          <SolutionDetail d={d} visible={visible} nameOf={nameOf} useCases={ctx.useCases} part="mapping" />
+        </Group>
+        <Group step="solution" id="effect" title="proj.dash.sol.group.effect" toCheck={d.coverage.filter((r) => r.coverage !== null && !(r.coverage !== undefined && r.coverage >= 1)).length}>
+          <SolutionDetail d={d} visible={visible} nameOf={nameOf} useCases={ctx.useCases} part="effect" />
+        </Group>
+        <Group step="solution" id="proposals" title="proj.dash.sol.group.proposals">
+          <SolutionProposalPanel ctx={ctx} />
+        </Group>
+      </>
+    );
+    case 'deliverable': return (
+      <>
+        <Group step="deliverable" id="trace" title="proj.dash.dlv.group.trace" toCheck={d.trace.filter((r) => visible(r.solutionId) && !r.complete).length}>
+          <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={ctx.today} useCases={ctx.useCases} part="trace" />
+        </Group>
+        <Group step="deliverable" id="plan" title="proj.dash.dlv.group.plan" toCheck={d.initiatives.filter((i) => visible(i.id) && (!i.ownerId || i.conflict)).length}>
+          <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={ctx.today} useCases={ctx.useCases} part="plan" />
+        </Group>
+        <Group step="deliverable" id="payback" title="proj.dash.dlv.group.payback"
+          toCheck={d.solutions.filter((s) => visible(s.id) && (s.payback === null || s.payback > d.paybackLimit)).length}>
+          <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={ctx.today} useCases={ctx.useCases} part="payback" />
+        </Group>
+      </>
+    );
   }
 }
 
@@ -694,83 +807,39 @@ export function StepDashboardScreen() {
         {step === 'tobe' && <Tab value="outcomes" data-testid="step-dash-view-outcomes">{t('ck.view.outcomes')}</Tab>}
         <Tab value="details" data-testid="step-dash-view-details">{t('ck.view.details')}</Tab>
       </TabList>
-      {step === 'solution' && <SolutionProposalPanel ctx={ctx} />}
-      {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? <StepCockpit step={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf} /> : d.detail.step === 'asis' ? (
-        <>
+      {step === 'solution' && view !== 'details' && <SolutionProposalPanel ctx={ctx} />}
+      {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? <StepCockpit step={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf} /> : (
+        // Keyed by step: each step opens with its groups closed.
+        <Fragment key={step}>
           <StepBriefPanel d={d} ctx={ctx} audience={audience} compact />
-          <AsisDetail d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} part="matrix" />
+          <PrimaryFigure d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} />
           <SimulationLink step={step} />
-          <details className="step-dash-disclosure span-full" data-testid="asis-group-issues">
-            <summary>{t('proj.dash.asis.group.issues')}</summary>
-            <div className="step-dash-disclosure-body">
-              <AsisDetail d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} part="issues" />
-            </div>
-          </details>
-          <details className="step-dash-disclosure span-full" data-testid="asis-group-evidence">
-            <summary>
-              {t('proj.dash.asis.group.evidence')}
-              {d.detail.mismatches.filter((m) => m.where.type !== 'issue' || visible(m.where.id)).length > 0 && (
-                <Badge appearance="tint" color="warning">{t('proj.dash.asis.group.mismatches', { n: d.detail.mismatches.filter((m) => m.where.type !== 'issue' || visible(m.where.id)).length })}</Badge>
-              )}
-            </summary>
-            <div className="step-dash-disclosure-body">
-              <AsisDetail d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} part="evidence" />
-            </div>
-          </details>
-          <details className="step-dash-disclosure span-full" data-testid="asis-group-strategy">
-            <summary>
-              {t('proj.dash.asis.group.strategy')}
-              {hasStrategyDraft && <Badge appearance="tint" color="warning">{t('stg.draft')}</Badge>}
-            </summary>
-            <div className="step-dash-disclosure-body"><StrategyOverview ctx={ctx} step={step} /></div>
-          </details>
-          <details className="step-dash-disclosure span-full" data-testid="asis-group-diagnosis">
-            <summary>{t('proj.dash.asis.group.diagnosis')}</summary>
-            <div className="step-dash-disclosure-body"><IssueDiagnosisPanel ctx={ctx} /></div>
-          </details>
-          <details className="step-dash-disclosure span-full" data-testid="asis-group-advice">
-            <summary>{t('proj.dash.asis.group.advice')}</summary>
-            <div className="step-dash-disclosure-body">
-              <PriorityBriefPanel step={step} ctx={ctx} candidates={false} />
-              <DiscoveryAdvicePanel step={step} ctx={ctx} />
-              <DecisionSupport step={step} report={report} visible={report ? visible(report.sourceId) : false} />
-            </div>
-          </details>
-          <details className="step-dash-disclosure span-full" data-testid="asis-group-handoff">
-            <summary>{t('proj.dash.asis.group.handoff')}</summary>
-            <div className="step-dash-disclosure-body">
-              <Summary d={d} />
-              <HandoffPanel ctx={ctx} step={step} />
-              <Panel title={t('proj.dash.tiles')} note="proj.dash.tilesHint" testId="step-dash-tiles" className="span-full">
-                <ul className="step-dash-tiles">
-                  {d.tiles.map((tile) => <Tile key={tile.id} tile={tile} results={d.results} />)}
-                </ul>
-              </Panel>
-              <InputsPanel d={d} />
-            </div>
-          </details>
-          <a className="span-full" href={hrefFor('/analysis')}>{t('proj.dash.asis.group.frameworks')}</a>
-        </>
-      ) : (
-        <>
-          <StrategyOverview ctx={ctx} step={step} />
-          <StepBriefPanel d={d} ctx={ctx} audience={audience} />
-          <Summary d={d} />
-          <PriorityBriefPanel step={step} ctx={ctx} candidates={step !== 'asis'} />
-          {step === 'asis' && <IssueDiagnosisPanel ctx={ctx} />}
-          <SimulationLink step={step} />
-          <DiscoveryAdvicePanel step={step} ctx={ctx} />
-          <HandoffPanel ctx={ctx} step={step} />
-          <Panel title={t('proj.dash.tiles')} note="proj.dash.tilesHint" testId="step-dash-tiles" className="span-full">
-            <ul className="step-dash-tiles">
-              {d.tiles.map((tile) => <Tile key={tile.id} tile={tile} results={d.results} />)}
-            </ul>
-          </Panel>
-          <StepDetailPanels d={d.detail} visible={visible} nameOf={nameOf} today={ctx.today} ctx={ctx} />
-          <DecisionSupport step={step} report={report} visible={report ? visible(report.sourceId) : false} />
-          <InputsPanel d={d} />
-        </>
-      )}
-    </div>
+          <DataGroups d={d.detail} visible={visible} nameOf={nameOf} ctx={ctx} />
+          <Group step={step} id="strategy" title="proj.dash.group.strategy" extra={hasStrategyDraft && <Badge appearance="tint" color="warning">{t('stg.draft')}</Badge>}>
+            <StrategyOverview ctx={ctx} step={step} />
+          </Group>
+          {step === 'asis' && (
+            <Group step={step} id="diagnosis" title="proj.dash.asis.group.diagnosis">
+              <IssueDiagnosisPanel ctx={ctx} />
+            </Group>
+          )}
+          <Group step={step} id="advice" title="proj.dash.group.advice">
+            <PriorityBriefPanel step={step} ctx={ctx} candidates={step !== 'asis'} />
+            <DiscoveryAdvicePanel step={step} ctx={ctx} />
+            <DecisionSupport step={step} report={report} visible={report ? visible(report.sourceId) : false} />
+          </Group>
+          <Group step={step} id="handoff" title="proj.dash.group.handoff">
+            <Summary d={d} />
+            <HandoffPanel ctx={ctx} step={step} />
+            <Panel title={t('proj.dash.tiles')} note="proj.dash.tilesHint" testId="step-dash-tiles" className="span-full">
+              <ul className="step-dash-tiles">
+                {d.tiles.map((tile) => <Tile key={tile.id} tile={tile} results={d.results} />)}
+              </ul>
+            </Panel>
+            <InputsPanel d={d} />
+          </Group>
+          {step === 'asis' && <a className="span-full" href={hrefFor('/analysis')}>{t('proj.dash.asis.group.frameworks')}</a>}
+        </Fragment>
+      )}    </div>
   );
 }

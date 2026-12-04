@@ -811,6 +811,10 @@
 .step-chart-cell { display: grid; place-items: center; min-height: 28px; border-radius: 2px; font-weight: var(--fontWeightSemibold); }
 .step-chart-cell.is-good { background: var(--colorPaletteGreenBackground1); color: var(--colorPaletteGreenForeground1); border: 1px solid var(--colorPaletteGreenBorder2); }
 .step-chart-cell.is-bad { background: var(--colorPaletteRedBackground1); color: var(--colorPaletteRedForeground1); border: 1px solid var(--colorPaletteRedBorder2); }
+.step-chart-cover { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.step-chart-cover-item { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 8px; align-items: center; }
+.step-chart-cover-issue { overflow-wrap: anywhere; font-weight: var(--fontWeightSemibold); }
+.step-chart-cover-uc { grid-column: 2; overflow-wrap: anywhere; font-size: var(--fontSizeBase200); }
 .step-chart-data > summary { cursor: pointer; font-size: var(--fontSizeBase200); color: var(--colorBrandForegroundLink); min-height: 24px; display: list-item; }
 .step-chart-matrix { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 4px 8px; }
 .step-chart-matrix-axis { font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }

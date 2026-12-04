@@ -4,7 +4,7 @@ import { kpiProgress } from '../../domain/kpi.ts';
 import { loc } from '../../state/text.ts';
 import type { EntityOf } from '../../data/schema.ts';
 import { ScrollRegion } from './common.tsx';
-import { vitalCount, type CauseBar, type InitiativeRow, type IssueRow, type KpiRow, type SimRow, type SolutionRow } from './stepDashboard.ts';
+import { vitalCount, type CauseBar, type InitiativeRow, type IssueCoverage, type IssueRow, type KpiRow, type SimRow, type SolutionRow } from './stepDashboard.ts';
 
 /*
  * FR-318: one chart per decision of a step (Berinato's "declarative" visuals). Each chart:
@@ -237,16 +237,70 @@ export function GapChart({ kpis, nameOf }: { kpis: EntityOf<'kpi'>[]; nameOf: Na
   );
 }
 
+/* ---------- 2b To-be: does each top issue have a solved state? ---------- */
+
+export function TopIssueChart({ issues, nameOf, useCaseName }: { issues: IssueCoverage[]; nameOf: NameOf; useCaseName: (id: string) => string | undefined }) {
+  const { t, fmt, lang } = useI18n();
+  if (issues.length === 0) return <p className="muted" data-testid="step-dash-chart-top-empty">{t('proj.dash.tobe.noIssues')}</p>;
+  const missing = issues.filter((i) => i.useCaseIds.length === 0);
+  const names = (i: IssueCoverage) => i.useCaseIds.flatMap((id) => useCaseName(id) ?? []);
+  const shownNames = (i: IssueCoverage) => (names(i).length > 0 ? names(i).join(lang === 'ja' ? '、' : ', ') : t('proj.dash.chart.top.none'));
+  return (
+    <ChartFigure
+      id="top"
+      title={missing.length === 0
+        ? t('proj.dash.chart.top.titleAll', { total: issues.length })
+        : t('proj.dash.chart.top.title', { missing: missing.length, total: issues.length, name: nameOf(missing[0]!.id) })}
+      read={t('proj.dash.chart.top.read')}
+      legend={<><LegendItem kind="is-good" label={`${OK} ${t('proj.dash.yes')}`} /><LegendItem kind="is-bad" label={`${NG} ${t('proj.dash.no')}`} /></>}
+      visual={(
+        <ol className="step-chart-cover">
+          {issues.map((i) => (
+            <li key={i.id} className="step-chart-cover-item" data-issue={i.id} data-covered={i.useCaseIds.length > 0}>
+              <span className={`step-chart-cell ${i.useCaseIds.length > 0 ? 'is-good' : 'is-bad'}`}>{i.useCaseIds.length > 0 ? OK : NG}</span>
+              <span className="step-chart-cover-issue">{t('proj.dash.chart.matrix.item', { rank: i.rank, name: nameOf(i.id) })}</span>
+              <span className="step-chart-cover-uc muted">{shownNames(i)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      table={(
+        <table className="data-table compact">
+          <thead><tr>
+            <th scope="col" className="num">{t('proj.dash.col.rank')}</th>
+            <th scope="col">{t('proj.dash.col.issue')}</th>
+            <th scope="col" className="num">{t('proj.dash.col.score')}</th>
+            <th scope="col">{t('proj.dash.col.useCases')}</th>
+          </tr></thead>
+          <tbody>
+            {issues.map((i) => (
+              <tr key={i.id}>
+                <td className="num">{i.rank}</td>
+                <th scope="row">{nameOf(i.id)}</th>
+                <td className="num">{fmt.number(i.score)}</td>
+                <td><Glyph ok={i.useCaseIds.length > 0} /> {shownNames(i)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    />
+  );
+}
+
 /* ---------- 3 KPI: definition quality heatmap ---------- */
 
 const QUALITY = ['valid', 'gap', 'ahead', 'inOkr'] as const;
 type Quality = (typeof QUALITY)[number];
 const qualityOf = (k: KpiRow): Record<Quality, boolean> => ({ valid: k.valid, gap: k.target !== k.baseline, ahead: k.ahead, inOkr: k.inOkr });
 
-export function KpiQualityChart({ kpis }: { kpis: KpiRow[] }) {
+export function KpiQualityChart({ kpis, maxItems }: { kpis: KpiRow[]; maxItems?: number }) {
   const { t, lang } = useI18n();
   if (kpis.length === 0) return <p className="muted" data-testid="step-dash-chart-quality-empty">{t('proj.dash.chart.quality.empty')}</p>;
   const rows = kpis.map((k) => ({ k, q: qualityOf(k) }));
+  const fails = (r: (typeof rows)[number]) => QUALITY.filter((c) => !r.q[c]).length;
+  // Array sort is stable, so KPIs with the same number of gaps keep their order.
+  const shown = maxItems === undefined ? rows : [...rows].sort((a, b) => fails(b) - fails(a)).slice(0, maxItems);
   const ok = rows.filter((r) => QUALITY.every((c) => r.q[c])).length;
   const weakest = QUALITY.map((c) => ({ c, n: rows.filter((r) => !r.q[c]).length })).sort((a, b) => b.n - a.n)[0]!;
   const col = (c: Quality) => t(`proj.dash.chart.quality.${c}` as MessageKey);
@@ -256,13 +310,13 @@ export function KpiQualityChart({ kpis }: { kpis: KpiRow[] }) {
       title={weakest.n === 0
         ? t('proj.dash.chart.quality.titleAll', { total: rows.length })
         : t('proj.dash.chart.quality.title', { ok, total: rows.length, check: col(weakest.c), n: weakest.n })}
-      read={t('proj.dash.chart.quality.read')}
+      read={`${t('proj.dash.chart.quality.read')}${shown.length < rows.length ? ` ${t('proj.dash.chart.quality.partial', { shown: shown.length, total: rows.length, remaining: rows.length - shown.length })}` : ''}`}
       legend={<><LegendItem kind="is-good" label={`${OK} ${t('proj.dash.ok')}`} /><LegendItem kind="is-bad" label={`${NG} ${t('proj.dash.ng')}`} /></>}
       visual={(
         <div className="step-chart-heat" style={{ '--cols': QUALITY.length } as CSSProperties}>
           <span />
           {QUALITY.map((c) => <span key={c} className="step-chart-heat-head">{col(c)}</span>)}
-          {rows.map(({ k, q }) => (
+          {shown.map(({ k, q }) => (
             <div key={k.id} className="step-chart-heat-row" data-kpi={k.id}>
               <span className="step-chart-label">{loc(k.name, lang)}</span>
               {QUALITY.map((c) => <span key={c} className={`step-chart-cell ${q[c] ? 'is-good' : 'is-bad'}`} data-check={c} data-ok={q[c]}>{q[c] ? OK : NG}</span>)}
@@ -466,13 +520,16 @@ export function BridgeChart({ sims, nameOf }: { sims: SimRow[]; nameOf: NameOf }
 
 const day = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
 
-export function GanttChart({ rows, today, nameOf }: { rows: InitiativeRow[]; today: string; nameOf: NameOf }) {
+export function GanttChart({ rows, today, nameOf, maxItems }: { rows: InitiativeRow[]; today: string; nameOf: NameOf; maxItems?: number }) {
   const { t, fmt } = useI18n();
   const valid = rows.filter((r) => Number.isFinite(day(r.start)) && Number.isFinite(day(r.end)));
   if (valid.length === 0) return <p className="muted" data-testid="step-dash-chart-gantt-empty">{t('proj.dash.chart.gantt.empty')}</p>;
   const sorted = [...valid].sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
-  const t0 = Math.min(...sorted.map((r) => day(r.start)), day(today));
-  const t1 = Math.max(...sorted.map((r) => day(r.end)), day(today));
+  // A limited view keeps the conflicts, then the earliest starts, and still draws them in time order.
+  const picked = maxItems === undefined ? null : new Set([...sorted].sort((a, b) => Number(b.conflict) - Number(a.conflict)).slice(0, maxItems));
+  const shown = picked ? sorted.filter((r) => picked.has(r)) : sorted;
+  const t0 = Math.min(...shown.map((r) => day(r.start)), day(today));
+  const t1 = Math.max(...shown.map((r) => day(r.end)), day(today));
   const span = t1 - t0 || 1;
   const x = (v: number) => pct((v - t0) / span);
   const conflicts = sorted.filter((r) => r.conflict).length;
@@ -483,11 +540,11 @@ export function GanttChart({ rows, today, nameOf }: { rows: InitiativeRow[]; tod
       title={conflicts
         ? t('proj.dash.chart.gantt.title', { n: sorted.length, conflicts, end: fmt.date(last) })
         : t('proj.dash.chart.gantt.titleOk', { n: sorted.length, end: fmt.date(last) })}
-      read={t('proj.dash.chart.gantt.read')}
+      read={`${t('proj.dash.chart.gantt.read')}${shown.length < sorted.length ? ` ${t('proj.dash.chart.gantt.partial', { shown: shown.length, total: sorted.length, remaining: sorted.length - shown.length })}` : ''}`}
       legend={<><LegendItem kind="is-plan" label={t('proj.dash.chart.gantt.plan')} /><LegendItem kind="is-brand" label={t('proj.dash.col.progress')} /><LegendItem kind="is-today" label={t('proj.dash.chart.today')} /></>}
       visual={(
         <div className="step-chart-rows">
-          {sorted.map((r) => (
+          {shown.map((r) => (
             <div key={r.id} className="step-chart-row" data-initiative={r.id} data-conflict={r.conflict}>
               <span className="step-chart-label">{nameOf(r.id)}</span>
               <span className="step-chart-track is-plain">

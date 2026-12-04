@@ -165,6 +165,73 @@ test('a Foundry Work IQ model limit is explained in the saved generation report'
   await expect(dialog.getByTestId('gen-sum-workiq-model-limit')).toContainText('Foundry モデルの入力または出力の上限');
 });
 
+test('Work IQ citation warnings survive generation and saving', async ({ page }) => {
+  const connection = { endpoint: 'https://test.openai.azure.com', deployment: 'model-router', apiVersion: '2024-10-21' };
+  await page.addInitScript((connection) => {
+    if (sessionStorage.getItem('bas.e2e.ai-seeded')) return;
+    sessionStorage.setItem('bas.e2e.ai-seeded', '1');
+    localStorage.setItem('bas.ai.settings', JSON.stringify({
+      version: 4, state: { ...connection, provider: 'foundry', authMethod: 'apiKey', liveEnabled: true, sendConsent: true },
+    }));
+  }, connection);
+  await page.route('**/relay/status', (route) => route.fulfill({ json: {
+    secrets: { foundryKey: true }, connection, connectionVerifiedAt: '2026-11-18T00:00:00Z', keyProtection: 'file',
+    copilot: null, entra: null, workiq: { method: 'cli', account: 'test@example.com', signedIn: true, verifiedAt: '2026-11-18T00:00:00Z' },
+  } }));
+  await page.route('**/relay/workiq/ask', (route) => {
+    const request = route.request().postDataJSON() as { aspects?: string[] };
+    const sections = request.aspects?.length ? [{
+      key: 'org', question: 'Where is the office?', answer: 'The office is in Tokyo.',
+      fetchedAt: '2026-11-18T00:00:00Z', sensitivity: null, citations: [
+        { title: 'Planning mail', url: 'https://outlook.office.com/mail/one' },
+        { title: 'Unsafe', url: 'javascript:alert(1)' },
+        { url: 'https://example.com/untitled' },
+      ],
+    }] : [];
+    return route.fulfill({ json: { sections } });
+  });
+  const text = (s: string) => ({ ja: s, en: s });
+  const foundation = {
+    packId: 'contoso', company: { name: text('Contoso'), industry: text('IT') }, isSample: false, regions: [], flows: [],
+    entities: [{
+      id: 'site-e2e-office', kind: 'site', name: text('Tokyo office'), description: text('Office in Tokyo'),
+      world: 'real', type: 'site', classification: 'internal', author: 'ai', role: 'office', sourceIds: ['source-workiq-org'],
+    }],
+  };
+  const analysis = { analyses: Object.entries(METHOD_CATEGORIES).map(([method, categories]) => ({
+    method, items: categories.map((category) => ({ category, text: text(`${method} ${category}`), score: 3 })),
+  })) };
+  await page.route('**/relay/ai', (route) => {
+    const prompt = String(route.request().postDataJSON().prompt);
+    const answer = prompt.startsWith('[bas-proj:workflowDraft]') ? workflowAnswer(prompt) : prompt.includes('# 検査済みProjectパック') ? analysis
+      : prompt.startsWith('次の企業の') ? foundation
+        : prompt.startsWith('同じProjectパック') ? { entities: [] } : { remove: [], replace: [] };
+    return route.fulfill({ json: { text: JSON.stringify(answer), inputTokens: 100, outputTokens: 100 } });
+  });
+  await seed(page, 'ja');
+  await page.getByTestId('launch-generate-pj-c').click();
+  const dialog = page.getByTestId('gen-dialog');
+  await dialog.getByTestId('gen-purpose').fill('配送遅延を減らす');
+  await dialog.getByTestId('gen-news').uncheck();
+  await dialog.getByTestId('gen-check-approved').check();
+  await dialog.getByTestId('gen-start').click();
+  await expect(dialog.getByTestId('gen-saved')).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByTestId('gen-sum-workiq-sections')).toContainText('安全な URL または題名がない引用 2 件');
+
+  await dialog.getByTestId('gen-open').click();
+  await expect(page.locator('main#main')).toBeVisible();
+  await expect(page.getByTestId('dlv-batch-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.goto('/#/relations');
+  const row = page.getByTestId('relation-table').locator('tbody tr').filter({ has: page.locator('[data-entity-ref="site-e2e-office"]') });
+  await expect(row).toHaveCount(1);
+  await row.getByRole('button', { name: 'Work IQ（Microsoft 365 の社内情報）' }).click();
+  const card = page.locator('#bas-detail-card');
+  await expect(card.getByRole('link', { name: 'Planning mail' })).toHaveAttribute('href', 'https://outlook.office.com/mail/one');
+  await expect(card).toContainText('安全な URL または題名がない引用 2 件');
+  await expect(card.getByRole('link', { name: 'Unsafe' })).toHaveCount(0);
+});
+
 for (const scenario of ['repaired', 'settled', 'nullFilled'] as const) {
   const title = {
     repaired: 'invalid workflow party kind is repaired and saved',

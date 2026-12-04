@@ -1,5 +1,5 @@
 import {
-  artifactName, METRIC_FIELDS, type Artifact, type ArtifactForm, type MetricEvidence, type MetricField, type StepChange, type StepMetrics, type WorkflowExtension, type WorkflowStage,
+  artifactName, METRIC_FIELDS, type Artifact, type ArtifactForm, type MetricEvidence, type MetricField, type StepChange, type StepMetrics, type ValueClass, type WorkflowExtension, type WorkflowStage,
 } from '../../data/extensionSchemas.ts';
 import type { Entity } from '../../data/schema.ts';
 import type { Localizable } from '../../state/text.ts';
@@ -21,6 +21,9 @@ export const MANUAL_FORMS: readonly ArtifactForm[] = ['excel', 'paper', 'email',
 export interface Metrics {
   touchMin: number | null;
   waitH: number | null;
+  /** Shortest and longest wait around `waitH` (kept only when they enclose it). */
+  waitMin?: number | null;
+  waitMax?: number | null;
   volume: number | null;
   firstPass: number | null;
   people: number | null;
@@ -66,6 +69,8 @@ export interface PStep {
   next: string[];
   handoffTo: Localizable[];
   change: StepChange;
+  /** A person's judgement of the step's hands-on time; null = unclassified. */
+  valueClass: ValueClass | null;
   note: Localizable | null;
   into: string | null;
   toBeHypothesis: boolean;
@@ -94,8 +99,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 function metricsOf(m: StepMetrics | undefined): Metrics | null {
   if (!m) return null;
   return {
-    touchMin: num(m.touchMinutes), waitH: num(m.waitHours), volume: num(m.volumePerMonth),
-    firstPass: num(m.firstPassPct), people: num(m.people), estimate: m.basis === 'estimate',
+    touchMin: num(m.touchMinutes), waitH: num(m.waitHours), ...waitSpread(num(m.waitHours), num(m.waitMinHours), num(m.waitMaxHours)), volume: num(m.volumePerMonth), firstPass: num(m.firstPassPct), people: num(m.people), estimate: m.basis === 'estimate',
     evidence: Object.fromEntries(METRIC_FIELDS.map((f) => [f, m.evidence?.[f] ?? {
       status: m.basis === 'estimate' ? 'estimate' : m.basis === 'stated' ? 'stated' : 'unknown',
       method: '', sourceIds: [],
@@ -105,6 +109,12 @@ function metricsOf(m: StepMetrics | undefined): Metrics | null {
 
 const EMPTY: Metrics = { touchMin: null, waitH: null, volume: null, firstPass: null, people: null, estimate: false };
 
+/** A spread counts only around a stated wait and only when it encloses it; a side that does not stays at the wait itself. */
+function waitSpread(wait: number | null, min: number | null, max: number | null): { waitMin?: number; waitMax?: number } {
+  if (wait === null || (min === null && max === null)) return {};
+  return { waitMin: min !== null && min <= wait ? min : wait, waitMax: max !== null && max >= wait ? max : wait };
+}
+
 /** To-be numbers override the as-is ones field by field; an unchanged field keeps its current value. */
 function mergeMetrics(base: Metrics | null, over: Metrics | null): Metrics {
   const b = base ?? EMPTY;
@@ -112,8 +122,10 @@ function mergeMetrics(base: Metrics | null, over: Metrics | null): Metrics {
   const evidence = { ...b.evidence };
   const keys = { touchMinutes: 'touchMin', waitHours: 'waitH', volumePerMonth: 'volume', firstPassPct: 'firstPass', people: 'people' } as const;
   for (const f of METRIC_FIELDS) if (over[keys[f]] !== null) evidence[f] = over.evidence?.[f];
+  // A new wait brings its own spread; the as-is spread does not describe it.
+  const spread = over.waitH !== null ? { waitMin: over.waitMin, waitMax: over.waitMax } : { waitMin: b.waitMin, waitMax: b.waitMax };
   return {
-    touchMin: over.touchMin ?? b.touchMin, waitH: over.waitH ?? b.waitH, volume: over.volume ?? b.volume,
+    touchMin: over.touchMin ?? b.touchMin, waitH: over.waitH ?? b.waitH, ...spread, volume: over.volume ?? b.volume,
     firstPass: over.firstPass ?? b.firstPass, people: over.people ?? b.people, estimate: over.estimate || b.estimate, evidence,
   };
 }
@@ -187,7 +199,7 @@ export function buildProcess(w: WorkflowExtension): ProcessView {
       hidden: (s.hiddenWork ?? []).map((h) => ({ name: h.name, form: h.form ?? null, participants: num(h.participants), minutes: num(h.minutes), minutesEvidence: h.minutesEvidence, participantsEvidence: h.participantsEvidence })),
       next: s.next.filter((n) => stageIds.has(n) && n !== s.id),
       handoffTo: s.handoffTo ?? [],
-      change, note: s.toBe?.note ?? null,
+      change, valueClass: s.valueClass ?? null, note: s.toBe?.note ?? null,
       into: s.toBe?.into && stageIds.has(s.toBe.into) ? s.toBe.into : null,
       toBeHypothesis: s.toBe?.basis === 'hypothesis' || (!!s.toBe && s.toBe.basis !== 'stated' && !s.sourceIds?.length),
       asIs, toBe, sourceIds: s.sourceIds ?? [],
@@ -270,7 +282,7 @@ export function flowEdges(v: ProcessView, state: ProcState): [string, string][] 
 
 export interface PathResult { ids: string[]; hours: number; touchHours: number; unknown: number }
 
-function topoOrder(ids: string[], edges: [string, string][]): string[] {
+export function topoOrder(ids: string[], edges: [string, string][]): string[] {
   const indeg = new Map(ids.map((id) => [id, 0]));
   const out = new Map<string, string[]>(ids.map((id) => [id, []]));
   for (const [a, b] of edges) {
@@ -333,7 +345,9 @@ export interface Totals {
   touchHours: number | null;
   /** Part of the lead time spent with outside parties (e.g. a customer's payment terms), which the company does not run. */
   externalHours: number | null;
-  /** Hands-on share of the company's own lead time (value stream "process efficiency", outside waiting excluded). */
+  /** Lead time along the longest path without the outside parties' time: the part the company can change. */
+  ownLeadHours: number | null;
+  /** Hands-on share of the company's own lead time (value stream "process efficiency", outside waiting excluded). A diagnosis, not a goal: automating hands-on work lowers it. */
   efficiency: number | null;
   /** Steps on the path whose time is not stated. */
   unknownOnPath: number;
@@ -369,6 +383,7 @@ export function totals(v: ProcessView, state: ProcState): Totals {
     leadHours: path ? path.hours : null,
     touchHours: path ? path.touchHours : null,
     externalHours: path ? externalOnPath : null,
+    ownLeadHours: path ? path.hours - externalOnPath : null,
     efficiency: path && path.hours - externalOnPath > 0 ? path.touchHours / (path.hours - externalOnPath) : null,
     unknownOnPath: path?.unknown ?? 0,
     effortHours: effort,
@@ -383,6 +398,33 @@ export function totals(v: ProcessView, state: ProcState): Totals {
     estimates: present.filter((s) => metricsIn(s, state)!.estimate || (state === 'toBe' && s.toBeHypothesis && s.change !== 'keep')).length,
     path: path?.ids ?? [],
   };
+}
+
+/** Calendar hours in a month, used with the monthly volume to express work in process. */
+export const HOURS_PER_CALENDAR_MONTH = 730;
+
+/**
+ * Work in process of a step by Little's law (items = arrival rate × time in the step). An estimate that holds only while
+ * the flow is stable (as many items leave as arrive); null when the volume or the time is not stated.
+ */
+export function wipEstimate(m: Metrics | null): number | null {
+  const lead = leadHours(m);
+  return m && m.volume !== null && lead !== null ? (m.volume / HOURS_PER_CALENDAR_MONTH) * lead : null;
+}
+
+export interface WaitHotspot { stepId: string; waitH: number; share: number; wip: number | null }
+
+/**
+ * The company's own steps where items wait longest, with each step's share of the company's own waiting on the whole
+ * process and its estimated work in process. Steps of outside parties are not the company's to change and are left out.
+ */
+export function waitHotspots(v: ProcessView, state: ProcState, limit = 5): WaitHotspot[] {
+  const own = v.steps.filter((s) => presentIn(s, state) && v.lanes.find((l) => l.id === s.laneId)?.side !== 'external')
+    .map((s) => ({ s, m: metricsIn(s, state) }))
+    .filter((x): x is { s: PStep; m: Metrics } => x.m !== null && x.m.waitH !== null && x.m.waitH > 0);
+  const total = own.reduce((n, x) => n + x.m.waitH!, 0);
+  return own.sort((a, b) => b.m.waitH! - a.m.waitH!).slice(0, limit)
+    .map((x) => ({ stepId: x.s.id, waitH: x.m.waitH!, share: x.m.waitH! / total, wip: wipEstimate(x.m) }));
 }
 
 /** Relative change from as-is to to-be (−0.6 = 60% less). Null when either side is unknown or the base is 0. */

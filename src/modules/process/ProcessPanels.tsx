@@ -6,21 +6,22 @@ import { useI18n } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import { Panel } from '../../ui/Panel.tsx';
+import { EntityEditorDialog } from '../../ui/entry/EntityEditorDialog.tsx';
 import {
   delta, effortHours, HOURS_PER_FTE_MONTH, hoursPerUnit, ioAnalysis, laneResources, leadHours, metricStatus, metricsIn, PROC_STATES, presentIn,
-  RECONCILE_TOLERANCE, reconcile, stepDelta, totals, type ProcessView, type ProcState, type Totals,
+  RECONCILE_TOLERANCE, reconcile, stepDelta, totals, waitHotspots, type ProcessView, type ProcState, type Totals,
 } from './model.ts';
 import { duration, formKey, hoursMonth, signedPercent } from './format.ts';
 
 /* ---------- Summary tiles ---------- */
 
-type Better = 'lower' | 'higher';
+type Better = 'lower' | 'higher' | 'neutral';
 function Tile({ label, before, after, text, better, testId, note }: {
   label: string; before: number | null; after: number | null; text: (v: number | null) => string; better: Better; testId: string; note?: string;
 }) {
   const { fmt } = useI18n();
   const d = delta(before, after);
-  const good = d === null || d === 0 ? null : (better === 'lower') === d < 0;
+  const good = d === null || d === 0 || better === 'neutral' ? null : (better === 'lower') === d < 0;
   return (
     <div className="bp-tile" data-testid={testId}>
       <span className="bp-tile-label">{label}</span>
@@ -50,7 +51,8 @@ export function SummaryTiles({ view }: { view: ProcessView }) {
     <section className="bp-tiles" aria-label={t('bp.tile.title')} data-testid="bp-tiles">
       <Tile testId="bp-tile-lead" label={t('bp.tile.lead')} before={a.leadHours} after={b.leadHours} text={(v) => duration(v, t, fmt)} better="lower"
         note={[a.externalHours ? t('bp.tile.external', { before: duration(a.externalHours, t, fmt), after: duration(b.externalHours, t, fmt) }) : '', unknownNote(a, b) ?? ''].filter(Boolean).join(' ') || undefined} />
-      <Tile testId="bp-tile-efficiency" label={t('bp.tile.efficiency')} before={a.efficiency} after={b.efficiency} text={pct} better="higher" note={t('bp.tile.efficiencyNote')} />
+      <Tile testId="bp-tile-own-lead" label={t('bp.tile.ownLead')} before={a.ownLeadHours} after={b.ownLeadHours} text={(v) => duration(v, t, fmt)} better="lower" note={t('bp.tile.ownLeadNote')} />
+      <Tile testId="bp-tile-efficiency" label={t('bp.tile.efficiency')} before={a.efficiency} after={b.efficiency} text={pct} better="neutral" note={t('bp.tile.efficiencyNote')} />
       <Tile testId="bp-tile-effort" label={t('bp.tile.effort')} before={a.effortHours} after={b.effortHours} text={(v) => hoursMonth(v, t, fmt)} better="lower"
         note={a.fte !== null && b.fte !== null ? t('bp.tile.fte', { before: fmt.number(a.fte), after: fmt.number(b.fte), hours: HOURS_PER_FTE_MONTH }) : undefined} />
       <Tile testId="bp-tile-cost" label={t('bp.tile.cost')} before={a.costJpy} after={b.costJpy} text={(v) => (v === null ? t('bp.tile.noRate') : fmt.yen(v))} better="lower" />
@@ -110,6 +112,58 @@ export function TimelinePanel({ view }: { view: ProcessView }) {
           </tfoot>
         </table>
       </div>
+    </Panel>
+  );
+}
+
+/* ---------- Where items wait ---------- */
+
+/** Candidates for step-1 issues: the company's own steps with the longest waits. Nothing is created until the person approves a Copilot draft or fills the form and saves. */
+export function WaitHotspotsPanel({ view, state, onSelect }: { view: ProcessView; state: ProcState; onSelect: (id: string) => void }) {
+  const { t, lang, fmt } = useI18n();
+  const rows = useMemo(() => waitHotspots(view, state), [view, state]);
+  const [candidate, setCandidate] = useState<string | null>(null);
+  const picked = rows.find((r) => r.stepId === candidate);
+  const factsOf = (r: (typeof rows)[number]) => {
+    const step = loc(view.byId.get(r.stepId)!.name, lang);
+    const status = metricStatus(metricsIn(view.byId.get(r.stepId)!, state), 'waitHours').map((s) => t(`bp.status.${s}`)).join(' / ');
+    return t('bp.wait.fact', {
+      step, state: t(`bp.state.${state}`), wait: duration(r.waitH, t, fmt), share: fmt.percent(r.share), status,
+      wip: r.wip === null ? t('bp.unknown') : t('bp.wait.wipValue', { n: fmt.number(r.wip) }),
+    });
+  };
+  return (
+    <Panel title={t('bp.wait.title')} rationale="bp.rationale.wait" testId="bp-wait" expandable>
+      <p className="muted">{t('bp.wait.hint', { state: t(`bp.state.${state}`) })}</p>
+      {rows.length === 0 ? <p className="muted" data-testid="bp-wait-empty">{t('bp.wait.none')}</p> : (
+        <div className="table-scroll" role="region" aria-label={t('bp.wait.title')} tabIndex={0}>
+          <table className="data-table" data-testid="bp-wait-table">
+            <thead><tr>
+              <th scope="col">{t('bp.col.step')}</th><th scope="col" className="num">{t('bp.wait.col.wait')}</th>
+              <th scope="col" className="num">{t('bp.wait.col.share')}</th><th scope="col" className="num">{t('bp.wait.col.wip')}</th>
+              <th scope="col">{t('bp.wait.col.issue')}</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.stepId}>
+                  <th scope="row"><Button size="small" appearance="transparent" onClick={() => onSelect(r.stepId)}>{loc(view.byId.get(r.stepId)!.name, lang)}</Button></th>
+                  <td className="num">{duration(r.waitH, t, fmt)}</td>
+                  <td className="num">{fmt.percent(r.share)}</td>
+                  <td className="num">{r.wip === null ? t('bp.unknown') : t('bp.wait.wipValue', { n: fmt.number(r.wip) })}</td>
+                  <td><Button size="small" onClick={() => setCandidate(r.stepId)} data-testid={`bp-wait-add-${r.stepId}`}>{t('bp.wait.add')}</Button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted">{t('bp.wait.note')}</p>
+      <EntityEditorDialog
+        kind={picked ? 'issue' : null}
+        onClose={() => setCandidate(null)}
+        seed={picked ? { name: t('bp.wait.seedName', { step: loc(view.byId.get(picked.stepId)!.name, lang) }) } : undefined}
+        evidence={picked ? [{ text: factsOf(picked), source: t('bp.wait.source', { title: view.title ? loc(view.title, lang) : t('bp.wait.sourceDefault') }) }] : undefined}
+      />
     </Panel>
   );
 }

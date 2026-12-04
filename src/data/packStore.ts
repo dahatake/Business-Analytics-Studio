@@ -1,4 +1,5 @@
 import type { LText } from './schema.ts';
+import type { PackProvenance } from './pack.ts';
 import { appStorage as localStorage, hasDeviceStorage, readDeviceBinary, writeDeviceBinary } from './deviceStorage.ts';
 import {
   composePack, isCompanyLayer, mergeCompanyLayers, referencedIn, removedIds, splitPack, type CompanyLayer, type CompanyMergePolicy,
@@ -105,6 +106,10 @@ function writeIndex(index: Record<string, ImportedPackMeta>) {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+function provenanceOf(company: CompanyLayer | null): PackProvenance {
+  return { sharedSourceIds: new Set(company?.entities.filter((e) => e.kind === 'source').map((e) => e.id) ?? []) };
+}
+
 /** A shared company entity cannot be removed while another project of the company still points at it. */
 export class SharedDataInUseError extends Error {
   readonly uses: { projectId: string; ids: string[] }[];
@@ -155,11 +160,11 @@ export interface SavePackOptions {
 }
 
 /** All or nothing (FR-302): the index is only updated after the pack itself is stored; a failure leaves both unchanged. */
-export async function saveImportedPack(meta: ImportedPackMeta, pack: unknown, options: SavePackOptions = {}): Promise<void> {
+export async function saveImportedPack(meta: ImportedPackMeta, pack: unknown, options: SavePackOptions = {}): Promise<PackProvenance> {
   const companyId = options.companyId ?? companyOf(meta.projectId);
   if (!companyId || !isRecord(pack)) {
     await saveWhole(meta, pack);
-    return;
+    return provenanceOf(null);
   }
   const { company: part, project } = splitPack(pack);
   const before = await loadCompanyLayer(companyId);
@@ -188,6 +193,7 @@ export async function saveImportedPack(meta: ImportedPackMeta, pack: unknown, op
     else await store().put('pack', meta.projectId, previous);
     throw err;
   }
+  return provenanceOf(next);
 }
 
 async function saveWhole(meta: ImportedPackMeta, pack: unknown) {
@@ -202,12 +208,18 @@ async function saveWhole(meta: ImportedPackMeta, pack: unknown) {
   }
 }
 
+/** The composed pack and the ids actually supplied by its shared company layer. */
+export async function loadImportedPackWithProvenance(projectId: string): Promise<{ pack: unknown | null; provenance: PackProvenance }> {
+  const layer = await loadProjectLayer(projectId);
+  if (!isRecord(layer)) return { pack: layer, provenance: provenanceOf(null) };
+  const companyId = companyOf(projectId);
+  const company = companyId ? await loadCompanyLayer(companyId) : null;
+  return { pack: composePack(company, layer), provenance: provenanceOf(company) };
+}
+
 /** The pack a project works on: the shared company layer composed with the project's own layer. */
 export async function loadImportedPack(projectId: string): Promise<unknown | null> {
-  const layer = await loadProjectLayer(projectId);
-  if (!isRecord(layer)) return layer;
-  const companyId = companyOf(projectId);
-  return composePack(companyId ? await loadCompanyLayer(companyId) : null, layer);
+  return (await loadImportedPackWithProvenance(projectId)).pack;
 }
 
 /** Removes the project's layer only; the company layer stays for the company's other projects. */

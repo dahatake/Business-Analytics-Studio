@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, expandStepGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 import { samplePack } from '../src/data/sample.ts';
 
 const STEPS = ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const;
@@ -87,6 +87,7 @@ test.describe('FR-378 step decision view', () => {
     }
     await page.getByTestId('step-dash-view-details').click();
     await expect(page.getByTestId('step-dash')).toHaveAttribute('data-view', 'details');
+    await expandStepGroup(page, 'deliverable', 'handoff');
     await expect(page.getByTestId('step-dash-tiles')).toBeVisible();
     await expect(page).toHaveURL(/view=details/);
   });

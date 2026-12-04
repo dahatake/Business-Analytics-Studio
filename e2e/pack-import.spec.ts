@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { open, setup } from './helpers.ts';
+import { expandStepGroup, open, setup } from './helpers.ts';
 import { COLLECTION_SECTIONS } from '../src/data/collection.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -437,6 +437,7 @@ test.describe('data management: Project pack import (FR-302〜FR-304)', () => {
 
     // As-is: issues ranked from the report; the user's rating re-ranks at once and survives a reload.
     await page.evaluate(() => { window.location.hash = '/step?step=asis&view=details'; });
+    await expandStepGroup(page, 'asis', 'advice');
     const dec = page.getByTestId('step-dash-dec');
     await expect(dec.getByTestId('step-dash-dec-stack')).toBeVisible();
     await expect(page.getByTestId('step-dash-dec-issue-issue-1')).toHaveAttribute('data-rank', '1');
@@ -458,14 +459,17 @@ test.describe('data management: Project pack import (FR-302〜FR-304)', () => {
     await expect(page.getByTestId('step-dash-dec-drafts-read')).toHaveAttribute('data-open', '0');
     expect(await scan(page)).toEqual([]);
     await page.reload();
+    await expandStepGroup(page, 'asis', 'advice');
     await expect(page.getByTestId('step-dash-dec-issue-issue-2')).toHaveAttribute('data-rank', '1');
 
     await page.evaluate(() => { window.location.hash = '/step?step=tobe&view=details'; });
+    await expandStepGroup(page, 'tobe', 'advice');
     await expect(page.getByTestId('step-dash-dec-gaps')).toContainText('見積プロセス');
     expect(await scan(page)).toEqual([]);
 
     // KPI: the report's 20% gate is simulated; an impossible input is refused instead of computed.
     await page.evaluate(() => { window.location.hash = '/step?step=kpi&view=details'; });
+    await expandStepGroup(page, 'kpi', 'advice');
     await expect(page.getByTestId('step-dash-dec-kpis')).toContainText('見積リードタイム');
     await page.getByTestId('simulation-link').click();
     await expect(page.getByTestId('step-dash-dec-gate-result')).toBeVisible();
@@ -475,11 +479,13 @@ test.describe('data management: Project pack import (FR-302〜FR-304)', () => {
     await expect(page.getByTestId('step-dash-dec-gate-invalid')).toBeVisible();
 
     await page.evaluate(() => { window.location.hash = '/step?step=solution&view=details'; });
+    await expandStepGroup(page, 'solution', 'advice');
     await expect(page.getByTestId('step-dash-dec-opt-option-a')).toBeVisible();
     await expect(page.getByTestId('step-dash-dec-options')).toContainText('課題 1');
     expect(await scan(page)).toEqual([]);
 
     await page.evaluate(() => { window.location.hash = '/step?step=deliverable&view=details'; });
+    await expandStepGroup(page, 'deliverable', 'advice');
     await expect(page.getByTestId('step-dash-dec-roadmap')).toBeVisible();
     await expect(page.getByTestId('step-dash-dec-risks')).toContainText('説明会を開く');
     await expect(page.getByTestId('step-dash-dec-check-falsifiers')).toHaveAttribute('data-ok', 'false');

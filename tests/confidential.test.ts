@@ -22,6 +22,22 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe('Work IQ citation parsing', () => {
+  it('counts citations without a string title or URL while keeping the other answers', async () => {
+    relayAnswers({ sections: [{ ...section('org', 'General'), citations: [
+      { title: 'Planning mail', url: 'https://outlook.office.com/mail/one' },
+      { url: 'https://example.com/untitled' }, null,
+      { title: 'Unsafe', url: 'javascript:alert(1)' },
+    ] }] });
+    expect(await askWorkIqSections(q)).toEqual([expect.objectContaining({
+      key: 'org', invalidCitations: 2, citations: [
+        { title: 'Planning mail', url: 'https://outlook.office.com/mail/one' },
+        { title: 'Unsafe', url: 'javascript:alert(1)' },
+      ],
+    })]);
+  });
+});
+
 describe('FR-369 confidential Work IQ material', () => {
   it('treats Confidential-or-higher labels, Japanese labels and a label text cut at 100 characters as confidential', () => {
     expect(isConfidentialLabel('Confidential')).toBe(true);

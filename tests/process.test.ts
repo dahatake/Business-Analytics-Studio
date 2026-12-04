@@ -5,7 +5,7 @@ import { verifyPack } from '../src/data/verify.ts';
 import { repairExtensions } from '../src/modules/project/packGenerate.ts';
 import { demoWorkflow } from '../src/modules/process/demo.ts';
 import {
-  backEdges, buildProcess, criticalPath, flowEdges, GEO, ioAnalysis, layoutProcess, RECONCILE_TOLERANCE, reconcile, stepDelta, totals,
+  backEdges, buildProcess, criticalPath, flowEdges, GEO, ioAnalysis, layoutProcess, RECONCILE_TOLERANCE, reconcile, stepDelta, totals, waitHotspots, wipEstimate,
 } from '../src/modules/process/model.ts';
 import { removeStage } from '../src/modules/process/store.ts';
 import { completeWorkflow, completeWorkflowWithRepair, DRAFT_LABOR_COST_PER_HOUR_JPY, DRAFT_METRIC_DEFAULTS, workflowGaps, workflowPrompt } from '../src/modules/process/workflowDraft.ts';
@@ -13,6 +13,8 @@ import { loc } from '../src/state/text.ts';
 import { buildMeasurement, measurementPeriod } from '../src/modules/process/measurement.ts';
 import { workflowAnswer } from './fixtures/workflow.ts';
 import { metricStatus } from '../src/modules/process/model.ts';
+import { changeCandidates, dataCoverage, leadTimeRange, valueBasis, valueClassSplit, valueLines } from '../src/modules/process/deep.ts';
+import { BenefitLineSchema } from '../src/modules/project/valueModel.ts';
 
 const demo = buildProcess(WorkflowExtension.parse(demoWorkflow));
 
@@ -336,6 +338,27 @@ describe('FR-380 business process model', () => {
     expect(criticalPath(demo, 'toBe')!.ids).not.toContain('st-ship-instr');
   });
 
+  it('keeps the own lead time apart from outside waiting; the working share falls while the own time shrinks 3x', () => {
+    const a = totals(demo, 'asIs');
+    const b = totals(demo, 'toBe');
+    expect(a.ownLeadHours! / 24).toBeCloseTo(22.8, 1);
+    expect(b.ownLeadHours! / 24).toBeCloseTo(7.5, 1);
+    expect(a.ownLeadHours! + a.externalHours!).toBeCloseTo(a.leadHours!, 6);
+    // The working share is a diagnosis: it can fall when the process improves, so it must not be read as better/worse.
+    expect(b.efficiency!).toBeLessThan(a.efficiency!);
+    expect(b.ownLeadHours!).toBeLessThan(a.ownLeadHours!);
+  });
+
+  it('estimates work in process by Little\'s law and lists the own steps that wait longest', () => {
+    const invoice = demo.byId.get('st-invoice')!;
+    expect(wipEstimate(invoice.asIs)).toBeCloseTo((120 / 730) * (0.58333 + 96), 1);
+    expect(wipEstimate({ touchMin: 10, waitH: null, volume: null, firstPass: null, people: null, estimate: false })).toBeNull();
+    const hot = waitHotspots(demo, 'asIs', 3);
+    expect(hot.map((h) => h.stepId)).toEqual(['st-plan', 'st-invoice', 'st-make']);
+    expect(hot.every((h) => demo.lanes.find((l) => l.id === demo.byId.get(h.stepId)!.laneId)!.side === 'internal')).toBe(true);
+    expect(waitHotspots(demo, 'asIs', 100).reduce((n, h) => n + h.share, 0)).toBeCloseTo(1, 6);
+  });
+
   it('turns time into people and money, and leaves money out without a rate', () => {
     const a = totals(demo, 'asIs');
     const b = totals(demo, 'toBe');
@@ -430,5 +453,93 @@ describe('FR-380 business process model', () => {
     const w = WorkflowExtension.parse(pack.extensions.workflow);
     expect(w.stages[0]!.id).toBe('stage-1');
     expect(w.stages[0]!.hiddenWork).toEqual([{ name: 'Collect sheets by email' }]);
+  });
+});
+
+describe('deeper analyses of the business process (run on request)', () => {
+  const variant = (patch: (s: WorkflowExtension['stages'][number]) => WorkflowExtension['stages'][number], top: Partial<WorkflowExtension> = {}) =>
+    buildProcess(WorkflowExtension.parse({ ...demoWorkflow, ...top, stages: demoWorkflow.stages.map(patch) }));
+  const conversion = { low: 0.5, mode: 0.7, high: 0.9 };
+
+  it('measures how much of the company\'s own data exists, leaving outside parties out', () => {
+    const c = dataCoverage(demo, 'asIs');
+    expect(c.steps + c.outsideSteps).toBe(totals(demo, 'asIs').steps);
+    expect(c.outsideSteps).toBe(5);
+    for (const f of c.fields) expect(f.stated + f.estimate + f.unlabelled + f.missing).toBe(c.steps);
+    expect(c.core).toBeLessThanOrEqual(c.steps);
+    // A number without a stated basis is counted as unlabelled, not as missing.
+    expect(c.fields.find((f) => f.field === 'touchMinutes')!.unlabelled).toBeGreaterThan(0);
+  });
+
+  it('gives a single figure, not a range, when no step states a spread', () => {
+    const r = leadTimeRange(demo, 'asIs');
+    expect(r.rangedSteps).toBe(0);
+    expect(r.total.low).toBeCloseTo(totals(demo, 'asIs').leadHours!, 6);
+    expect(r.total.high).toBeCloseTo(r.total.point, 6);
+    expect(r.own.point / 24).toBeCloseTo(22.79, 1);
+  });
+
+  it('turns a wait\'s shortest and longest into P10-P90 that match the triangular closed form, with the same result every time', () => {
+    const v = variant((s) => (s.id === 'st-plan' ? { ...s, asIs: { ...s.asIs, waitMinHours: 50, waitMaxHours: 200 } } : s));
+    const r = leadTimeRange(v, 'asIs');
+    expect(r.rangedSteps).toBe(1);
+    // st-plan waits 110 h (mode) between 50 and 200: P10 = 50 + sqrt(.1·150·60) = 80, P90 = 200 − sqrt(.1·150·90) ≈ 163.26.
+    const rest = r.total.point - 110;
+    expect(r.total.low).toBeCloseTo(rest + 80, -1);
+    expect(r.total.high).toBeCloseTo(rest + 163.26, -1);
+    expect(r.total.low).toBeLessThan(r.total.mid);
+    expect(r.total.mid).toBeLessThan(r.total.high);
+    expect(leadTimeRange(v, 'asIs')).toEqual(r);
+    // A spread that does not enclose the stated wait is ignored on that side, never reversed.
+    const odd = variant((s) => (s.id === 'st-plan' ? { ...s, asIs: { ...s.asIs, waitMinHours: 150, waitMaxHours: 60 } } : s));
+    expect(leadTimeRange(odd, 'asIs').total.low).toBeCloseTo(leadTimeRange(odd, 'asIs').total.point, 6);
+  });
+
+  it('splits hands-on time by a person\'s class and never shows a value-added ratio without one', () => {
+    expect(valueClassSplit(demo, 'asIs').valueAddedRatio).toBeNull();
+    const v = variant((s) => (s.id === 'st-make' ? { ...s, valueClass: 'value' as const } : s.id === 'st-inspect' ? { ...s, valueClass: 'necessary' as const } : s));
+    const x = valueClassSplit(v, 'asIs');
+    expect(x.touch.value).toBeCloseTo(4, 6);
+    expect(x.touch.value + x.touch.necessary + x.touch.waste + x.touch.unclassified).toBeCloseTo(totals(v, 'asIs').touchHours!, 6);
+    expect(x.valueAddedRatio).toBeCloseTo(4 / x.ownLead!, 6);
+    expect(x.classifiedShare).toBeGreaterThan(0);
+    expect(x.classifiedShare).toBeLessThan(1);
+  });
+
+  it('prices saved hours only through the conversion share and the wage, and prices work in process only when given a value per item', () => {
+    const b = valueBasis(demo, { valuePerItem: null });
+    expect(b.effortSaved).toBeCloseTo(649.5, 6);
+    expect(b.annualCostJpy).toBeCloseTo(649.5 * 12 * 4500, 0);
+    expect(b.capitalJpy).toBeNull();
+    const lines = valueLines(b, { conversion, valuePerItem: null }, { solutionId: 'sol-x', owner: 'Head of planning' });
+    expect(lines.map((l) => l.id)).toEqual(['val-proc-sol-x-cost', 'val-proc-sol-x-capital']);
+    for (const l of lines) expect(BenefitLineSchema.safeParse(l).success).toBe(true);
+    expect(lines[0]!.amountJpy!.mode).toBeCloseTo(b.annualCostJpy!, 0);
+    expect(lines[0]!.conversion).toEqual(conversion);
+    expect(lines[0]!.basis).toBe('assumption');
+    // Without the money one item ties up, the capital effect is counted, not priced.
+    expect(lines[1]!.nature).toBe('quantifiable');
+    expect(lines[1]!.amountJpy).toBeUndefined();
+    const priced = valueLines(valueBasis(demo, { valuePerItem: 100_000 }), { conversion, valuePerItem: 100_000 }, { solutionId: 'sol-x', owner: 'o' })[1]!;
+    expect(priced.nature).toBe('financial');
+    expect(priced.amountJpy!.mode).toBeCloseTo(b.wipReduction! * 100_000, 0);
+    expect(BenefitLineSchema.safeParse(priced).success).toBe(true);
+  });
+
+  it('proposes no line without a wage, or without a saving', () => {
+    const noRate = valueBasis(variant((s) => s, { laborCostPerHourJpy: undefined }), { valuePerItem: null });
+    expect(noRate.annualCostJpy).toBeNull();
+    expect(valueLines(noRate, { conversion, valuePerItem: null }, { solutionId: 's', owner: 'o' }).map((l) => l.lever)).toEqual(['capital']);
+    const unchanged = valueBasis(variant(({ toBe: _t, ...s }) => s), { valuePerItem: null });
+    expect(unchanged.effortSaved).toBeCloseTo(0, 6);
+    expect(valueLines(unchanged, { conversion, valuePerItem: null }, { solutionId: 's', owner: 'o' })).toEqual([]);
+  });
+
+  it('lists the changed steps with the biggest effort saving first', () => {
+    const c = changeCandidates(demo);
+    expect(c.every((x) => x.change !== 'keep')).toBe(true);
+    expect(c[0]).toMatchObject({ stepId: 'st-stock-check', change: 'combine', effortSaved: 240 });
+    const known = c.map((x) => x.effortSaved).filter((x): x is number => x !== null);
+    expect([...known].sort((a, b) => b - a)).toEqual(known);
   });
 });

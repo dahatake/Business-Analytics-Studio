@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expandAsisGroup, open, scan, seedDeviceData, setup } from './helpers.ts';
+import { expandStepGroup, open, scan, seedDeviceData, setup } from './helpers.ts';
 import { samplePack } from '../src/data/sample.ts';
 
 test.describe('F-3.3 visuals', () => {
@@ -24,9 +24,9 @@ test.describe('F-3.3 visuals', () => {
     const asc = await scores();
     expect(asc).toEqual([...asc].sort((a, b) => a - b));
     expect(asc).not.toEqual(desc);
-    for (const step of ['asis', 'tobe', 'kpi', 'solution', 'deliverable']) {
+    for (const step of ['asis', 'tobe', 'kpi', 'solution', 'deliverable'] as const) {
       await page.goto(`/#/step?step=${step}&view=details`);
-      if (step === 'asis') await expandAsisGroup(page, 'strategy');
+      await expandStepGroup(page, step, 'strategy');
       await expect(page.getByTestId('strategy-axis')).toHaveValue('impact');
       await expect(page.getByTestId('strategy-sort')).toHaveValue('asc');
       await expect(page.getByTestId('strategy-map')).toBeVisible();

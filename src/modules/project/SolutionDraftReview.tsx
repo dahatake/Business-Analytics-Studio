@@ -17,6 +17,8 @@ import { normalizeStrategy, type StrategyData } from './strategy.ts';
 import { getEntity } from '../../data/pack.ts';
 import { useProjUi, useStrategy } from './stores.ts';
 import { ELIMINATION_TESTS, isRung, rungKey, testKey, VERDICTS, verdictKey, type Verdict } from './solutionLadder.ts';
+import { checkSurfaceAnswers } from './copilotSurface.ts';
+import { SurfaceBadge, SurfaceReasons } from './SoftwareNeed.tsx';
 
 const by = () => useProjUi.getState().editor.trim();
 const VERDICT_COLOR = { adopt: 'success', partial: 'informative', reject: 'subtle' } as const;
@@ -75,6 +77,7 @@ export function SolutionDraftReview({ solutionId, ctx }: { solutionId: string; c
   if (!ts || solution?.kind !== 'solution') return null;
   const strategy = normalizeStrategy(ctx.strategy);
   const changed = !!draft && draft.baseline !== solutionBaseline(strategy, solutionId);
+  const surfaceAnswers = draft ? checkSurfaceAnswers(draft.copilotSurface) : null;
   const candidates = attachmentCandidates(solution, ts, ctx, lang, entityVisible(ctx, audience), audience === 'internal');
 
   const generate = async () => {
@@ -132,6 +135,14 @@ export function SolutionDraftReview({ solutionId, ctx }: { solutionId: string; c
           </p>
           <p>{t('sol.draft.reason', { reason: draft.reason })}</p>
           {!!draft.ladder?.length && <LadderView solutionId={solutionId} draft={draft} />}
+          {draft.type === 'prompt' && surfaceAnswers && (
+            <div data-testid={`sol-draft-surface-${solutionId}`} data-source={draft.surfaceByRule ? 'rule' : 'copilot'}>
+              <strong>{t('sol.draft.surface')}</strong>{' '}
+              <SurfaceBadge answers={surfaceAnswers} source={draft.surfaceByRule ? 'rule' : 'copilot'} />
+              {draft.surfaceByRule && <p className="muted">{t('sol.surface.byRule')}</p>}
+              <SurfaceReasons answers={surfaceAnswers} testId={`sol-draft-surface-reasons-${solutionId}`} />
+            </div>
+          )}
           <details open>
             <summary>{t('sol.draft.sections', { n: Object.keys(draft.sections).filter((id) => id !== 'ladder').length })}</summary>
             {Object.entries(draft.sections).filter(([id]) => id !== 'ladder').map(([id, text]) => (

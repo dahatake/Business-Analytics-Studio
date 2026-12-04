@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CustomerPack, Entity } from '../src/data/schema.ts';
 import { samplePack } from '../src/data/sample.ts';
-import { activatePack, loadPack } from '../src/data/pack.ts';
+import { activatePack, loadPack, loaded } from '../src/data/pack.ts';
 import { COLLECTION_SECTIONS, CollectionReport, collectionPresence } from '../src/data/collection.ts';
 import { ArchitectureExtension, CoreObjectExtension, GlossaryEntrySchema } from '../src/data/extensionSchemas.ts';
 import { BrandProfile } from '../src/modules/ops/brand.ts';
@@ -18,10 +18,12 @@ import {
   analyzeImport, buildFixPrompt, composedImportProblems, extractJson, FIX_PROMPT_MAX_PROBLEMS, isReadableFile, mergeParts, normalizePack, preparePackLogo,
 } from '../src/data/packImport.ts';
 import {
-  deleteImportedPack, importedPackMeta, loadCompanyLayer, loadImportedPack, loadProjectLayer, PACK_INDEX_KEY, saveImportedPack, setMemoryPackStore,
+  deleteImportedPack, importedPackMeta, loadCompanyLayer, loadImportedPack, loadImportedPackWithProvenance, loadProjectLayer, PACK_INDEX_KEY, saveImportedPack, setMemoryPackStore,
   SharedDataInUseError, type ImportedPackMeta,
 } from '../src/data/packStore.ts';
 import { composePack, diffCompanyLayers, mergeCompanyLayers, splitPack } from '../src/data/packLayers.ts';
+import { workIqCitations } from '../src/data/workIqSources.ts';
+import { commitPackChange } from '../src/state/packEdits.ts';
 import { exportProjectPack, importProject, previewProjectPack } from '../src/modules/project/projectFile.ts';
 import { copilotPrompt, copilotPromptDocument, copilotResearchPrompt, promptSection } from '../src/modules/project/packPrompt.ts';
 import { createDestination, removeDestination } from '../src/modules/project/importDestination.ts';
@@ -680,6 +682,56 @@ describe('Project pack: company data shared by the projects of one company (FR-3
     expect(shared?.entities.some((e) => e.id === extra.id)).toBe(true);
     expect(((await loadProjectLayer(a)) as Raw).entities.some((e) => e.kind === 'customer')).toBe(false);
     expect(((await loadImportedPack(a)) as Raw).entities.some((e) => e.id === extra.id)).toBe(true);
+  });
+
+  it('does not attach another project’s Work IQ citations to a shared source with the same id', async () => {
+    const { a, b } = twoProjects();
+    const text = (value: string) => ({ ja: value, en: value });
+    const citation = (title: string) => ({ title, url: `https://example.com/${title}` });
+    const source = (id: string, citations?: { title: string; url: string }[]) => ({
+      id, kind: 'source', name: text(id), description: text('Work IQ'), world: 'digital', type: 'data',
+      classification: 'internal', author: 'ai', sourceIds: [], publisher: text('Work IQ'), origin: 'm365',
+      ...(citations ? { citations } : {}),
+    });
+    const legacy = source('source-workiq-legacy');
+    const owned = source('source-workiq-owned');
+    const shared = source('source-workiq-shared', [citation('A')]);
+    const site = {
+      id: 'site-evidence', kind: 'site', name: text('Site'), description: text('Site'), world: 'real', type: 'site',
+      classification: 'internal', author: 'ai', sourceIds: [legacy.id, shared.id], role: 'office',
+    };
+    const cause = {
+      id: 'cause-evidence', kind: 'cause', name: text('Cause'), description: text('Cause'), world: 'real', type: 'event',
+      classification: 'internal', author: 'ai', sourceIds: [owned.id],
+    };
+    const packFor = (project: string) => ({
+      ...samplePack,
+      entities: [legacy, { ...shared, citations: [citation(project)] }, owned, site, cause],
+      flows: [],
+      extensions: { generation: { retrieved: [
+        { kind: 'workiq', sourceId: legacy.id, citations: [citation(`legacy-${project}`)] },
+        { kind: 'workiq', sourceId: shared.id, citations: [citation(project)] },
+        { kind: 'workiq', sourceId: owned.id, citations: [citation(`owned-${project}`)] },
+      ] } },
+    });
+    await saveImportedPack(meta(a), packFor('A'));
+    await saveImportedPack(meta(b), packFor('B'), { company: 'keep' });
+    const load = async (id: string) => {
+      const { pack, provenance } = await loadImportedPackWithProvenance(id);
+      return loadPack(pack, provenance);
+    };
+    const first = await load(a);
+    const second = await load(b);
+    expect(workIqCitations([legacy.id], first)).toEqual({ citations: [], invalid: 0, unverified: 1 });
+    expect(workIqCitations([legacy.id], second)).toEqual({ citations: [], invalid: 0, unverified: 1 });
+    expect(workIqCitations([shared.id], first)).toEqual({ citations: [citation('A')], invalid: 0, unverified: 0 });
+    expect(workIqCitations([shared.id], second)).toEqual({ citations: [], invalid: 0, unverified: 1 });
+    expect(workIqCitations([owned.id], second)).toEqual({ citations: [citation('owned-B')], invalid: 0, unverified: 0 });
+
+    activatePack(second.pack, { kind: 'imported', projectId: b }, second.provenance);
+    await commitPackChange({ op: 'upsert', entity: { ...second.byId.get(cause.id)!, description: text('Edited') } });
+    expect(workIqCitations([shared.id, legacy.id], loaded)).toEqual({ citations: [], invalid: 0, unverified: 2 });
+    activatePack(samplePack, { kind: 'sample' });
   });
 
   it('refuses to delete shared data another project still cites, and allows it when none does', async () => {

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CopilotError, CopilotService, sessionLimits, type CopilotSdk, type SdkSession } from '../server/copilot.ts';
 import { decodeHtml, factLinks, fetchSitePages, htmlToText, isPublicAddress, parseSiteUrl, purposeLinks, SITE_MAX_PAGES, SITE_PURPOSE_PAGES, SiteError } from '../server/site.ts';
 import { CollectionReport } from '../src/data/collection.ts';
+import { loadPack } from '../src/data/pack.ts';
+import { workIqCitations } from '../src/data/workIqSources.ts';
 import { verifyPack } from '../src/data/verify.ts';
 import {
   applyFix, fieldTopics, gapTopics, generatePack, missingRequired, newsOnPurpose, numbersIn, packSpec, PackGenError, prefillFromPack, pruneInvalid, purposeTerms, repairExtensions, roundTopics, runPlan, stageAPrompt, stepSpans, unconfirmedTopics, MAX_GAP_TOPICS, WORKIQ_GEN_ASPECTS, type GenDeps, type PackGenInput, type ProgressEvent, type WorkIqQuery,
@@ -322,13 +324,41 @@ describe('FR-311 pack generation (D-12)', () => {
     const r = await generatePack(input({ officialUrl: '', useNews: false, focus: '関東', useWorkIq: true }), d, () => {}, new AbortController().signal);
     expect(queries[0]).toEqual({ company: 'Contoso 製作所', project: '納期改善', purpose: '納期遅延を減らす', focus: '関東', asOf: '2026-11-10', lang: 'ja', aspects: [...WORKIQ_GEN_ASPECTS], expand: true });
     const source = (r.pack.entities as Record<string, unknown>[]).find((e) => e.id === 'source-workiq-1')!;
-    expect(source).toMatchObject({ kind: 'source', classification: 'internal', origin: 'm365', locator: 'Microsoft Work IQ', accessedDate: '2026-11-10' });
+    expect(source).toMatchObject({
+      kind: 'source', classification: 'internal', origin: 'm365', locator: 'Microsoft Work IQ', accessedDate: '2026-11-10',
+      name: { ja: 'Work IQ（Microsoft 365 の社内情報）', en: 'Work IQ (Microsoft 365 work data)' },
+      citations: workiq.citations,
+    });
     expect((r.pack.entities as { id: string }[]).map((e) => e.id)).toContain('cause-a'); // the model cited it and it verified
     expect(d.prompts[0]).toContain('| source-workiq-1 | workiq |');
     expect(d.prompts[0]).toContain('受注残 3.5億円');
     expect(d.prompts[0]).toContain('https://contoso.sharepoint.com/sales.docx');
     expect(r.report.retrieved.find((x) => x.kind === 'workiq')).toMatchObject({ question: 'Q', citations: workiq.citations, sensitivity: 'Confidential' });
     expect(CollectionReport.parse((r.pack.extensions as Record<string, unknown>).collection).webSearchReason).toContain('Work IQ');
+  });
+
+  it('keeps valid Work IQ citations and reports unusable ones without aborting pack generation', async () => {
+    const workiq = {
+      question: 'Q', answer: 'A', sensitivity: null, fetchedAt: NOW.toISOString(),
+      invalidCitations: 1,
+      citations: [
+        { title: 'Planning mail', url: 'https://outlook.office.com/mail/one' },
+        { title: 'Unsafe', url: 'javascript:alert(1)' },
+        { title: ' ', url: 'https://example.com/untitled' },
+      ],
+    };
+    const d = deps([{ ...stageA, entities: [base('cause-a', 'cause', 'real', 'event', ['source-workiq-1'])] }, { entities: [] }], {
+      fetchWorkIq: async () => workiq,
+    });
+    const result = await generatePack(input({ officialUrl: '', useNews: false, useWorkIq: true }), d, () => {}, new AbortController().signal);
+    const item = result.report.retrieved.find((entry) => entry.sourceId === 'source-workiq-1');
+    expect(item).toMatchObject({ citations: [workiq.citations[0]], invalidCitations: 3 });
+    expect((result.pack.entities as { id: string }[]).find((entity) => entity.id === 'source-workiq-1'))
+      .toMatchObject({ citations: [workiq.citations[0]], invalidCitations: 3 });
+    expect(workIqCitations(['source-workiq-1'], loadPack(result.pack))).toEqual({
+      citations: [workiq.citations[0]], invalid: 3, unverified: 0,
+    });
+    expect(d.prompts[0]).not.toContain('javascript:alert');
   });
 
   it('D-14: one source per Work IQ section; the model\'s gaps are asked first and a stage re-runs only for new Microsoft 365 items', async () => {

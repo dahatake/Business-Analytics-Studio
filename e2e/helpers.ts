@@ -58,8 +58,19 @@ export async function open(page: Page, route: string, opts: SetupOptions = {}) {
   await expect(page.locator('main#main')).toBeVisible();
 }
 
+export async function expandStepGroup(page: Page, step: 'asis' | 'tobe' | 'kpi' | 'solution' | 'deliverable', group: string) {
+  const details = page.getByTestId(`${step}-group-${group}`);
+  if (await details.getAttribute('open') === null) await details.locator('summary').first().click();
+  await expect(details).toHaveAttribute('open', '');
+}
+
 export async function expandAsisGroup(page: Page, group: 'issues' | 'evidence' | 'strategy' | 'diagnosis' | 'advice' | 'handoff') {
-  const details = page.getByTestId(`asis-group-${group}`);
+  await expandStepGroup(page, 'asis', group);
+}
+
+/** The full summary (fact ledger, Copilot summary) sits under the compact summary of the details view. */
+export async function expandBrief(page: Page) {
+  const details = page.getByTestId('step-dash-brief-details');
   if (await details.getAttribute('open') === null) await details.locator('summary').first().click();
   await expect(details).toHaveAttribute('open', '');
 }

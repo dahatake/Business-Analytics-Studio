@@ -9,7 +9,8 @@ import { catalogOf, evidenceViews, glossaryOf, systemsOf, type EvidenceView } fr
 import { externalLinksOf, partnerLine, resourceLine } from './externalLinks.ts';
 import { checkRequirementText, type QualityIssue } from './requirementQuality.ts';
 import { reqId } from './requirementsModel.ts';
-import { isSystemType, type StrategyContext, type StrategyThread, type ThreadSolution, type DeliverableKind } from './strategy.ts';
+import { isSystemType, type SoftwareNeed, type StrategyContext, type StrategyThread, type ThreadSolution, type DeliverableKind } from './strategy.ts';
+import { decideSurface, inferSurfaceAnswers, surfaceText, type Surface, type SurfaceAnswers, type SurfaceSource } from './copilotSurface.ts';
 
 /**
  * The final deliverable of each solution (FR-315). A digital solution ends in a requirements definition (structure after
@@ -28,7 +29,7 @@ const SYSTEM_TAIL = ['constraints', 'acceptance', 'benefits', 'risks', 'rtm'];
 
 export const SECTIONS: Record<DeliverableKind, string[]> = {
   requirements: [...SYSTEM_HEAD, 'functionalReq', 'nonFunctionalReq', 'dataReq', ...SYSTEM_TAIL],
-  promptSpec: [...SYSTEM_HEAD, 'promptElements', 'copilotPrompt', 'copilotAttachments', 'promptContext', 'reviewProcedure', 'promptEval', 'promptVersion', ...SYSTEM_TAIL],
+  promptSpec: [...SYSTEM_HEAD, 'promptElements', 'copilotSurface', 'copilotPrompt', 'copilotAttachments', 'promptContext', 'reviewProcedure', 'promptEval', 'promptVersion', ...SYSTEM_TAIL],
   agentSpec: [
     ...SYSTEM_HEAD, 'functionalReq', 'roleSplit', 'uncertainty', 'fallback', 'dataReq', 'dataSupply', 'evaluation', 'monitoring', 'logging', 'nonFunctionalReq',
     ...SYSTEM_TAIL,
@@ -85,6 +86,24 @@ export interface SolutionDoc {
   complete: boolean;
   /** No vague or compound statement is left in the requirement sections. */
   clean: boolean;
+  /** FR-400: for a prompt solution, where it runs and whether the answers behind it are still the rule's guess. */
+  copilotSurface?: { surface: Surface; source: SurfaceSource | null };
+}
+
+/** FR-400: what each document says about software (the deliverable follows the type, so it carries the same answer). */
+export const NEED_OF_KIND: Record<DeliverableKind, SoftwareNeed> = {
+  requirements: 'build', agentSpec: 'build', promptSpec: 'copilot', processPlan: 'none', changePlan: 'none', investmentPlan: 'none', sourcingPlan: 'none',
+};
+
+/** The words the rule reads to answer the Chat/Cowork questions: the solution and its prompt as written so far. */
+export function surfaceWording(s: EntityOf<'solution'>, own: Record<string, string> | undefined): string {
+  return [s.name.ja, s.name.en, s.description.ja, s.description.en, own?.copilotPrompt ?? '', own?.scope ?? ''].join('\n');
+}
+
+/** FR-400: the saved answers, else the rule's answers marked "to fill" until a draft or a person confirms them. */
+export function surfaceOf(s: EntityOf<'solution'>, strategy: StrategyContext['strategy'], lang: Lang): { answers: SurfaceAnswers; source: SurfaceSource | null } {
+  const saved = strategy.surfaces?.[s.id];
+  return saved ? { answers: saved.answers, source: saved.source } : { answers: inferSurfaceAnswers(surfaceWording(s, strategy.sections[s.id]), lang), source: null };
 }
 
 type Bi = { ja: string; en: string };
@@ -307,6 +326,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
   const inits = ts.initiativeIds.map(get).filter((e): e is EntityOf<'initiative'> => e?.kind === 'initiative').sort((a, b) => a.start.localeCompare(b.start));
   const contributions = c.strategy.contributions.filter((x) => x.solutionId === s.id);
   const system = isSystemType(ts.type);
+  const surface = ts.deliverable === 'promptSpec' ? surfaceOf(s, c.strategy, lang) : null;
   const money = solutionMoney(s);
   const evidence = evidenceViews(c.pack, c.strategy, lang);
   const systems = systemsOf(c.pack);
@@ -551,6 +571,9 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
       return known ? `${L(p.label)}: ${known}` : fill({ ja: `${p.label.ja}: ${p.hint.ja}`, en: `${p.label.en}: ${p.hint.en}` });
     })),
     promptContext: bullets([...relevant.map((it) => `${it.name}${it.description ? `: ${it.description}` : ''}`)]) || fill({ ja: 'AI に参照させるデータ・文書とその最新性', en: 'the data and documents the AI may use, and how current they are' }),
+    copilotSurface: surface
+      ? [surfaceText(surface.answers, surface.source ?? 'rule', lang), ...(surface.source ? [] : [`${TO_FILL[lang]} ${translate(lang, 'sol.surface.confirm')}`])].join('\n')
+      : '',
     copilotPrompt: fill({ ja: 'Microsoft 365 Copilot に貼り付けるプロンプトの全文（役割・添付ファイル名を挙げた入力・制約・出力形式・評価基準・確認事項・根拠）', en: 'the full prompt pasted into Microsoft 365 Copilot (role, input naming the attached files, constraints, output format, evaluation criteria, confirmations, grounds)' }),
     copilotAttachments: attachmentLines(attachmentCandidates(s, ts, c, lang)) || fill({ ja: '添付するファイル（KPI・課題・ユースケース・データ辞書などを登録すると候補が出ます）', en: 'files to attach (candidates appear once KPIs, issues, use cases or a data dictionary exist)' }),
     reviewProcedure: fillAll([
@@ -624,12 +647,19 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
   }
   const seen = new Set<string>();
   const docItems = items.filter((i) => present.has(i.section) && !seen.has(i.id) && !!seen.add(i.id));
-  return { solutionId: s.id, kind: ts.deliverable, sections, items: docItems, complete: sections.every((x) => !x.open), clean: sections.every((x) => x.quality.length === 0) };
+  return {
+    solutionId: s.id, kind: ts.deliverable, sections, items: docItems, complete: sections.every((x) => !x.open), clean: sections.every((x) => x.quality.length === 0),
+    ...(surface ? { copilotSurface: { surface: decideSurface(surface.answers).surface, source: surface.source } } : {}),
+  };
 }
 
 export function solutionDocMarkdown(d: SolutionDoc, title: string, lang: Lang): string {
+  const need = translate(lang, `sol.need.${NEED_OF_KIND[d.kind]}` as MessageKey);
+  const where = d.copilotSurface ? translate(lang, 'sol.need.docSurface', { surface: translate(lang, `sol.surface.${d.copilotSurface.surface}` as MessageKey) }) : '';
   return [
     `# ${title}`,
+    '',
+    `> ${translate(lang, 'sol.need.doc', { label: need })}${where}`,
     '',
     ...d.sections.flatMap((s, i) => [`## ${i + 1}. ${translate(lang, sectionKey(s.id))}`, '', s.text, '']),
   ].join('\n');

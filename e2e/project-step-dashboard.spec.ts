@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, deviceSnapshot, expandAsisGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, deviceSnapshot, expandAsisGroup, expandBrief, expandStepGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 import { STEP_DEFS } from '../src/modules/project/deliverables.ts';
 import { samplePack } from '../src/data/sample.ts';
 
@@ -84,6 +84,70 @@ test.describe('step dashboard', () => {
       await page.evaluate(() => window.scrollTo(0, 0));
       expect(await scan(page)).toEqual([]);
       if (lang === 'en') expect(await visibleTextExcludingOtherLang(page, 'en')).not.toMatch(JAPANESE);
+    });
+  }
+
+  const LATER = {
+    tobe: { figure: 'top', item: '.step-chart-cover-item', groups: ['coverage', 'objectives', 'strategy', 'advice', 'handoff'] },
+    kpi: { figure: 'quality', item: '.step-chart-heat-row', groups: ['definitions', 'strategy', 'advice', 'handoff'] },
+    solution: { figure: null, item: '', groups: ['mapping', 'effect', 'proposals', 'strategy', 'advice', 'handoff'] },
+    deliverable: { figure: 'gantt', item: '.step-chart-row[data-initiative]', groups: ['trace', 'plan', 'payback', 'strategy', 'advice', 'handoff'] },
+  } as const;
+  for (const { lang, width } of [{ lang: 'ja', width: 1280 }, { lang: 'en', width: 390 }] as const) {
+    test(`steps 2–5 details lead with the summary and one primary figure of at most five items (${lang}, ${width}px)`, async ({ page }) => {
+      await go(page, '/step?step=tobe&view=details', lang);
+      await page.setViewportSize({ width, height: 900 });
+      for (const step of ['tobe', 'kpi', 'solution', 'deliverable'] as const) {
+        const spec = LATER[step];
+        await page.goto(`/#/step?step=${step}&view=details`);
+        await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', step);
+        const brief = page.getByTestId('step-dash-brief');
+        await expect(brief.getByTestId('step-dash-brief-overview-answer')).not.toBeEmpty();
+        await expect(page.getByTestId('step-dash-brief-details')).not.toHaveAttribute('open');
+        const groups = page.locator(`details[data-testid^="${step}-group-"]`);
+        expect(await groups.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))).toEqual(spec.groups.map((g) => `${step}-group-${g}`));
+        for (const group of await groups.all()) await expect(group).not.toHaveAttribute('open');
+        // Nothing of the strategy analysis, the advice or the to-do tiles shows before a group is opened.
+        await expect(page.getByTestId('strategy-panel')).toBeHidden();
+        await expect(page.getByTestId('step-dash-tiles')).toBeHidden();
+
+        const primary = spec.figure ? page.getByTestId(`step-dash-chart-${spec.figure}`) : page.getByTestId('ck-ladder');
+        await expect(primary).toBeVisible();
+        const top = async (l: typeof primary) => (await l.boundingBox())!.y;
+        expect(await top(brief), step).toBeLessThan(await top(primary));
+        expect(await top(primary), step).toBeLessThan(await top(groups.first()));
+        const box = (await primary.boundingBox())!;
+        expect(box.x + box.width, step).toBeLessThanOrEqual(width + 1);
+        if (spec.figure) {
+          await expect(primary.locator('[role="img"]')).toHaveAccessibleName(/\S/);
+          const shown = await primary.locator(spec.item).count();
+          expect(shown, step).toBeGreaterThan(0);
+          expect(shown, step).toBeLessThanOrEqual(5);
+          const data = page.getByTestId(`step-dash-chart-${spec.figure}-data`);
+          await data.locator('summary').click();
+          const total = await data.locator('tbody tr').count();
+          const read = primary.locator('.step-chart-read');
+          if (total > shown) await expect(read, step).toContainText(lang === 'ja' ? `残り ${total - shown} 件` : `remaining ${total - shown}`);
+          else await expect(read, step).not.toContainText(lang === 'ja' ? '残り' : 'remaining');
+          if (step === 'deliverable') {
+            // The demo plan has more initiatives than the figure draws; every conflict is still among those drawn.
+            expect(total).toBeGreaterThan(shown);
+            const conflicts = await data.locator('tbody tr .step-chart-ng').count();
+            await expect(primary.locator('.step-chart-row[data-conflict="true"]')).toHaveCount(Math.min(conflicts, shown));
+          }
+          await data.locator('summary').click();
+        }
+        if (step === 'deliverable') {
+          // A closed group says how many items in it need checking; the count matches what the group shows.
+          const group = page.getByTestId('deliverable-group-payback');
+          const badge = Number(await group.getAttribute('data-to-check'));
+          await expandStepGroup(page, 'deliverable', 'payback');
+          await expect(group.locator('.step-chart-row[data-ok="false"]')).toHaveCount(badge);
+        }
+        await page.evaluate(() => window.scrollTo(0, 0));
+        expect(await scan(page), step).toEqual([]);
+        if (lang === 'en') expect(await visibleTextExcludingOtherLang(page, 'en'), step).not.toMatch(JAPANESE);
+      }
     });
   }
 
@@ -175,7 +239,7 @@ test.describe('step dashboard', () => {
       await page.getByTestId('step-dash-view-details').click();
       await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', step);
       await expect(stepper.locator(`[data-step="${step}"]`)).toHaveAttribute('aria-current', 'step');
-      if (step === 'asis') await expandAsisGroup(page, 'handoff');
+      await expandStepGroup(page, step, 'handoff');
       await expect(page.getByTestId('step-dash-tile-doc')).toBeVisible();
       await expectTilesMatchBand(page);
     }
@@ -212,6 +276,7 @@ test.describe('step dashboard', () => {
       // The details view shows the same matrix and the rung column.
       await page.goto('/#/step?step=solution&view=details');
       await expect(page.getByTestId('ck-ladder')).toBeVisible();
+      await expandStepGroup(page, 'solution', 'mapping');
       await expect(page.getByTestId('sol-rung-sol-e-invoice')).toHaveText(lang === 'ja' ? '④ 既製品を買う・使う' : '4. Buy or use an existing product');
       await page.evaluate(() => window.scrollTo(0, 0));
       expect(await scan(page)).toEqual([]);
@@ -220,16 +285,19 @@ test.describe('step dashboard', () => {
 
   test('use-case references show names and open the selected use case in every dashboard section', async ({ page }) => {
     await go(page, '/step?step=tobe&view=details');
+    await expandStepGroup(page, 'tobe', 'coverage');
     const topIssueRefs = page.getByTestId('step-dash-top-issues').locator('[data-usecase-ref]');
     await expect(topIssueRefs.first()).toBeVisible();
     await expect(topIssueRefs.first()).toHaveText(/\S/);
 
     await page.goto('/#/step?step=solution&view=details');
+    await expandStepGroup(page, 'solution', 'mapping');
     const issueSolutionRefs = page.getByTestId('step-dash-issue-solutions').locator('[data-usecase-ref]');
     await expect(issueSolutionRefs.first()).toBeVisible();
     await expect(issueSolutionRefs.first()).toHaveText(/\S/);
 
     await page.goto('/#/step?step=deliverable&view=details');
+    await expandStepGroup(page, 'deliverable', 'trace');
     const traceRefs = page.getByTestId('step-dash-trace').locator('[data-usecase-ref]');
     await expect(traceRefs.first()).toBeVisible();
     await expect(traceRefs.first()).toHaveText(/\S/);
@@ -283,17 +351,17 @@ test.describe('step dashboard', () => {
   test('each step shows its decision chart, a data table alternative and a rule-based executive summary', async ({ page }) => {
     await go(page, '/step?step=asis&view=details');
     const charts: Record<(typeof STEPS)[number], string[]> = {
-      asis: ['matrix', 'pareto', 'gap'], tobe: [], kpi: ['quality'], solution: ['range', 'bridge'], deliverable: ['gantt', 'payback'],
+      asis: ['matrix', 'pareto', 'gap'], tobe: ['top'], kpi: ['quality'], solution: ['range', 'bridge'], deliverable: ['gantt', 'payback'],
     };
     for (const step of STEPS) {
       await page.getByTestId('proj-stepper').locator(`[data-step="${step}"]`).click();
       await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', step);
       await page.getByTestId('step-dash-view-details').click();
       const brief = page.getByTestId('step-dash-brief');
-      if (step === 'asis') {
-        await page.getByTestId('step-dash-brief-details').locator('summary').first().click();
-        await expandAsisGroup(page, 'evidence');
-      }
+      await expandBrief(page);
+      if (step === 'asis') await expandAsisGroup(page, 'evidence');
+      if (step === 'solution') await expandStepGroup(page, 'solution', 'effect');
+      if (step === 'deliverable') await expandStepGroup(page, 'deliverable', 'payback');
       await expect(brief.getByTestId('step-dash-brief-answer')).not.toBeEmpty();
       await expect(brief.getByTestId('step-dash-brief-ledger')).toBeVisible();
       await expect(brief.getByTestId('step-dash-brief-maturity')).toHaveAttribute('data-maturity', /^(hypothesis|evidenced|agreed)$/);
@@ -319,6 +387,7 @@ test.describe('step dashboard', () => {
     await expect(rows.first()).toHaveAttribute('data-vital', 'true');
     await expect(page.getByTestId('step-dash-chart-pareto').locator('.step-chart-bar.is-brand').first()).toBeVisible();
     await page.goto('/#/step?step=deliverable&view=details');
+    await expandStepGroup(page, 'deliverable', 'payback');
     const pay = page.getByTestId('step-dash-chart-payback').or(page.getByTestId('step-dash-chart-payback-empty'));
     await expect(pay).toBeVisible();
     await expect(page.getByTestId('step-dash')).toHaveAttribute('data-step', 'deliverable');
@@ -331,6 +400,7 @@ test.describe('step dashboard', () => {
 
   test('[Copilot で生成] without a live connection shows a labelled mock whose figures all match the fact ledger', async ({ page }) => {
     await go(page, '/step?step=kpi&view=details');
+    await expandBrief(page);
     const gen = page.getByTestId('step-dash-brief-generate');
     await expect(gen).toHaveText(/Copilot で生成/);
     await gen.click();
@@ -345,6 +415,7 @@ test.describe('step dashboard', () => {
     await expect(ai).toHaveAttribute('data-approved', 'true');
     await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
     await page.reload();
+    await expandBrief(page);
     await expect(ai).toHaveAttribute('data-approved', 'true');
     await expect(page.getByTestId('step-dash-brief-approved-at')).toContainText('E2E');
     await page.goto('/#/deliverables?step=kpi');
@@ -352,6 +423,7 @@ test.describe('step dashboard', () => {
     await expect(sign).not.toBeChecked();
     await sign.check();
     await page.goto('/#/step?step=kpi&view=details');
+    await expandBrief(page);
     await expect(ai).toHaveAttribute('data-stale', 'true');
     await expect(ai).toHaveAttribute('data-approved', 'false');
     await expect(gen).toHaveText(/再生成/);
@@ -418,6 +490,8 @@ test.describe('issue qualification (FR-347)', () => {
     await expect(dialog.getByTestId('qualify-saved')).toContainText('E2E');
     await dialog.getByRole('button', { name: 'キャンセル' }).click();
     await page.goto('/#/step?step=solution&view=details');
+    await expandStepGroup(page, 'solution', 'mapping');
+    await expandStepGroup(page, 'solution', 'handoff');
     await expect(page.getByTestId('step-dash-qualified-out')).toContainText('1 件');
     await expect(page.getByTestId('step-dash-issue-solutions').locator(`tr[data-issue="${firstId}"]`)).toHaveCount(0);
     await expectTilesMatchBand(page);
@@ -478,6 +552,7 @@ test.describe('Order by cost of delay, the data each method needs, and a person\
     await page.getByTestId('cod-est-clear').click();
     await expect(page.getByTestId('step-cod-verdict')).toHaveAttribute('data-pick', 'issue-cash');
     await page.goto('/#/step?step=kpi&view=details');
+    await expandStepGroup(page, 'kpi', 'advice');
     await expect(page.getByTestId('step-priority')).toBeVisible();
     await expect(page.getByTestId('step-cod')).toHaveCount(0);
   });
@@ -605,6 +680,7 @@ test.describe('Issue diagnosis: every datum to judge, a Copilot draft, a person\
     await expect(page.getByTestId('step-dx-row-issue-cash')).toHaveAttribute('data-state', 'confirmed-human');
     await expect(page.getByTestId('step-dx-situation')).toHaveAttribute('data-cycle', '3');
     await page.goto('/#/step?step=kpi&view=details');
+    await expandStepGroup(page, 'kpi', 'advice');
     await expect(page.getByTestId('step-priority')).toBeVisible();
     await expect(page.getByTestId('step-diagnosis')).toHaveCount(0);
   });
@@ -633,7 +709,7 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
     await go(page, '/step?step=asis&view=details');
     for (const step of STEPS) {
       await page.goto(`/#/step?step=${step}&view=details`);
-      if (step === 'asis') await expandAsisGroup(page, 'advice');
+      await expandStepGroup(page, step, 'advice');
       const advice = page.getByTestId('step-advice');
       await expect(advice).toBeVisible();
       await expect(advice.getByTestId(`step-advice-ask.${step}`)).toBeVisible();
@@ -679,6 +755,7 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
     await expect(page.getByTestId('step-advice-unqualified')).toHaveCount(0);
     await expect(page.getByTestId('step-advice-allDeclined')).toHaveAttribute('data-tone', 'info');
     await page.goto('/#/step?step=solution&view=details');
+    await expandStepGroup(page, 'solution', 'advice');
     await expect(page.getByTestId('step-advice-noPursued')).toBeVisible();
   });
 
@@ -686,7 +763,7 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
     await go(page, '/step?step=asis&view=details', 'en');
     for (const step of STEPS) {
       await page.goto(`/#/step?step=${step}&view=details`);
-      if (step === 'asis') await expandAsisGroup(page, 'advice');
+      await expandStepGroup(page, step, 'advice');
       await expect(page.getByTestId('step-priority')).toContainText('Priority aids');
       await expect(page.getByTestId('step-advice')).toBeVisible();
       await expect(page.getByTestId('step-advice')).toContainText('Advice based on Khalsa');
@@ -725,6 +802,7 @@ test.describe('Firmness of the issue order and the one check worth making next (
     await page.getByTestId('simulation-link').click();
     await expect(page.getByTestId('step-robust')).toBeVisible();
     await page.goto('/#/step?step=kpi&view=details');
+    await expandStepGroup(page, 'kpi', 'advice');
     await expect(page.getByTestId('step-priority')).toBeVisible();
     await expect(page.getByTestId('step-robust')).toHaveCount(0);
   });

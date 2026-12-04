@@ -87,6 +87,35 @@ test.describe('solution drafts and the software hand-off', () => {
     expect(all.filter((n) => n.endsWith('/要求定義書.md')).length).toBeGreaterThan(0);
   });
 
+  test('FR-400: every solution says whether it needs software; a prompt shows Copilot Chat or Cowork with its reasons', async ({ page }) => {
+    await open(page, '/deliverables?step=solution', { lang: 'ja' });
+    await expect(page.getByTestId('sol-need-sol-stop-parts-billing')).toHaveAttribute('data-need', 'none');
+    await expect(page.getByTestId('sol-need-sol-demand-planning')).toHaveAttribute('data-need', 'build');
+    await page.getByTestId(`sol-solution-${SOL}`).evaluate((el) => { (el as HTMLDetailsElement).open = true; });
+    await page.getByTestId(`sol-type-${SOL}`).selectOption('prompt');
+    await expect(page.getByTestId(`sol-need-${SOL}`)).toHaveAttribute('data-need', 'copilot');
+    await expect(page.getByTestId(`sol-need-why-${SOL}`)).toContainText('④ 既製品を買う・使う');
+    const badge = page.getByTestId(`sol-surface-badge-${SOL}`);
+    await expect(badge).toHaveAttribute('data-surface', 'chat');
+    await expect(badge).toHaveAttribute('data-source', 'none');
+    await expect(page.getByTestId(`sol-surface-reasons-${SOL}`)).toContainText('Cowork にしない理由');
+
+    await page.getByTestId(`sol-surface-${SOL}-unattended`).selectOption('yes');
+    await expect(badge).toHaveAttribute('data-surface', 'cowork');
+    await expect(badge).toHaveAttribute('data-source', 'person');
+    await expect(page.getByTestId(`sol-surface-summary-${SOL}`)).toHaveAttribute('data-surface', 'cowork');
+    await expect(page.getByTestId(`sol-surface-reasons-${SOL}`)).toContainText('Copilot Chat にしない理由');
+    await expect(page.getByTestId(`sol-surface-reasons-${SOL}`)).toContainText('代わりの手段');
+    expect(await scan(page)).toEqual([]);
+
+    await page.getByTestId('dlv-tab-deliverable').click();
+    await expect(page.getByTestId(`sol-doc-need-${SOL}`)).toHaveAttribute('data-need', 'copilot');
+    await expect(page.getByTestId(`sol-doc-surface-${SOL}`)).toHaveAttribute('data-surface', 'cowork');
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    await page.reload();
+    await expect(page.getByTestId(`sol-doc-surface-${SOL}`)).toHaveAttribute('data-surface', 'cowork');
+  });
+
   test.describe('user solution proposals', () => {
     async function prepare(page: Page) {
       await open(page, '/step?step=solution');

@@ -4,8 +4,8 @@ import {
 } from '@fluentui/react-components';
 import { Add16Regular, Delete16Regular } from '@fluentui/react-icons';
 import {
-  ARTIFACT_FORMS, artifactName, LOOP_KINDS, LOOP_STATES, METRIC_FIELDS, PARTY_SIDES, STEP_CHANGES,
-  type Artifact, type ArtifactForm, type StepMetrics, type WorkflowExtension, type WorkflowStage,
+  ARTIFACT_FORMS, artifactName, LOOP_KINDS, LOOP_STATES, METRIC_FIELDS, PARTY_SIDES, STEP_CHANGES, VALUE_CLASSES,
+  type Artifact, type ArtifactForm, type StepMetrics, type ValueClass, type WorkflowExtension, type WorkflowStage,
 } from '../../data/extensionSchemas.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { loc, type Localizable } from '../../state/text.ts';
@@ -16,7 +16,7 @@ type Loop = NonNullable<WorkflowExtension['loops']>[number];
 interface Row { name: string; form: ArtifactForm | ''; partyId: string }
 interface HiddenRow { name: string; form: ArtifactForm | ''; participants: string; minutes: string }
 interface LoopRow { id: string; to: string; kind: Loop['kind']; state: NonNullable<Loop['state']>; rate: string; cadence: string; label: string }
-interface MetricForm { touch: string; wait: string; volume: string; firstPass: string; people: string; estimate: boolean }
+interface MetricForm { touch: string; wait: string; waitMin: string; waitMax: string; volume: string; firstPass: string; people: string; estimate: boolean }
 
 const numText = (v: number | undefined) => (v === undefined ? '' : String(v));
 const parseNum = (s: string, max?: number): number | undefined => {
@@ -26,7 +26,7 @@ const parseNum = (s: string, max?: number): number | undefined => {
   return max === undefined ? n : Math.min(max, n);
 };
 const metricForm = (m: StepMetrics | undefined): MetricForm => ({
-  touch: numText(m?.touchMinutes), wait: numText(m?.waitHours), volume: numText(m?.volumePerMonth),
+  touch: numText(m?.touchMinutes), wait: numText(m?.waitHours), waitMin: numText(m?.waitMinHours), waitMax: numText(m?.waitMaxHours), volume: numText(m?.volumePerMonth),
   firstPass: numText(m?.firstPassPct), people: numText(m?.people), estimate: m?.basis === 'estimate',
 });
 function metricsOut(f: MetricForm, original: StepMetrics | undefined, lang: 'ja' | 'en'): StepMetrics | undefined {
@@ -34,6 +34,9 @@ function metricsOut(f: MetricForm, original: StepMetrics | undefined, lang: 'ja'
   const m: StepMetrics = {
     ...(parseNum(f.touch) !== undefined ? { touchMinutes: parseNum(f.touch) } : {}),
     ...(parseNum(f.wait) !== undefined ? { waitHours: parseNum(f.wait) } : {}),
+    // A spread belongs to a stated wait; it is kept only when it encloses it.
+    ...(parseNum(f.wait) !== undefined && parseNum(f.waitMin) !== undefined && parseNum(f.waitMin)! <= parseNum(f.wait)! ? { waitMinHours: parseNum(f.waitMin) } : {}),
+    ...(parseNum(f.wait) !== undefined && parseNum(f.waitMax) !== undefined && parseNum(f.waitMax)! >= parseNum(f.wait)! ? { waitMaxHours: parseNum(f.waitMax) } : {}),
     ...(parseNum(f.volume) !== undefined ? { volumePerMonth: parseNum(f.volume) } : {}),
     ...(parseNum(f.firstPass, 100) !== undefined ? { firstPassPct: parseNum(f.firstPass, 100) } : {}),
     ...(parseNum(f.people) !== undefined ? { people: Math.round(parseNum(f.people)!) } : {}),
@@ -72,6 +75,7 @@ export function StepEditor({ workflow, stageId, defaultChange, onSave, onDelete,
   const id = useMemo(() => original?.id ?? `st-${Date.now().toString(36)}`, [original]);
   const [name, setName] = useState(original ? loc(original.name, lang) : '');
   const [description, setDescription] = useState(original?.description ? loc(original.description, lang) : '');
+  const [valueClass, setValueClass] = useState<ValueClass | ''>(original?.valueClass ?? '');
   const [lane, setLane] = useState(original ? partyKey(original) : workflow.parties?.[0] ? `party:${workflow.parties[0].id}` : NEW_LANE);
   const [newLane, setNewLane] = useState({ name: '', side: 'internal' as (typeof PARTY_SIDES)[number] });
   const [phase, setPhase] = useState(original?.phaseId ?? workflow.phases?.[0]?.id ?? '');
@@ -123,7 +127,7 @@ export function StepEditor({ workflow, stageId, defaultChange, onSave, onDelete,
       ...(change === 'combine' && into ? { into } : {}), basis: stated ? 'stated' as const : 'hypothesis' as const,
     };
     const base: Record<string, unknown> = { ...(original ?? {}) };
-    for (const k of ['partyId', 'team', 'phaseId', 'description', 'asIs', 'toBe', 'hiddenWork']) delete base[k];
+    for (const k of ['partyId', 'team', 'phaseId', 'description', 'asIs', 'toBe', 'hiddenWork', 'valueClass']) delete base[k];
     const stage = {
       ...base,
       id,
@@ -132,6 +136,7 @@ export function StepEditor({ workflow, stageId, defaultChange, onSave, onDelete,
       ...(team ? { team } : {}),
       ...(phase ? { phaseId: phase } : {}),
       ...(keep(original?.description, description, lang) ? { description: keep(original?.description, description, lang) } : {}),
+      ...(valueClass ? { valueClass } : {}),
       inputs: artifactsOut(inputs, original?.inputs),
       activities: original?.activities ?? [],
       outputs: artifactsOut(outputs, original?.outputs),
@@ -168,6 +173,8 @@ export function StepEditor({ workflow, stageId, defaultChange, onSave, onDelete,
     <div className="bp-ed-metrics">
       <Field label={t('bp.ed.touch')}><Input type="number" min={0} value={f.touch} onChange={(_, d) => set({ ...f, touch: d.value })} data-testid={`${prefix}-touch`} /></Field>
       <Field label={t('bp.ed.wait')}><Input type="number" min={0} value={f.wait} onChange={(_, d) => set({ ...f, wait: d.value })} data-testid={`${prefix}-wait`} /></Field>
+      <Field label={t('bp.ed.waitMin')} hint={t('bp.ed.waitSpreadHint')}><Input type="number" min={0} value={f.waitMin} onChange={(_, d) => set({ ...f, waitMin: d.value })} data-testid={`${prefix}-wait-min`} /></Field>
+      <Field label={t('bp.ed.waitMax')}><Input type="number" min={0} value={f.waitMax} onChange={(_, d) => set({ ...f, waitMax: d.value })} data-testid={`${prefix}-wait-max`} /></Field>
       <Field label={t('bp.ed.volume')}><Input type="number" min={0} value={f.volume} onChange={(_, d) => set({ ...f, volume: d.value })} data-testid={`${prefix}-volume`} /></Field>
       <Field label={t('bp.ed.firstPass')}><Input type="number" min={0} max={100} value={f.firstPass} onChange={(_, d) => set({ ...f, firstPass: d.value })} /></Field>
       <Field label={t('bp.ed.people')}><Input type="number" min={0} value={f.people} onChange={(_, d) => set({ ...f, people: d.value })} /></Field>
@@ -206,6 +213,12 @@ export function StepEditor({ workflow, stageId, defaultChange, onSave, onDelete,
               <h3>{t('bp.ed.section.basic')}</h3>
               <Field label={t('bp.ed.name')} required><Input value={name} onChange={(_, d) => setName(d.value)} data-testid="bp-ed-name" /></Field>
               <Field label={t('bp.ed.description')}><Textarea value={description} onChange={(_, d) => setDescription(d.value)} resize="vertical" /></Field>
+              <Field label={t('bp.ed.valueClass')} hint={t('bp.ed.valueClassHint')}>
+                <Select value={valueClass} onChange={(_, d) => setValueClass(d.value as ValueClass | '')} data-testid="bp-ed-value-class">
+                  <option value="">{t('bp.valueClass.none')}</option>
+                  {VALUE_CLASSES.map((c) => <option key={c} value={c}>{t(`bp.valueClass.${c}`)}</option>)}
+                </Select>
+              </Field>
               <div className="bp-ed-grid">
                 <Field label={t('bp.ed.lane')}>
                   <Select value={lane} onChange={(_, d) => setLane(d.value)} data-testid="bp-ed-lane">

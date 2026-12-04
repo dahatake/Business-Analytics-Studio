@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { MessageBar, MessageBarBody } from '@fluentui/react-components';
 import { getEntity } from '../data/pack.ts';
-import { allowedEdges, newsExclusion } from '../data/relationAnalysis.ts';
+import { newsExclusion, relationRows } from '../data/relationAnalysis.ts';
 import type { Entity } from '../data/schema.ts';
 import { useI18n } from '../i18n/index.ts';
 import { useSettings } from '../state/settings.ts';
@@ -32,7 +32,7 @@ export function Relations() {
   // News-feed headlines, and items that rest on them alone, are left out of the table.
   const allow = useCallback<Allow>((e) => !isHidden(e, audience), [audience]);
   const excluded = useMemo(() => newsExclusion((e) => audience === 'internal' || e.classification !== 'internal'), [audience]);
-  const tableEdges = useMemo(() => allowedEdges(allow), [allow, packVersion]);
+  const tableEdges = useMemo(() => relationRows(allow), [allow, packVersion]);
 
   return (
     <div className="screen screen-relations">
@@ -57,7 +57,7 @@ export function Relations() {
                 <tr key={`${e.source}-${e.type}-${e.target}`}>
                   <td><EntityRef id={e.source} /></td>
                   <td>{t(`relation.${e.type}`)}</td>
-                  <td><EntityRef id={e.target} /></td>
+                  <td><EntityRef id={e.target} relatedSourceIds={e.type === 'citedFrom' ? e.targetIds : undefined} /></td>
                 </tr>
               ))}
             </tbody>

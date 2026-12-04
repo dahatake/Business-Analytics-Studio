@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n/index.ts';
 import { useSettings } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { isHidden } from '../../ui/cardSpecs.ts';
-import { effortHours, laneResources, leadHours, metricStatus, metricsIn, presentIn, stepDelta, type Metrics, type ProcessView, type ProcState, type PStep } from './model.ts';
+import { effortHours, laneResources, leadHours, metricStatus, metricsIn, presentIn, stepDelta, wipEstimate, type Metrics, type ProcessView, type ProcState, type PStep } from './model.ts';
 import { METRIC_FIELDS } from '../../data/extensionSchemas.ts';
 import { duration, formKey, hoursMonth, loopShort, signedPercent } from './format.ts';
 
@@ -110,6 +110,7 @@ export function StepSummary({ step, view, state, full = false }: { step: PStep; 
             m.touchMin !== null ? t('bp.card.touch', { value: duration(m.touchMin / 60, t, fmt) }) : '',
             m.waitH !== null ? t('bp.card.wait', { value: duration(m.waitH, t, fmt) }) : '',
             m.volume !== null ? t('bp.card.volume', { value: fmt.integer(m.volume) }) : '',
+            wipEstimate(m) !== null ? t('bp.card.wip', { value: fmt.number(wipEstimate(m)!) }) : '',
             m.firstPass !== null ? t('bp.card.firstPass', { value: fmt.integer(m.firstPass) }) : '',
             m.people !== null ? t('bp.card.people', { value: m.people }) : '',
           ].filter(Boolean).join(' · ')}

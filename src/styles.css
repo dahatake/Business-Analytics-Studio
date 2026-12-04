@@ -471,6 +471,11 @@ html.has-fullscreen-panel, html.has-fullscreen-panel body { overflow: hidden; }
 .detail-card-field, .facts > div { display: contents; }
 .detail-card-fields dt, .facts dt { color: var(--colorNeutralForeground3); }
 .detail-card-fields dd, .facts dd { margin: 0; }
+.detail-card-citations { margin-top: 12px; }
+.detail-card-citations h3 { margin: 0 0 6px; font-size: var(--fontSizeBase300); }
+.detail-card-citations ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
+.detail-card-citations li span { display: block; color: var(--colorNeutralForeground3); font-size: var(--fontSizeBase200); overflow-wrap: anywhere; }
+.detail-card-citations p { margin: 8px 0 0; }
 .detail-card-hidden-note { display: flex; align-items: center; gap: 4px; margin-top: 8px; color: var(--colorNeutralForeground3); }
 .detail-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--colorNeutralStroke2); }
 .detail-card-actions { display: inline-flex; align-items: center; gap: 6px; }

@@ -1,6 +1,8 @@
 import { Badge, Button, Text } from '@fluentui/react-components';
 import { ArrowLeft24Regular, ArrowRight16Regular, ArrowLeft16Regular, LockClosed16Regular } from '@fluentui/react-icons';
-import { businessChain, getEntity, neighbors } from '../data/pack.ts';
+import { businessChain, getEntity, loaded, neighbors } from '../data/pack.ts';
+import { equivalentEntities } from '../data/relationAnalysis.ts';
+import { groupSourceIds } from '../data/workIqSources.ts';
 import type { RelationType } from '../data/pack.ts';
 import { useI18n } from '../i18n/index.ts';
 import { useSettings } from '../state/settings.ts';
@@ -51,7 +53,11 @@ export function EntityPage({ id }: { id: string }) {
   const KindIcon = kindIcon[e.kind];
   const spec = specFor(e.kind);
   const fields = (spec.fields as CardField[]).filter((f) => !(f.internal && audience === 'external'));
-  const related = neighbors(e.id).filter((n) => n.edge.type !== 'citedFrom' && !isHidden(n.entity, audience));
+  const equivalents = equivalentEntities(e, loaded);
+  const uniqueNeighbors = new Map(equivalents.flatMap((entity) => neighbors(entity.id))
+    .map((neighbor) => [JSON.stringify([neighbor.direction, neighbor.edge.type, neighbor.entity.id]), neighbor]));
+  const allNeighbors = [...uniqueNeighbors.values()];
+  const related = allNeighbors.filter((n) => n.edge.type !== 'citedFrom' && !isHidden(n.entity, audience));
   const groups = new Map<string, { type: RelationType; direction: 'in' | 'out'; ids: string[] }>();
   for (const n of related) {
     const key = `${n.direction}:${n.edge.type}`;
@@ -59,8 +65,14 @@ export function EntityPage({ id }: { id: string }) {
     g.ids.push(n.entity.id);
     groups.set(key, g);
   }
-  const hiddenRelated = neighbors(e.id).filter((n) => isHidden(n.entity, audience)).length;
-  const chain = e.kind === 'customer' ? businessChain(e.id).filter((c) => !isHidden(c.deal, audience)) : [];
+  const hiddenRelated = allNeighbors.filter((n) => isHidden(n.entity, audience)).length;
+  const chain = e.kind === 'customer'
+    ? [...new Map(equivalents.flatMap((entity) => businessChain(entity.id))
+      .filter((item) => !isHidden(item.deal, audience)).map((item) => [item.deal.id, item])).values()]
+    : [];
+  const descriptions = [...new Set(equivalents.map((entity) => tx(entity.description)))].filter((description) => description !== tx(e.description));
+  const sourceIds = equivalents.flatMap((entity) => entity.sourceIds).filter((id) => getEntity(id));
+  const sourceGroups = groupSourceIds(sourceIds, loaded);
 
   return (
     <div className="screen screen-entity" data-entity-id={e.id}>
@@ -71,6 +83,9 @@ export function EntityPage({ id }: { id: string }) {
           <span className="detail-card-kind"><KindIcon aria-hidden /> {t(`kind.${e.kind}`)}</span>
           <h1 className="page-title">{tx(e.name)}</h1>
           <p className="page-subtitle">{tx(e.description)}</p>
+          {descriptions.map((description) => (
+            <p className="page-subtitle" key={description}><strong>{t('entity.additionalDescription')}</strong> {description}</p>
+          ))}
           <div className="detail-card-badges">
             {e.author === 'sample' && <Badge appearance="tint" color="informative">{t('badge.sample')}</Badge>}
             {e.classification === 'internal' && <Badge appearance="tint" color="warning" icon={<LockClosed16Regular />}>{t('badge.internal')}</Badge>}
@@ -129,10 +144,10 @@ export function EntityPage({ id }: { id: string }) {
         </Panel>
       )}
 
-      {e.sourceIds.some((s) => getEntity(s)) && (
+      {sourceGroups.length > 0 && (
         <Panel title={t('entity.sources')}>
           <ul className="ref-list">
-            {e.sourceIds.filter((s) => getEntity(s)).map((s) => <li key={s}><EntityRef id={s} /></li>)}
+            {sourceGroups.map((s) => <li key={s.id}><EntityRef id={s.id} relatedSourceIds={s.ids} /></li>)}
           </ul>
         </Panel>
       )}

@@ -48,11 +48,14 @@ export type Artifact = z.infer<typeof ArtifactSchema>;
  * FR-380: the numbers a value stream map puts in a step's data box. All optional: only stated or measured values,
  * `basis` says which (an estimate is labelled as one, never shown as a fact).
  * touchMinutes = hands-on effort per item (all people together); waitHours = calendar time the item waits before the
- * step finishes; volumePerMonth = items per month; firstPassPct = items that need no rework (%C&A).
+ * step finishes; volumePerMonth = items per month; firstPassPct = items the next person can use as is, without correcting or asking again (%C&A).
  */
 export const StepMetricsSchema = z.object({
   touchMinutes: z.number().nonnegative().optional(),
   waitHours: z.number().nonnegative().optional(),
+  /** Shortest and longest wait seen (hours) around `waitHours`: the spread a single value hides. Used only with `waitHours`. */
+  waitMinHours: z.number().nonnegative().optional(),
+  waitMaxHours: z.number().nonnegative().optional(),
   volumePerMonth: z.number().nonnegative().optional(),
   firstPassPct: z.number().min(0).max(100).optional(),
   /** People who take part in the step (headcount, not FTE). */
@@ -71,6 +74,14 @@ export type StepMetrics = z.infer<typeof StepMetricsSchema>;
 /** ECRS-style change of a step in the to-be process (step 2). `remove` = the step disappears; `new` = to-be only. */
 export const STEP_CHANGES = ['keep', 'improve', 'combine', 'remove', 'new'] as const;
 export type StepChange = (typeof STEP_CHANGES)[number];
+
+/**
+ * How a step's hands-on time serves the customer (Martin & Osterling, value stream mapping for office work): value-added
+ * (the customer would pay for it), necessary but not value-added (law, control, internal need), or waste. A person's
+ * judgement; a step without one stays unclassified and is never guessed.
+ */
+export const VALUE_CLASSES = ['value', 'necessary', 'waste'] as const;
+export type ValueClass = (typeof VALUE_CLASSES)[number];
 
 export const PARTY_SIDES = ['external', 'internal'] as const;
 export const PARTY_KINDS = ['customer', 'supplier', 'partner', 'regulator', 'department', 'team', 'other'] as const;
@@ -138,6 +149,8 @@ export const WorkflowExtension = z.object({
     partyId: z.string().optional(),
     phaseId: z.string().optional(),
     description: LocalizableSchema.optional(),
+    /** Judged by a person; absent = unclassified. */
+    valueClass: z.enum(VALUE_CLASSES).optional(),
     inputs: z.array(ArtifactSchema).default([]),
     activities: z.array(LocalizableSchema).default([]),
     outputs: z.array(ArtifactSchema).default([]),

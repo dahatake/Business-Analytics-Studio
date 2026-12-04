@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { JAPANESE, deviceSnapshot, expandAsisGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
+import { JAPANESE, deviceSnapshot, expandAsisGroup, expandStepGroup, open, scan, seedDeviceData, visibleTextExcludingOtherLang, type Lang } from './helpers.ts';
 import { samplePack } from '../src/data/sample.ts';
 import { loadPack } from '../src/data/pack.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
@@ -1800,6 +1800,7 @@ test.describe('step handoff and Copilot form drafts', () => {
     await expect(page).toHaveURL(/#\/step\?step=tobe/);
     await expect(asis).toHaveAttribute('data-handoff', 'current');
     await page.getByTestId('step-dash-view-details').click();
+    await expandStepGroup(page, 'tobe', 'handoff');
     const inherited = page.getByTestId('step-handoff-inherited-items');
     await expect(inherited.locator('tbody tr').first()).toBeVisible();
     await expect(inherited.locator('[data-change="changed"]')).toHaveCount(0);
@@ -1817,6 +1818,7 @@ test.describe('step handoff and Copilot form drafts', () => {
     await page.getByTestId('dlv-field-problem').fill('受注から出荷までが長い(追記)');
     await expect(asis).toHaveAttribute('data-handoff', 'stale');
     await page.goto('/#/step?step=tobe&view=details');
+    await expandStepGroup(page, 'tobe', 'handoff');
     await expect(page.getByTestId('step-handoff-upstream-changed')).toBeVisible();
     await expect(page.getByTestId('step-handoff-inherited-items').locator('[data-change="changed"]')).toHaveCount(1);
   });

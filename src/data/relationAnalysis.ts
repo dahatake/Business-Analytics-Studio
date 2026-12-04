@@ -1,5 +1,6 @@
 import type { Entity } from './schema.ts';
 import { isNewsDerived, loaded, type Edge, type LoadedPack, type RelationType } from './pack.ts';
+import { isWorkIqSource } from './workIqSources.ts';
 export { isNewsDerived } from './pack.ts';
 
 export interface NewsExclusion { headlines: number; derived: number }
@@ -19,6 +20,56 @@ export function allowedEdges(allow: (e: Entity) => boolean, data: LoadedPack = l
     const s = data.byId.get(edge.source), t = data.byId.get(edge.target);
     return !!s && !!t && !isNewsDerived(s, data.byId) && !isNewsDerived(t, data.byId) && allow(s) && allow(t);
   });
+}
+
+export interface RelationRow extends Edge {
+  targetIds: string[];
+}
+
+function entityDataKey(entity: Entity): string {
+  if (isWorkIqSource(entity)) return `workiq:${entity.id}`;
+  const { id: _id, sourceIds: _sources, description, ...content } = entity;
+  const compared = entity.kind === 'site' && entity.lat !== undefined && entity.lon !== undefined
+    ? content : { ...content, description };
+  return JSON.stringify(compared, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+      : value);
+}
+
+export function equivalentEntities(entity: Entity, data: LoadedPack = loaded): Entity[] {
+  const key = entityDataKey(entity);
+  return data.pack.entities.filter((candidate) => !isNewsDerived(candidate, data.byId) && entityDataKey(candidate) === key);
+}
+
+/** Group equal records and repeated relations for display without changing their saved ids or evidence. */
+export function relationRows(allow: (e: Entity) => boolean, data: LoadedPack = loaded): RelationRow[] {
+  const edges = allowedEdges(allow, data);
+  const canonical = new Map<string, string>();
+  const same = new Map<string, string>();
+  for (const edge of edges) {
+    for (const id of [edge.source, edge.target]) {
+      if (canonical.has(id)) continue;
+      const entity = data.byId.get(id)!;
+      const key = entityDataKey(entity);
+      const first = same.get(key) ?? id;
+      same.set(key, first);
+      canonical.set(id, first);
+    }
+  }
+  const rows = new Map<string, RelationRow>();
+  for (const edge of edges) {
+    const source = canonical.get(edge.source)!;
+    const target = canonical.get(edge.target)!;
+    const targetEntity = data.byId.get(edge.target)!;
+    const targetKey = edge.type === 'citedFrom' && isWorkIqSource(targetEntity)
+      ? `workiq:${targetEntity.classification}` : `entity:${target}`;
+    const key = JSON.stringify([source, edge.type, targetKey]);
+    const row = rows.get(key);
+    if (!row) rows.set(key, { source, target, type: edge.type, targetIds: [edge.target] });
+    else if (!row.targetIds.includes(edge.target)) row.targetIds.push(edge.target);
+  }
+  return [...rows.values()];
 }
 
 export function degrees(edges: Edge[]): Map<string, number> {

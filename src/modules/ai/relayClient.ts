@@ -829,9 +829,11 @@ export type WorkIqSectionInfo = (WorkIqAnswerInfo & { key: string; searches?: st
 
 function answerInfo(b: Partial<WorkIqAnswerInfo>): WorkIqAnswerInfo | null {
   if (typeof b.answer !== 'string' || typeof b.question !== 'string' || typeof b.fetchedAt !== 'string' || !Array.isArray(b.citations)) return null;
+  const citations = b.citations.filter((c): c is { title: string; url: string } => typeof c?.title === 'string' && typeof c?.url === 'string');
+  const invalidCitations = b.citations.length - citations.length;
   return {
     question: b.question, answer: b.answer, fetchedAt: b.fetchedAt, sensitivity: typeof b.sensitivity === 'string' ? b.sensitivity : null,
-    citations: b.citations.filter((c): c is { title: string; url: string } => typeof c?.title === 'string' && typeof c?.url === 'string'),
+    citations, ...(invalidCitations ? { invalidCitations } : {}),
   };
 }
 
@@ -886,6 +888,7 @@ export interface WorkIqAnswerInfo {
   question: string;
   answer: string;
   citations: { title: string; url: string }[];
+  invalidCitations?: number;
   sensitivity: string | null;
   fetchedAt: string;
 }

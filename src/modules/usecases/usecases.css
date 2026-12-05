@@ -272,6 +272,8 @@
 .uc-ui-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--colorNeutralStroke2); }
 .uc-ui-list-main { display: flex; flex-direction: column; }
 .uc-ui-form { display: flex; flex-direction: column; gap: 8px; max-inline-size: 520px; }
+.uc-ui-records { display: flex; flex-direction: column; gap: 8px; min-inline-size: 0; }
+.uc-ui-records .toolbar { align-items: end; flex-wrap: wrap; }
 .uc-ui-chart { margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .uc-ui-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .uc-ui-steps li { display: flex; flex-direction: column; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--colorNeutralStroke2); }

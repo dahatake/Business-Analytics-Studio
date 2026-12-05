@@ -2,13 +2,77 @@ import { useState } from 'react';
 import { Badge, Button, Field, Input, Select, Textarea } from '@fluentui/react-components';
 import { Alert20Regular, Bot20Regular, Person20Regular, Send20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
-import type { UiBlock, UiMockScreen, UiMockSpec } from './uiMock.ts';
+import type { UiBlock, UiDataset, UiMockScreen, UiMockSpec } from './uiMock.ts';
 
 type Say = (text: string) => void;
 type Go = (id: string) => void;
 type ChatMessage = Extract<UiBlock, { type: 'chat' }>['messages'][number];
 
 const STATUS_COLOR = { ok: 'success', warning: 'warning', alert: 'danger', info: 'informative' } as const;
+
+type SampleData = { id: string; rows: string[][] }[];
+type Selection = { dataset: string; index: number } | null;
+
+function RecordTable({ dataset, rows, edit }: { dataset: UiDataset; rows: string[][]; edit: (index: number | null) => void }) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState('');
+  const filtered = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
+    row.some((value) => value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));
+  return (
+    <div className="uc-ui-records">
+      <div className="toolbar">
+        <Field label={t('uc.ui.searchRecords', { name: dataset.label })}>
+          <Input value={query} onChange={(_, d) => setQuery(d.value)} />
+        </Field>
+        <Button onClick={() => edit(null)}>{t('uc.ui.addRecord')}</Button>
+      </div>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label={dataset.label}>
+        <table className="data-table compact">
+          <caption className="visually-hidden">{dataset.label}</caption>
+          <thead><tr>{dataset.fields.map((field) => <th key={field.id} scope="col">{field.label}</th>)}<th scope="col">{t('uc.ui.recordActions')}</th></tr></thead>
+          <tbody>{filtered.map(({ row, index }) => (
+            <tr key={index}>
+              {row.map((value, i) => <td key={dataset.fields[i]!.id}>{value}</td>)}
+              <td><Button size="small" onClick={() => edit(index)} aria-label={t('uc.ui.editRecordNamed', { name: row[0] || String(index + 1) })}>{t('uc.ui.editRecord')}</Button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {filtered.length === 0 && <p className="muted">{t('uc.ui.noRecords')}</p>}
+    </div>
+  );
+}
+
+function RecordForm({ dataset, row, save }: { dataset: UiDataset; row?: string[]; save: (values: string[]) => void }) {
+  const { t } = useI18n();
+  const [values, setValues] = useState(() => dataset.fields.map((_, i) => row?.[i] ?? ''));
+  const [error, setError] = useState(false);
+  const change = (index: number, value: string) => setValues((current) => current.map((v, i) => i === index ? value : v));
+  return (
+    <form className="uc-ui-form" onSubmit={(e) => {
+      e.preventDefault();
+      const trimmed = values.map((v) => v.trim());
+      if (dataset.fields.some((field, i) => field.required && !trimmed[i])) { setError(true); return; }
+      setError(false);
+      save(trimmed);
+      setValues(dataset.fields.map(() => ''));
+    }}>
+      <h4 className="uc-ui-heading">{t(row ? 'uc.ui.editRecord' : 'uc.ui.addRecord')}</h4>
+      {dataset.fields.map((field, i) => (
+        <Field key={field.id} label={field.label} required={field.required}>
+          {field.input === 'select'
+            ? <Select required={field.required} value={values[i]} onChange={(_, d) => change(i, d.value)}>
+              <option value="">{t('uc.ui.chooseOption')}</option>
+              {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
+            </Select>
+            : <Input type={field.input} step={field.input === 'number' ? 'any' : undefined} required={field.required} maxLength={160} value={values[i]} onChange={(_, d) => change(i, d.value)} />}
+        </Field>
+      ))}
+      {error && <p role="alert">{t('uc.ui.requiredSample')}</p>}
+      <div className="toolbar"><Button type="submit" appearance="primary">{t('uc.ui.saveSample')}</Button></div>
+    </form>
+  );
+}
 
 function StatusBadge({ status }: { status?: keyof typeof STATUS_COLOR }) {
   const { t } = useI18n();
@@ -64,7 +128,10 @@ function ChatBlock({ block, say }: { block: Extract<UiBlock, { type: 'chat' }>; 
   );
 }
 
-function Block({ block, caption, say, go }: { block: UiBlock; caption: string; say: Say; go: Go }) {
+function Block({ block, caption, say, go, spec, data, selection, select, save }: {
+  block: UiBlock; caption: string; say: Say; go: Go; spec: UiMockSpec; data: SampleData;
+  selection: Selection; select: (value: Selection) => void; save: (dataset: string, values: string[]) => void;
+}) {
   const { t } = useI18n();
   switch (block.type) {
     case 'heading':
@@ -170,6 +237,20 @@ function Block({ block, caption, say, go }: { block: UiBlock; caption: string; s
           ))}
         </div>
       );
+    case 'recordTable':
+    case 'recordForm':
+    case 'recordCount': {
+      const dataset = spec.datasets?.find((d) => d.id === block.dataset);
+      const rows = data.find((d) => d.id === block.dataset)?.rows;
+      if (!dataset || !rows) return <p role="alert">{t('uc.ui.invalidSample')}</p>;
+      if (block.type === 'recordCount') return <div className="uc-ui-kpi"><span>{block.label}</span><strong>{rows.length}</strong></div>;
+      if (block.type === 'recordTable') return <RecordTable dataset={dataset} rows={rows} edit={(index) => {
+        select(index === null ? null : { dataset: dataset.id, index });
+        go(block.editScreen);
+      }} />;
+      const index = selection?.dataset === dataset.id ? selection.index : undefined;
+      return <RecordForm key={`${dataset.id}-${index ?? 'new'}`} dataset={dataset} row={index === undefined ? undefined : rows[index]} save={(values) => save(dataset.id, values)} />;
+    }
   }
 }
 
@@ -187,15 +268,26 @@ function ScreenNav({ screens, current, go, placement }: { screens: UiMockScreen[
   );
 }
 
-/** FR-393: renders a Copilot UI mock with the app's own components; the spec holds only text, never markup. */
+/** FR-393: renders a Copilot mock with the app's own components; the spec holds data, never executable code. */
 export function UiMockView({ spec }: { spec: UiMockSpec }) {
   const { t } = useI18n();
   const [current, setCurrent] = useState(spec.screens[0]?.id ?? '');
   const [message, setMessage] = useState('');
+  const [data, setData] = useState<SampleData>(() => (spec.datasets ?? []).map((d) => ({ id: d.id, rows: d.rows.map((row) => [...row]) })));
+  const [selection, setSelection] = useState<Selection>(null);
   const screen = spec.screens.find((s) => s.id === current) ?? spec.screens[0];
   if (!screen) return null;
   const go: Go = (id) => { setCurrent(id); setMessage(''); };
   const say: Say = (text) => setMessage(t('uc.ui.done', { label: text }));
+  const save = (dataset: string, values: string[]) => {
+    setData((currentData) => currentData.map((item) => {
+      if (item.id !== dataset) return item;
+      const index = selection?.dataset === dataset ? selection.index : undefined;
+      return { ...item, rows: index === undefined ? [...item.rows, values] : item.rows.map((row, i) => i === index ? values : row) };
+    }));
+    setSelection(null);
+    setMessage(t('uc.ui.sampleSaved'));
+  };
   const placement = spec.pattern === 'app' ? 'side' : spec.pattern === 'mobile' ? 'bottom' : 'top';
   const nav = <ScreenNav screens={spec.screens} current={screen.id} go={go} placement={placement} />;
   return (
@@ -218,7 +310,8 @@ export function UiMockView({ spec }: { spec: UiMockSpec }) {
           <section className="uc-ui-screen" aria-label={screen.title} data-screen={screen.id}>
             <h3 className="subhead">{screen.title}</h3>
             <p className="muted">{screen.purpose}</p>
-            {screen.blocks.map((b, i) => <Block key={`${screen.id}-${i}`} block={b} caption={`${screen.title} ${i + 1}`} say={say} go={go} />)}
+            {screen.blocks.map((b, i) => <Block key={`${screen.id}-${i}`} block={b} caption={`${screen.title} ${i + 1}`} say={say} go={go}
+              spec={spec} data={data} selection={selection} select={setSelection} save={save} />)}
           </section>
         </div>
         {placement === 'bottom' && nav}

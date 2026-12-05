@@ -56,6 +56,27 @@ describe('FR-393 Copilot UI mock', () => {
     expect(spec.pattern).toBe('chat');
   });
 
+  it('validates linked sample datasets and rejects broken references or values', () => {
+    const dataset = {
+      id: 'orders', label: 'Orders',
+      fields: [{ id: 'name', label: 'Order', input: 'text', required: true }, { id: 'status', label: 'Status', input: 'select', options: ['Open', 'Done'] }],
+      rows: [['Order 1', 'Open']],
+    };
+    const make = (data: unknown, editScreen = 'edit') => JSON.stringify({
+      pattern: 'app', title: 'Mock', rationale: 'For the team.', datasets: [data],
+      screens: [
+        screen('list', [{ type: 'recordTable', dataset: 'orders', editScreen }, { type: 'recordCount', dataset: 'orders', label: 'Orders' }]),
+        screen('edit', [{ type: 'recordForm', dataset: 'orders' }]),
+      ],
+    });
+    expect(parseUiMock(make(dataset), ctx('app')).datasets?.[0]?.rows).toEqual([['Order 1', 'Open']]);
+    expect(() => parseUiMock(make(dataset, 'missing'), ctx('app'))).toThrow(/edit screen/);
+    expect(() => parseUiMock(make({ ...dataset, rows: [['Order 1', 'Unknown']] }), ctx('app'))).toThrow(/Invalid option/);
+    expect(() => parseUiMock(make({ ...dataset, rows: [['Order 1']] }), ctx('app'))).toThrow(/match its fields/);
+    expect(() => parseUiMock(make({ ...dataset, fields: [dataset.fields[0], dataset.fields[0]] }), ctx('app'))).toThrow(/unique/);
+    expect(uiMockRequest(ctx('app'), 'p1').prompt).toContain('additional feature catalog selectively');
+  });
+
   it('sends only shareable related data for an external audience', () => {
     const internal = ctx('auto').related.map((r) => r.id);
     const external = ctx('auto', 'external').related.map((r) => r.id);

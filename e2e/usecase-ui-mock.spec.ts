@@ -41,14 +41,21 @@ function answerFor(context: UiMockContext) {
   }
   return {
     pattern: 'app', title: context.useCase.name, rationale: 'Office staff check orders on a PC.',
+    datasets: [{ id: 'orders', label: 'Orders', fields: [
+      { id: 'name', label: 'Order', input: 'text', required: true },
+      { id: 'status', label: 'Status', input: 'select', required: true, options: ['Open', 'Done'] },
+    ], rows: [['Order 1024', 'Open']] }],
     screens: [
       { id: 'list', title: 'Orders', purpose: step, blocks: [
         { type: 'kpis', items: [{ label: 'On-time answers', value: '92%', status: 'ok' }] },
         { type: 'table', columns: ['Order', 'Date'], rows: [['1024', 'Fri']] },
+        { type: 'recordCount', dataset: 'orders', label: 'Sample orders' },
+        { type: 'recordTable', dataset: 'orders', editScreen: 'answer' },
         { type: 'actions', items: [{ label: 'Open answer form', goTo: 'answer', primary: true }] },
       ] },
       { id: 'answer', title: 'Answer', purpose: 'Reply with the date', blocks: [
         { type: 'form', fields: [{ label: 'Ship date', input: 'date' }], submit: 'Send answer' },
+        { type: 'recordForm', dataset: 'orders' },
       ] },
     ],
   };
@@ -79,7 +86,7 @@ test.describe('Copilot UI mock (FR-393)', () => {
     await expect(mock.getByText('Any delay risk?')).toBeVisible();
     await expect(mock.getByText(/^\(mock\) Received/)).toBeVisible();
     await mock.getByRole('button', { name: 'Send to customer' }).click();
-    await expect(mock.getByTestId('uc-ui-status')).toContainText('"Send to customer" done');
+    await expect(mock.getByTestId('uc-ui-status')).toContainText('"Send to customer" simulated');
     await page.evaluate(() => window.scrollTo(0, 0));
     expect(await scan(page, '[data-testid="uc-detail"]')).toEqual([]);
 
@@ -106,7 +113,67 @@ test.describe('Copilot UI mock (FR-393)', () => {
     await mock.getByRole('button', { name: 'Open answer form' }).click();
     await expect(mock.locator('[data-screen="answer"]')).toBeVisible();
     await mock.getByRole('button', { name: 'Send answer' }).click();
-    await expect(mock.getByTestId('uc-ui-status')).toContainText('Submitted');
+    await expect(mock.getByTestId('uc-ui-status')).toContainText('"Submit" simulated');
+  });
+
+  test('repairs an app response without connected sample data before saving', async ({ page }) => {
+    let calls = 0;
+    await page.route('**/relay/ai', async (route) => {
+      const request = route.request().postDataJSON() as { prompt: string };
+      const context = contextOf(request.prompt);
+      calls++;
+      if (calls === 2) expect(request.prompt).toContain('REPAIR:');
+      const result = calls === 1
+        ? { pattern: 'app', title: 'Incomplete', rationale: 'For the team.', screens: [{ id: 'list', title: 'Orders', purpose: 'Review', blocks: [{ type: 'text', text: 'No interactions' }] }] }
+        : answerFor(context);
+      await route.fulfill({ json: { text: JSON.stringify(result), inputTokens: 100, outputTokens: 200 } });
+    });
+    await prepare(page);
+    await page.getByTestId('uc-ui-generate').click();
+    await expect(page.getByTestId('uc-ui-mock').getByRole('button', { name: 'Edit Order 1024' })).toBeVisible();
+    expect(calls).toBe(2);
+  });
+
+  test('searches, edits and adds linked sample records without changing saved business data', async ({ page }) => {
+    await page.route('**/relay/ai', async (route) => {
+      const context = contextOf((route.request().postDataJSON() as { prompt: string }).prompt);
+      await route.fulfill({ json: { text: JSON.stringify(answerFor(context)), inputTokens: 100, outputTokens: 200 } });
+    });
+    await prepare(page);
+    await page.getByTestId('uc-ui-generate').click();
+    const mock = page.getByTestId('uc-ui-mock');
+    await expect(mock.getByText('Sample orders').locator('..')).toContainText('1');
+    await mock.getByLabel('Search Orders').fill('missing');
+    await expect(mock.getByText('No matching sample records.')).toBeVisible();
+    await mock.getByLabel('Search Orders').fill('');
+    await mock.getByRole('button', { name: 'Edit Order 1024' }).click();
+    await mock.getByRole('combobox', { name: 'Status' }).selectOption('Done');
+    await mock.getByRole('button', { name: 'Save sample' }).click();
+    await expect(mock.getByTestId('uc-ui-status')).toContainText('Business data was not changed');
+    await mock.getByRole('button', { name: /1: Orders/ }).click();
+    await expect(mock.getByRole('row', { name: /Order 1024 Done/ })).toBeVisible();
+    await mock.getByRole('button', { name: 'Add sample' }).click();
+    await mock.getByRole('textbox', { name: 'Order' }).fill('Order 2048');
+    await mock.getByRole('combobox', { name: 'Status' }).selectOption('Open');
+    await mock.getByRole('button', { name: 'Save sample' }).click();
+    await mock.getByRole('button', { name: /1: Orders/ }).click();
+    await expect(mock.getByText('Sample orders').locator('..')).toContainText('2');
+    await expect(mock.getByRole('row', { name: /Order 2048 Open/ })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await scan(page, '[data-testid="uc-detail"]')).toEqual([]);
+    await page.getByRole('button', { name: '日本語' }).click();
+    await expect(mock.getByRole('button', { name: 'サンプルを追加' })).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await scan(page, '[data-testid="uc-detail"]')).toEqual([]);
+    await page.getByRole('button', { name: 'English', exact: true }).click();
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    const saved = await deviceSnapshot(page);
+    expect(saved.records['bas.scope.demo.usecases.uiMocks']!.value).not.toContain('Order 2048');
+    await page.reload();
+    await page.getByRole('button', { name: new RegExp(SEED) }).click();
+    await page.getByRole('tab', { name: 'Mock app' }).click();
+    await expect(page.getByTestId('uc-ui-mock').getByRole('row', { name: /Order 1024 Open/ })).toBeVisible();
+    await expect(page.getByTestId('uc-ui-mock').getByText('Order 2048')).toHaveCount(0);
   });
 
   test('shows the reason and keeps the simple mock available when Copilot fails', async ({ page }) => {

@@ -7,7 +7,7 @@ import { loadPack } from '../src/data/pack.ts';
 import { workIqCitations } from '../src/data/workIqSources.ts';
 import { verifyPack } from '../src/data/verify.ts';
 import {
-  applyFix, fieldTopics, gapTopics, generatePack, missingRequired, newsOnPurpose, numbersIn, packSpec, PackGenError, prefillFromPack, pruneInvalid, purposeTerms, repairExtensions, roundTopics, runPlan, stageAPrompt, stepSpans, unconfirmedTopics, MAX_GAP_TOPICS, WORKIQ_GEN_ASPECTS, type GenDeps, type PackGenInput, type ProgressEvent, type WorkIqQuery,
+  applyFix, fieldTopics, gapTopics, generatePack, missingRequired, newsOnPurpose, numbersIn, packSpec, PackGenError, prefillFromPack, pruneInvalid, purposeTerms, repairExtensions, roundTopics, runPlan, stageAPrompt, stageBPrompt, stepSpans, unconfirmedTopics, MAX_GAP_TOPICS, WORKIQ_GEN_ASPECTS, type GenDeps, type PackGenInput, type ProgressEvent, type WorkIqQuery,
 } from '../src/modules/project/packGenerate.ts';
 import { summarizeTokens } from '../src/ai/tokenUsage.ts';
 import { readiness, REQUIREMENTS } from '../src/modules/project/analysisReadiness.ts';
@@ -135,6 +135,17 @@ describe('FR-311 pack generation (D-12)', () => {
     const p = stageAPrompt(input(), []);
     expect(p).toContain('source エンティティと extensions.collection は作らない');
     expect(p).toContain('納期遅延を減らす');
+  });
+
+  it('FR-401: stage B lists the workflow steps and asks for the business analysis items from the rules and voice sections', () => {
+    const foundation = { entities: [], extensions: { workflow: { stages: [{ id: 'stage-order', name: { ja: '受注登録', en: 'Order entry' } }] } } };
+    const p = stageBPrompt(input(), [], foundation);
+    expect(p).toContain('| stage-order | 受注登録 |');
+    expect(p).toContain('"businessAnalysis":{"capabilities":[...],"processes":[...],"risks":[...],"decisions":[...],"journeys":[...],"stakeholders":[...],"processMining":{...}}');
+    expect(p).toContain('source-workiq-transformation');
+    expect(p).toContain('source-workiq-rules');
+    expect(stageBPrompt(input({ lang: 'en' }), [], foundation)).toContain('likelihood?:1-5,impact?:1-5 (only the material\'s rating; omit otherwise)');
+    expect(WORKIQ_GEN_ASPECTS).toEqual(expect.arrayContaining(['rules', 'voice', 'transformation']));
   });
 
   it('FR-383: the rules define the impact and feasibility ratings and ask for a stated time of impact', () => {
@@ -380,7 +391,7 @@ describe('FR-311 pack generation (D-12)', () => {
     });
     const r = await generatePack(input({ officialUrl: '', useNews: false, useWorkIq: true }), d, () => {}, new AbortController().signal);
 
-    expect(queries[0]!.aspects).toHaveLength(9);
+    expect(queries[0]!.aspects).toHaveLength(WORKIQ_GEN_ASPECTS.length);
     expect(queries[0]!.aspects).toContain('kpiCompany');
     // Round 1 of stage A: the model's gap first, then the first wording for each item still missing (up to 8 searches).
     expect(queries[1]!.topics![0]).toBe('kpi: NSAT の目標値');

@@ -259,7 +259,8 @@ test.describe('data management: Project pack import (FR-302〜FR-304)', () => {
     await expect(page.getByTestId('pack-prompt-text')).toHaveValue(/pack\.json/);
     await expect(page.getByTestId('pack-prompt-text')).toHaveValue(/Web を検索しない/);
     await expect(page.getByTestId('pack-research-copy')).toBeVisible();
-    await expect(page.getByTestId('pack-prompt').getByRole('button', { name: /コピー/ })).toHaveCount(2);
+    // FR-401: 1 research, 2 pack assembly, 3 business analysis supplement.
+    await expect(page.getByTestId('pack-prompt').getByRole('button', { name: /コピー/ })).toHaveCount(3);
 
     // 1) A number without a source: the check fails and offers a fix prompt for Copilot.
     const bad = copilotParts([]);

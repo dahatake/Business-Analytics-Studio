@@ -1060,3 +1060,12 @@
   .proj-tg-tip { background: Canvas; color: CanvasText; border-color: CanvasText; }
   .proj-tile.current { outline: 2px solid Highlight; }
 }
+
+/* FR-401: business analysis decision package */
+.dlv-pkg-docs { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.dlv-pkg-doc { border: 1px solid var(--colorNeutralStroke2); border-radius: 8px; padding: 10px 12px; }
+.dlv-pkg-doc p { margin: 4px 0; }
+.dlv-pkg-gaps { margin: 6px 0 0; padding-left: 20px; }
+.dlv-pkg-gaps li { margin: 4px 0; }
+.dlv-pkg-quality { margin: 0 0 12px; padding-left: 0; list-style: none; display: grid; gap: 8px; }
+.dlv-pkg-quality ul { margin: 4px 0 0; padding-left: 20px; }

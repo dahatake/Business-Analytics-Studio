@@ -25,6 +25,8 @@ import { attachmentCandidates, buildSolutionDoc, kindKey, NEED_OF_KIND, sectionG
 import { CopilotSurfaceEditor, SoftwareNeedBadge, SoftwareNeedWhy, SurfaceBadge } from './SoftwareNeed.tsx';
 import { instructionFiles, instructionReady, safeName, systemBundle } from './copilotInstruction.ts';
 import { entityVisible } from './deliverableDraft.ts';
+import { useAnalysisPackage } from './AnalysisPackagePanel.tsx';
+import { packageEntries } from './analysisPackageHtml.ts';
 import { solutionDraftKey } from './solutionDraft.ts';
 import { SolutionDraftReview } from './SolutionDraftReview.tsx';
 import { SolutionProposalPanel } from './SolutionProposalPanel.tsx';
@@ -686,6 +688,7 @@ export function SolutionDocsPanel({ ctx }: { ctx: CheckContext }) {
   const names = useTargetNames();
   const audience = useSettings((s) => s.audience);
   const solutionDrafts = useSolutionDrafts((s) => s.value);
+  const analysis = useAnalysisPackage(ctx);
   const opened = useRef(new Set<string>());
   const thread = threadOf(ctx);
   const docs = useMemo(() => thread.solutions.flatMap((ts) => {
@@ -717,7 +720,8 @@ export function SolutionDocsPanel({ ctx }: { ctx: CheckContext }) {
       const ts = thread.solutions.find((x) => x.id === d.solutionId);
       return { name: entityName(d.solutionId, lang), doc: d, candidates: candidatesOf(d.solutionId), system: !!ts && isSystemType(ts.type) };
     });
-    downloadZip(`${safeName(`${names.company}-${names.project}`)}-software.zip`, systemBundle(items, `${names.company} ${names.project} — ${t('sol.doc.bundleTitle')}`, lang));
+    const folder = `00-${safeName(analysis.title)}/`;
+    downloadZip(`${safeName(`${names.company}-${names.project}`)}-software.zip`, systemBundle(items, `${names.company} ${names.project} — ${t('sol.doc.bundleTitle')}`, lang, { folder, title: analysis.title, entries: packageEntries(analysis, folder), open: analysis.gaps.length }));
   };
   const systemCount = thread.solutions.filter((s) => isSystemType(s.type)).length;
   return (

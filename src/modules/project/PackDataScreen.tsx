@@ -26,7 +26,7 @@ import { useSettings } from '../../state/settings.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
 import { ErrorBoundary } from '../../ui/ErrorBoundary.tsx';
 import { BackToHome, ConfirmDialog, downloadText, ScrollRegion } from './common.tsx';
-import { copilotPrompt, copilotPromptDocument, copilotResearchPrompt } from './packPrompt.ts';
+import { copilotPrompt, copilotPromptDocument, copilotResearchPrompt, copilotSupplementPrompt } from './packPrompt.ts';
 import { isZipFile, readZipJson, readZipLogo } from '../../data/zipRead.ts';
 import { decodeText } from '../../data/textDecode.ts';
 import { parseBrand } from '../ops/brand.ts';
@@ -326,6 +326,7 @@ function PromptPanel() {
   const { t, lang } = useI18n();
   const prompt = copilotPrompt(lang);
   const researchPrompt = copilotResearchPrompt(lang);
+  const supplementPrompt = copilotSupplementPrompt(lang);
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
     <Panel title={t('proj.pack.promptTitle')} className="span-full" testId="pack-prompt">
@@ -335,10 +336,12 @@ function PromptPanel() {
         <li>{t('proj.pack.promptStep2')}</li>
         <li>{t('proj.pack.promptStep3')}</li>
         <li>{t('proj.pack.promptStep4')}</li>
+        <li>{t('proj.pack.supplementStep')}</li>
       </ol>
       <div className="proj-row">
         <Button icon={<Copy20Regular />} onClick={() => { void copyText(researchPrompt).then(setCopied); }} data-testid="pack-research-copy">{t('proj.pack.researchCopy')}</Button>
         <Button appearance="primary" icon={<Copy20Regular />} onClick={() => { void copyText(prompt).then(setCopied); }} data-testid="pack-prompt-copy">{t('proj.pack.promptCopy')}</Button>
+        <Button icon={<Copy20Regular />} onClick={() => { void copyText(supplementPrompt).then(setCopied); }} data-testid="pack-supplement-copy">{t('proj.pack.supplementCopy')}</Button>
         <Button icon={<ArrowDownload20Regular />} onClick={() => downloadText('copilot-customer-pack-prompt.md', copilotPromptDocument(), 'text/markdown')} data-testid="pack-prompt-download">{t('proj.pack.promptDownload')}</Button>
         <span role="status" className="muted">{copied === true ? t('proj.pack.copied') : copied === false ? t('proj.pack.copyFailed') : ''}</span>
       </div>
@@ -349,6 +352,10 @@ function PromptPanel() {
       <details className="pack-details">
         <summary>{t('proj.pack.promptShow')}</summary>
         <Textarea readOnly value={prompt} resize="vertical" rows={14} aria-label={t('proj.pack.promptTitle')} className="pack-textarea" data-testid="pack-prompt-text" />
+      </details>
+      <details className="pack-details">
+        <summary>{t('proj.pack.supplementShow')}</summary>
+        <Textarea readOnly value={supplementPrompt} resize="vertical" rows={10} aria-label={t('proj.pack.supplementShow')} className="pack-textarea" data-testid="pack-supplement-text" />
       </details>
       <p className="muted">{t('proj.pack.promptPrivacy')}</p>
     </Panel>

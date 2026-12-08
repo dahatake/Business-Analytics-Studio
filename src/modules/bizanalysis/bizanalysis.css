@@ -1,0 +1,24 @@
+/* FR-402: business analysis data */
+.ba-heat { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.ba-heat-col { border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); padding: 8px; background: var(--colorNeutralBackground1); }
+.ba-heat-col h4 { margin: 0 0 8px; }
+.ba-heat-cell { display: grid; gap: 2px; padding: 8px 10px; margin: 0 0 6px; border-radius: var(--borderRadiusMedium); color: #1b1a19; }
+.ba-heat-cell span { font-size: 12.5px; }
+.ba-matrix { border-collapse: collapse; margin: 0 0 12px; }
+.ba-matrix th, .ba-matrix td { border: 1px solid var(--colorNeutralStroke2); padding: 6px 10px; min-width: 64px; text-align: center; font-size: 12.5px; }
+.ba-matrix td { color: #1b1a19; }
+.ba-matrix caption { caption-side: bottom; text-align: left; padding-top: 4px; }
+.ba-actions { display: inline-flex; gap: 4px; align-items: center; margin-right: 8px; }
+.ba-journey { margin: 0 0 20px; }
+.ba-curve { margin: 0 0 8px; overflow-x: auto; }
+.ba-visibility th { text-align: center; color: var(--colorNeutralForeground3); font-weight: 400; }
+.ba-adkar td.ba-low { background: var(--colorPaletteRedBackground2); color: var(--colorPaletteRedForeground2); font-weight: 600; }
+.ba-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.ba-stats div { border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusMedium); padding: 8px 10px; }
+.ba-stats dt { font-size: 12px; color: var(--colorNeutralForeground3); }
+.ba-stats dd { margin: 0; font-size: 18px; font-weight: 600; }
+.ba-form { display: grid; gap: 10px; max-height: 64vh; overflow-y: auto; }
+.ba-multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); max-height: 180px; overflow-y: auto; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusMedium); padding: 4px; }
+.ba-file { display: inline-flex; gap: 6px; align-items: center; padding: 5px 12px; border: 1px solid var(--colorNeutralStroke1); border-radius: var(--borderRadiusMedium); cursor: pointer; }
+.ba-file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ba-file:focus-within { outline: 2px solid var(--colorStrokeFocus2); }

@@ -4,7 +4,7 @@ import { BrandProfile, parseBrand } from '../modules/ops/brand.ts';
 import { T, zodCauseJa, zodMessageJa, type Msg } from './messages.ts';
 import { CONTRAST_TEXT, contrastRatio, ensureContrast, isHex, LIGHT_BG, normalizeHex } from '../modules/ops/color.ts';
 import { CollectionReport, COLLECTION_SECTIONS, collectionPresence, LATER_COLLECTION_SECTIONS, LEGACY_COLLECTION_SECTIONS } from './collection.ts';
-import { AiPlatformExtension, ArchitectureExtension, CoreObjectExtension, DecisionReportExtension, DelayCostExtension, EngagementsExtension, ExternalLinksExtension, GlossarySchema, hasEngagementContext, ImportDraftsExtension, OkrExtension, RequirementEvidenceExtension, WorkflowExtension } from './extensionSchemas.ts';
+import { AiPlatformExtension, ArchitectureExtension, BA_LISTS, BusinessAnalysisExtension, CoreObjectExtension, DecisionReportExtension, DelayCostExtension, EngagementsExtension, ExternalLinksExtension, GlossarySchema, hasEngagementContext, ImportDraftsExtension, OkrExtension, RequirementEvidenceExtension, WorkflowExtension } from './extensionSchemas.ts';
 import { PackCatalog } from '../modules/usecases/catalogSchema.ts';
 import { CompanyAnchorVersionSchema, anchorEvidenceChecks, anchorFreshness } from './companyAnchor.ts';
 import { CompanyAlignmentSnapshotSchema, assessAlignment } from '../modules/project/companyAlignment.ts';
@@ -83,6 +83,7 @@ export const EXTENSION_SCHEMAS: Record<string, z.ZodType> = {
     externalLinks: ExternalLinksExtension,
   decisionReport: DecisionReportExtension, delayCost: DelayCostExtension,
   aiPlatform: AiPlatformExtension,
+  businessAnalysis: BusinessAnalysisExtension,
   companyAnchor: CompanyAnchorVersionSchema,
   companyAlignment: CompanyAlignmentSnapshotSchema,
   importDrafts: ImportDraftsExtension,
@@ -336,6 +337,55 @@ export function verifyPack(raw: unknown): VerifyResult {
       a.checks.forEach((c, j) => sourceRefs(c.sourceIds, `${at}.checks[${j}].sourceIds`));
       a.evaluations.forEach((e, j) => sourceRefs(e.sourceIds, `${at}.evaluations[${j}].sourceIds`));
     });
+  }
+  const ba = BusinessAnalysisExtension.safeParse(pack.extensions?.businessAnalysis);
+  if (pack.extensions?.businessAnalysis !== undefined && ba.success) {
+    // FR-401: every item cites a source and points only at stages, issues, solutions and capabilities that exist.
+    const stageIds = workflow.success ? new Set(workflow.data.stages.map((s) => s.id)) : null;
+    const capIds = new Set((ba.data.capabilities ?? []).map((c) => c.id));
+    const ref = (path: string, id: string, kind: 'issue' | 'solution') => {
+      if (byId.get(id)?.kind !== kind) add({ severity: 'error', code: 'DANGLING_REF', path, cause: T('"{id}" is not an existing {kind}.', { id, kind }), action: T('Use an existing id or remove it.'), ...viaDisabled(id) });
+    };
+    const stageRef = (path: string, id: string) => {
+      if (stageIds && !stageIds.has(id)) add({ severity: 'error', code: 'DANGLING_REF', path, cause: T('"{id}" is not a stage id.', { id }), action: T('Use an extensions.workflow stage id or remove it.') });
+    };
+    const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    const lists: [string, Record<string, unknown>[]][] = BA_LISTS.map((k) => [k, (ba.data[k] ?? []) as Record<string, unknown>[]]);
+    const evidenceIds = new Set(RequirementEvidenceExtension.safeParse(pack.extensions?.requirementEvidence).data?.items.map((e) => e.id) ?? []);
+    const check = (item: Record<string, unknown>, at: string) => {
+      strs(item.stageIds).forEach((s, j) => stageRef(`${at}.stageIds[${j}]`, s));
+      strs(item.issueIds).forEach((s, j) => ref(`${at}.issueIds[${j}]`, s, 'issue'));
+      strs(item.solutionIds).forEach((s, j) => ref(`${at}.solutionIds[${j}]`, s, 'solution'));
+      strs(item.kpiIds).forEach((s, j) => { if (byId.get(s)?.kind !== 'kpi') add({ severity: 'error', code: 'DANGLING_REF', path: `${at}.kpiIds[${j}]`, cause: T('"{id}" is not a kpi entity.', { id: s }), action: T('Use an existing kpi id.') }); });
+      strs(item.evidenceIds).forEach((s, j) => { if (!evidenceIds.has(s)) add({ severity: 'error', code: 'DANGLING_REF', path: `${at}.evidenceIds[${j}]`, cause: T('"{id}" is not an existing {kind}.', { id: s, kind: 'requirementEvidence' }), action: T('Use an existing id or remove it.') }); });
+    };
+    // FR-402: a pack item needs a source; an item a person wrote in the app names who wrote it instead.
+    const basis = (item: Record<string, unknown>, at: string) => {
+      if (!strs(item.sourceIds).length && !(typeof item.by === 'string' && item.by.trim())) add({ severity: 'error', code: 'MISSING_SOURCE', path: `${at}.sourceIds`, cause: T('The item has no source.'), action: T('Cite the source the item comes from, or remove the item.') });
+    };
+    for (const [key, items] of lists) {
+      const seen = new Set<string>();
+      items.forEach((item, i) => {
+        const at = `extensions.businessAnalysis.${key}[${i}]`;
+        const id = String(key === 'processes' ? item.stageId : item.id);
+        if (seen.has(id)) add({ severity: 'error', code: 'DUPLICATE_ID', path: at, cause: T('"{id}" appears twice.', { id }), action: T('Keep one item per id.') });
+        seen.add(id);
+        sourceRefs(strs(item.sourceIds), `${at}.sourceIds`);
+        basis(item, at);
+        if (key === 'processes') stageRef(`${at}.stageId`, id);
+        check(item, at);
+        if (Array.isArray(item.stages)) (item.stages as Record<string, unknown>[]).forEach((st, j) => check(st, `${at}.stages[${j}]`));
+        if (typeof item.parentId === 'string' && !capIds.has(item.parentId)) add({ severity: 'error', code: 'DANGLING_REF', path: `${at}.parentId`, cause: T('"{id}" is not a capability id.', { id: item.parentId }), action: T('Use an existing capability id or remove parentId.') });
+      });
+    }
+    const mining = ba.data.processMining;
+    if (mining) {
+      sourceRefs(mining.sourceIds, 'extensions.businessAnalysis.processMining.sourceIds');
+      basis(mining, 'extensions.businessAnalysis.processMining');
+      mining.activities.forEach((a, i) => { if (a.stageId) stageRef(`extensions.businessAnalysis.processMining.activities[${i}].stageId`, a.stageId); });
+    }
+
+    add({ severity: 'warning', code: 'INTERNAL', path: 'extensions.businessAnalysis', cause: T('Capabilities, process attributes, risks and decisions are internal.'), action: T('Hidden for an external audience. Review sources before sharing the pack.') });
   }
   const okr = OkrExtension.safeParse(pack.extensions?.okr);
   if (okr.success) {

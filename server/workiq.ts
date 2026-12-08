@@ -164,12 +164,13 @@ export function settingsSignature(s: WorkIqSettings): string {
  * hits that all answered "what is this about"; one targeted search per section brings KPI definitions, process
  * hand-offs, data assets and locations that a combined question never reaches.
  */
-export const WORKIQ_ASPECTS = ['org', 'kpi', 'process', 'data', 'locations', 'people', 'engagements', 'issues', 'kpiCompany', 'kpiUnit', 'rules', 'systems', 'voice', 'objectivesCompany', 'objectivesUnit'] as const;
+export const WORKIQ_ASPECTS = ['org', 'kpi', 'process', 'data', 'locations', 'people', 'engagements', 'issues', 'kpiCompany', 'kpiUnit', 'rules', 'systems', 'voice', 'objectivesCompany', 'objectivesUnit', 'transformation'] as const;
 export type WorkIqAspect = (typeof WORKIQ_ASPECTS)[number];
 /**
  * Searches for a requirements definition (IPA requirements handbook 8.1, 12, 13): the rules a solution must obey, the
- * current systems and how they are run, and the voices of users. They are not part of pack generation; the
- * requirements panel asks for them on demand and keeps each answer as evidence a person approves.
+ * current systems and how they are run, and the voices of users. The requirements panel asks for them on demand and
+ * keeps each answer as evidence a person approves; FR-401: pack generation also asks for rules and voice, the raw
+ * material of the risk and control matrix (extensions.businessAnalysis.risks).
  */
 export const WORKIQ_REQUIREMENT_ASPECTS: readonly WorkIqAspect[] = ['rules', 'systems', 'voice'];
 /**
@@ -179,7 +180,7 @@ export const WORKIQ_REQUIREMENT_ASPECTS: readonly WorkIqAspect[] = ['rules', 'sy
  * of their own for the same reason: they feed no readiness item. FR-367: the business objectives of the company and of
  * the unit (the strategy map's top lane) are scoped too, so each objective keeps the organisation it was stated for.
  */
-export const WORKIQ_SCOPED_ASPECTS: readonly WorkIqAspect[] = ['kpiCompany', 'kpiUnit', 'rules', 'systems', 'voice', 'objectivesCompany', 'objectivesUnit'];
+export const WORKIQ_SCOPED_ASPECTS: readonly WorkIqAspect[] = ['kpiCompany', 'kpiUnit', 'rules', 'systems', 'voice', 'objectivesCompany', 'objectivesUnit', 'transformation'];
 /**
  * Follow-up searches built from the generator's own "what is missing" list (one round per stage). D-15: 4 → 8, every
  * round of the measured runs used all 4.
@@ -233,7 +234,7 @@ export function workIqSearches(q: WorkIqQuestion): { key: string; query: string 
 export const ASPECT_ITEMS: Record<WorkIqAspect, readonly ReadinessKey[]> = {
   org: ['org'], people: ['org'], locations: ['locations'], process: ['workflow'], data: ['dataCatalog'],
   kpi: ['kpi'], engagements: ['customers', 'engagements'], issues: ['issues'], kpiCompany: ['kpi'], kpiUnit: ['kpi'],
-  rules: [], systems: [], voice: [], objectivesCompany: [], objectivesUnit: [],
+  rules: [], systems: [], voice: [], objectivesCompany: [], objectivesUnit: [], transformation: [],
 };
 
 export interface PlannedSearch {
@@ -387,6 +388,7 @@ export function workIqAspectQuery(q: WorkIqQuestion, aspect: WorkIqAspect): stri
       voice: `${s}の問い合わせ・クレーム・障害・監査指摘は何ですか?`,
       objectivesCompany: `${q.company}の経営目標・中期経営計画・ビジョンは何ですか?`,
       objectivesUnit: `${unit}の事業目標・年度目標・重点施策は何ですか?`,
+      transformation: `${s}のプロセスマイニングの分析結果、カスタマージャーニー・顧客満足度（NPS）の調査、変革準備度・従業員調査（ADKAR）、ケイパビリティの成熟度評価は何ですか?`,
     }
     : {
       org: `What is the organisation structure of ${s} and its roles?`,
@@ -404,6 +406,7 @@ export function workIqAspectQuery(q: WorkIqQuestion, aspect: WorkIqAspect): stri
       voice: `What are the inquiries, complaints, incidents and audit findings of ${s}?`,
       objectivesCompany: `What are the business objectives, mid-term plan and vision of ${q.company}?`,
       objectivesUnit: `What are the business objectives, annual goals and priorities of ${unit}?`,
+      transformation: `What are the process mining results, customer journey and satisfaction (NPS) surveys, change readiness and employee surveys (ADKAR) and capability maturity assessments of ${s}?`,
     };
   return text[aspect];
 }
@@ -431,7 +434,8 @@ export function workIqAspectKeywords(q: Pick<WorkIqQuestion, 'company' | 'projec
   if (aspect === 'voice') return `${workIqSubject(q)} inquiries complaints incidents audit findings feedback`;
   if (aspect === 'objectivesCompany') return `${q.company} business objectives mid-term plan vision strategy goals`;
   if (aspect === 'objectivesUnit') return `${workIqUnitSubject(q)} division objectives annual goals priorities plan`;
-  const words: Record<Exclude<WorkIqAspect, 'kpiCompany' | 'kpiUnit' | 'rules' | 'systems' | 'voice' | 'objectivesCompany' | 'objectivesUnit'>, string> = {
+  if (aspect === 'transformation') return `${workIqSubject(q)} process mining variants conformance customer journey NPS survey change readiness ADKAR capability maturity`;
+  const words: Record<Exclude<WorkIqAspect, 'kpiCompany' | 'kpiUnit' | 'rules' | 'systems' | 'voice' | 'objectivesCompany' | 'objectivesUnit' | 'transformation'>, string> = {
     org: 'organization team structure roles',
     kpi: 'KPI OKR targets scorecard',
     process: 'engagement process request intake delivery handoff',

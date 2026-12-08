@@ -821,7 +821,7 @@ export interface WorkIqQuestionInput {
 }
 
 /** Sections the relay can search one by one (server/workiq.ts WORKIQ_ASPECTS). */
-export const WORKIQ_ASPECTS = ['org', 'kpi', 'process', 'data', 'locations', 'people', 'engagements', 'issues', 'kpiCompany', 'kpiUnit', 'rules', 'systems', 'voice', 'objectivesCompany', 'objectivesUnit'] as const;
+export const WORKIQ_ASPECTS = ['org', 'kpi', 'process', 'data', 'locations', 'people', 'engagements', 'issues', 'kpiCompany', 'kpiUnit', 'rules', 'systems', 'voice', 'objectivesCompany', 'objectivesUnit', 'transformation'] as const;
 export type WorkIqAspect = (typeof WORKIQ_ASPECTS)[number];
 
 /** `withheld`: sources the relay left out because their label is Confidential or higher and the user has not allowed it. */

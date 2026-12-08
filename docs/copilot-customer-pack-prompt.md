@@ -1,8 +1,8 @@
 # Projectパック作成プロンプト（Microsoft 365 Copilot 用） / Project pack prompts for Microsoft 365 Copilot
 
-Microsoft 365 Copilot だけで、公開Webと社内資料（Microsoft 365）から Business Analytics Studio（BAS）のProjectパックを作らせる 2 つのプロンプトです。1 は社内データのないチャットで公開Webを調べ、2 は Web 検索をオフにしたチャットで社内資料と 1 の結果を合わせ、ダウンロードできる zip（`pack.json` と、出典・未取得を書いた `README.md`）を返します。パックが小さいときは本文にも `json` で示します。アプリの「データ管理」画面からコピーできます。この Markdown が唯一の原本です。
+Microsoft 365 Copilot だけで、公開Webと社内資料（Microsoft 365）から Business Analytics Studio（BAS）のProjectパックを作らせる 2 つのプロンプトです。1 は社内データのないチャットで公開Webを調べ、2 は Web 検索をオフにしたチャットで社内資料と 1 の結果を合わせ、ダウンロードできる zip（`pack.json` と、出典・未取得を書いた `README.md`）を返します。パックが小さいときは本文にも `json` で示します。3 は同じチャットで続けて送り、業務分析ドキュメント（意思決定パッケージ）に要る項目をパックに足します。アプリの「データ管理」画面からコピーできます。この Markdown が唯一の原本です。
 
-Two prompts build a BAS Project pack with Microsoft 365 Copilot alone: prompt 1 researches the public web in a chat without work data; prompt 2 runs with web search off, combines work content with the research, and returns a downloadable zip (`pack.json` plus a `README.md` of sources and gaps), also shown as `json` when small. Available in Data management. This Markdown is the single source.
+Two prompts build a BAS Project pack with Microsoft 365 Copilot alone: prompt 1 researches the public web in a chat without work data; prompt 2 runs with web search off, combines work content with the research, and returns a downloadable zip (`pack.json` plus a `README.md` of sources and gaps), also shown as `json` when small. Prompt 3, sent next in the same chat, adds the items the business analysis decision package needs. Available in Data management. This Markdown is the single source.
 
 ## 使い方 / How to use
 
@@ -231,3 +231,61 @@ id, kind, name, description, world, type, classification, author, sourceIds
 3. No file support: say so, use ```json; above 40 entities split into PARTs {"part":"k/N","entities":[≤40, sources first]} (pack fields in PART 1, extensions in any). If cut off: "Send 'continue' (PART k/N)".
 Finish. Check unique ids, typed references (ownerId → person, siteId → site), sourced numbers, valid JSON.
 <!-- prompt:en:end -->
+
+## 3. 業務分析の追加取得 / Business analysis supplement
+
+2 で作ったパックに、業務分析ドキュメント（意思決定パッケージ、FR-401）の項目（ケイパビリティ・業務の属性・リスクと統制・意思決定）を足すプロンプトです。2 と同じチャット（Web 検索はオフのまま）で続けて送ります。BAS のパック作成機能は同じ項目を段階 B で取得します。 / Adds the items of the business analysis decision package (FR-401: capabilities, process attributes, risks and controls, decisions) to the pack built by prompt 2. Send it in the same chat (web search still off). BAS's own pack generation collects the same items in stage B.
+
+<!-- supplement:ja:start -->
+作成した BAS のProjectパック（pack.json）に、業務分析ドキュメント（意思決定パッケージ）に必要な項目を追加。同じチャットで続けて実行し、2 と同じ規則（出典のない値を入れない・推測しない・質問しない）に従う。
+
+# 集める一次資料（要約より一次資料を優先）
+- 業務規程・手順書・権限表・組織図（業務オーナー・承認者、APQC PCF との対応表があれば）
+- 監査指摘・障害・問い合わせ・クレームの記録、リスク管理表・内部統制（RCM）の資料
+- ステアリングコミッティー・経営会議の議題と決裁記録
+- 処理件数・例外・エラー・手戻りの記録（ワークフロー・チケット・ERP/CRM のログの集計）
+- 中期経営計画・事業計画の企業能力（ケイパビリティ）の記述と成熟度の評価
+- 顧客調査・NPS・ジャーニーマップ、変革準備度・従業員調査（ADKAR）、プロセスマイニングの分析レポート
+
+# 追加する項目（extensions.businessAnalysis。社外秘として扱う）
+- capabilities: [{id:"cap-…",name:{ja,en},level?:1〜3,parentId?,role?:"differentiating"|"standard",maturity?:1〜5,importance?:1〜5,stageIds?,issueIds?,sourceIds}]。企業能力であり、業務プロセスやシステムの名前と混同しない。
+- processes: [{stageId,pcfId?,ownerRole?,approverRole?,frequency?,seasonality?,exceptionRatePct?,errorRatePct?,systems?,issueIds?,options?,riskCategories?,confirmation?:{by,at,confidence},sourceIds}]。stageId は extensions.workflow.stages の id。pcfId は APQC PCF の ID が資料にある時だけ。options は資料が検討している変え方（eliminate/consolidate/standardize/automate/ai/outsource。廃止を先に）。confirmation は業務オーナーが確認した記録がある時だけ（by は役割、at は YYYY-MM-DD、confidence は high/medium/low）。
+- risks: [{id:"risk-…",title,category:strategic/operational/financial/legal/safety/privacy/security/ai,likelihood?:1〜5,impact?:1〜5,ownerRole?,controls:[{name,type?:preventive/detective/corrective,test?,ownerRole?}],residual?:1〜5,stageIds?,solutionIds?,issueIds?,sourceIds}]。評価値は資料の評価だけ（なければ省く）。
+- decisions: [{id:"dec-…",question,deciderRole,due?,options?,status:open/decided,outcome?,sourceIds}]。question は決めること、deciderRole は決める役割。
+- capabilities の各要素に targetMaturity?:1〜5（戦略が求める成熟度。資料の評価だけ）。
+- journeys: [{id:"jr-…",name,persona?,stages:[{id:"jst-…",name,customerAction?,touchpoints?,channel?,emotion?:-2〜2,painPoints?,momentOfTruth?,stageIds?,issueIds?,evidenceIds?,kpiIds?}],sourceIds}]。顧客調査・NPS・問い合わせ記録・ジャーニーマップから。emotion は調査や声が示す感情だけ。stageIds は裏側の業務（workflow の stage id）、evidenceIds は requirementEvidence の id。
+- stakeholders: [{id:"sh-…",group,size?,impact?:1〜5,influence?:1〜5,sponsorRole?,adkar?:{awareness,desire,knowledge,ability,reinforcement},respondents?,surveyedAt?,sourceIds}]。group は部門・役割。adkar は変革準備度調査の平均（1〜5、小数可）で、回答 5 人未満のグループは書かない。
+- processMining: {origin:"report",system?,periodStart?,periodEnd?,cases,events,activities:[{name,stageId?,count,cases?}],variants:[{activities,cases,medianHours?}],transitions?:[{from,to,count,medianHours?,p90Hours?}],throughputMedianHours?,throughputP90Hours?,reworkPct?,reworkActivities?:[{name,cases}],conformancePct?,deviations?:[{from,to,cases}],stages?:[{stageId,cases,events,medianWaitHours?}],sourceIds}。Celonis・Power Automate Process Mining などのレポートにある集計だけ。生のイベントログ・ケース ID・担当者名は書かない。イベントログの CSV そのものは BAS の［業務分析データ］で端末内で分析する（fileName・fileHash・readiness{rows,missingCase,missingActivity,missingTimestamp,badTimestamp,duplicates,resources} はアプリが付ける）。
+- 表示文は {ja,en}。人名は書かず役割で書く。sourceIds はパックの source の id（新しい資料は source を追加）。stageIds・issueIds・solutionIds・parentId は存在する id だけ。
+
+# 届け方
+1. 既存の pack.json に extensions.businessAnalysis と追加した source を加えた pack.json と、README.md（追加した資料、未取得の項目と次に必要な資料）を `<packId>-ba.zip` にしてリンクを示す。既存の値は変えない。
+2. 本文に区分ごとの件数と未取得の要点を表で示す。ファイルを作れないときは、pack.json 全体を 2 と同じ PART の規則で ```json に示す。
+<!-- supplement:ja:end -->
+
+<!-- supplement:en:start -->
+Add the items the business analysis documents (decision package) need to the BAS Project pack (pack.json) you built. Continue in this chat and follow the same rules as before (no unsourced values, no guessing, no questions).
+
+# Primary material to collect (primary material over summaries)
+- Business rules, procedures, authority matrix, organisation chart (process owners, approvers, a mapping to APQC PCF if any)
+- Audit findings, incident, inquiry and complaint records, risk registers and internal-control (RCM) documents
+- Steering committee and management meeting agendas and decision records
+- Records of volumes, exceptions, errors and rework (summaries of workflow, ticketing, ERP/CRM logs)
+- Business capabilities described in the mid-term or business plan, and their maturity ratings
+- Customer research, NPS and journey maps; change readiness and employee surveys (ADKAR); process mining reports
+
+# Items to add (extensions.businessAnalysis; treat as confidential)
+- capabilities: [{id:"cap-…",name:{ja,en},level?:1-3,parentId?,role?:"differentiating"|"standard",maturity?:1-5,importance?:1-5,stageIds?,issueIds?,sourceIds}]. Business capabilities; never confuse them with process or system names.
+- processes: [{stageId,pcfId?,ownerRole?,approverRole?,frequency?,seasonality?,exceptionRatePct?,errorRatePct?,systems?,issueIds?,options?,riskCategories?,confirmation?:{by,at,confidence},sourceIds}]. stageId is an extensions.workflow.stages id. pcfId only when the material gives the APQC PCF id. options are the changes the material considers (eliminate/consolidate/standardize/automate/ai/outsource; elimination first). confirmation only when the owner's confirmation is recorded (by = role, at = YYYY-MM-DD, confidence = high/medium/low).
+- risks: [{id:"risk-…",title,category:strategic/operational/financial/legal/safety/privacy/security/ai,likelihood?:1-5,impact?:1-5,ownerRole?,controls:[{name,type?:preventive/detective/corrective,test?,ownerRole?}],residual?:1-5,stageIds?,solutionIds?,issueIds?,sourceIds}]. Ratings only as the material rates them (omit otherwise).
+- decisions: [{id:"dec-…",question,deciderRole,due?,options?,status:open/decided,outcome?,sourceIds}]. question = what is to be decided; deciderRole = the deciding role.
+- Each capability may have targetMaturity?:1-5 (the maturity the strategy needs; a stated rating only).
+- journeys: [{id:"jr-…",name,persona?,stages:[{id:"jst-…",name,customerAction?,touchpoints?,channel?,emotion?:-2 to 2,painPoints?,momentOfTruth?,stageIds?,issueIds?,evidenceIds?,kpiIds?}],sourceIds}] from customer research, NPS, inquiry records and journey maps. emotion only as research or voices show it. stageIds are the back-office workflow stage ids; evidenceIds are requirementEvidence ids.
+- stakeholders: [{id:"sh-…",group,size?,impact?:1-5,influence?:1-5,sponsorRole?,adkar?:{awareness,desire,knowledge,ability,reinforcement},respondents?,surveyedAt?,sourceIds}]. group is a department or role. adkar holds change readiness survey means (1-5, decimals allowed); omit it for groups with fewer than 5 answers.
+- processMining: {origin:"report",system?,periodStart?,periodEnd?,cases,events,activities:[{name,stageId?,count,cases?}],variants:[{activities,cases,medianHours?}],transitions?:[{from,to,count,medianHours?,p90Hours?}],throughputMedianHours?,throughputP90Hours?,reworkPct?,reworkActivities?:[{name,cases}],conformancePct?,deviations?:[{from,to,cases}],stages?:[{stageId,cases,events,medianWaitHours?}],sourceIds}. Only aggregates in a report such as Celonis or Power Automate Process Mining; never raw events, case ids or names. The event log CSV itself is analysed on the device in BAS (Business analysis data), which adds fileName, fileHash and readiness{rows,missingCase,missingActivity,missingTimestamp,badTimestamp,duplicates,resources}.
+- Display text as {ja,en}. Roles, never personal names. sourceIds are pack source ids (add a source for new material). stageIds, issueIds, solutionIds and parentId only point at existing ids.
+
+# Delivery
+1. Return `<packId>-ba.zip` with pack.json (the existing pack plus extensions.businessAnalysis and any new sources; existing values unchanged) and README.md (new material, items not found and the material needed next), and give the link.
+2. Show the counts per section and the main gaps in a table. If you cannot create files, show the whole pack.json in ```json using the same PART rules as before.
+<!-- supplement:en:end -->

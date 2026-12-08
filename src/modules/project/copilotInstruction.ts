@@ -83,7 +83,7 @@ export interface BundleItem {
  * specification (AI agent) or Microsoft 365 Copilot instruction sheet (prompt), and an index of what is included and
  * what is not (business changes without software, documents still open).
  */
-export function systemBundle(items: BundleItem[], heading: string, lang: Lang): ZipEntry[] {
+export function systemBundle(items: BundleItem[], heading: string, lang: Lang, analysis?: { folder: string; title: string; entries: ZipEntry[]; open: number }): ZipEntry[] {
   const L = (b: Bi) => b[lang];
   const entries: ZipEntry[] = [];
   const rows: string[] = [];
@@ -104,14 +104,17 @@ export function systemBundle(items: BundleItem[], heading: string, lang: Lang): 
     else entries.push({ name: `${folder}${safeName(kind)}.md`, content: solutionDocMarkdown(item.doc, title, lang) });
     rows.push(`| ${folder} | ${item.name} | ${where} | ${state} |`);
   }
+  // FR-401: the business analysis decision package travels with the software deliverables.
+  if (analysis) rows.unshift(`| ${analysis.folder} | ${analysis.title} | ${L({ ja: 'HTML・Markdown・Copilot 用プロンプト', en: 'HTML, Markdown, Copilot prompt' })} | ${analysis.open ? L({ ja: `【要記入】${analysis.open} 件`, en: `${analysis.open} items to fill` }) : L({ ja: '記入済み', en: 'filled' })} |`);
   const index = [
     `# ${heading}`,
     '',
     L({ ja: 'ソフトウェアで解決する部分の成果物です。アプリは要求定義書、AI エージェントは仕様書、プロンプトは Microsoft 365 Copilot の指示書（プロンプト・添付データ・確認の手順）を含みます。', en: 'Deliverables for the software-solvable work: a requirements definition for applications, a specification for AI agents, and a Microsoft 365 Copilot instruction sheet (prompt, attachments, review) for prompts.' }),
+    ...(analysis ? ['', L({ ja: `業務分析ドキュメント（意思決定パッケージ）を ${analysis.folder} に同梱しています（HTML・Markdown と、【要記入】を埋める Copilot 用プロンプト）。`, en: `The business analysis documents (decision package) are in ${analysis.folder} (HTML, Markdown and the Copilot prompt that fills the open items).` })] : []),
     '',
     L({ ja: '| フォルダー | 解決策 | 成果物 | 状態 |', en: '| Folder | Solution | Deliverable | Status |' }),
     '|---|---|---|---|',
     ...rows,
   ].join('\n');
-  return [{ name: 'README.md', content: index }, ...entries];
+  return [{ name: 'README.md', content: index }, ...(analysis?.entries ?? []), ...entries];
 }

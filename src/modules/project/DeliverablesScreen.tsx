@@ -19,6 +19,7 @@ import { deliverableNameKey, Refs, StrategySummary, TodoItem, todayIn, todoHref,
 import { inputCount } from './stepDashboard.ts';
 import { DiscoveryAdvicePanel } from './DiscoveryAdvice.tsx';
 import { DataFillPanel } from './DataFillPanel.tsx';
+import { AnalysisPackagePanel } from './AnalysisPackagePanel.tsx';
 import { PriorityBriefPanel } from './PriorityBrief.tsx';
 import { SimulationLink } from './SimulationLink.tsx';
 import { useDeliverables, useFieldDrafts, useProjTransient, useProjUi } from './stores.ts';
@@ -297,6 +298,7 @@ export function DeliverablesScreen() {
       {step === 'deliverable' && <RequirementLedgerPanel ctx={ctx} />}
       {step === 'deliverable' && <ChangeLogPanel ctx={ctx} />}
       {step === 'deliverable' && <PaybackCriterion />}
+      <AnalysisPackagePanel step={step} ctx={ctx} />
 
       <Panel title={t('dlv.screen.inputs')} testId="dlv-inputs" className="dlv-inputs">
         <ul className="dlv-input-list">

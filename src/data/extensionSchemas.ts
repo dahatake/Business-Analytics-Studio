@@ -561,3 +561,232 @@ export const ImportDraftsExtension = z.object({
   }).passthrough()),
 }).passthrough();
 export type ImportDraftsExtension = z.infer<typeof ImportDraftsExtension>;
+
+/**
+ * FR-401 / FR-402: what a business analysis decision package needs and the other extensions do not hold (the research
+ * report "業務分析ドキュメント_シナリオ別調査レポート", sections 3, 6 and the Business Process Inventory items). All
+ * optional, roles only (never personal names). Always internal. Every item cites its sources (pack) or names the
+ * person who wrote it in the app (`by`, `at`; FR-402); an item with neither is dropped.
+ * - capabilities: the business capability map (CAP): what differentiates and what is standard, the current and target
+ *   maturity and the importance (the Capability Heatmap), and the processes and issues each capability concerns.
+ * - processes: the Process Inventory attributes of a workflow stage (PRC) that the process map does not draw.
+ * - risks: the risk and control matrix (RSK): likelihood × impact, controls with their test, owner role and residual risk.
+ * - decisions: the decisions the package must support: the question, the deciding role, the due date and the options.
+ * - journeys (FR-402): customer journeys and their stages (touchpoints, emotion, pain points, moments of truth) linked
+ *   to the back-office steps, issues and user voices behind them (Service Blueprint).
+ * - stakeholders (FR-402): the groups the change affects, their size, impact and influence and their ADKAR scores.
+ * - processMining (FR-402): the aggregate of an event log (cases, variants, transitions, conformance, rework), either
+ *   from a process mining report in the material or computed in the app from an imported log. Never raw events.
+ */
+export const RISK_CATEGORIES = ['strategic', 'operational', 'financial', 'legal', 'safety', 'privacy', 'security', 'ai'] as const;
+export type RiskCategory = (typeof RISK_CATEGORIES)[number];
+export const CONTROL_TYPES = ['preventive', 'detective', 'corrective'] as const;
+export const CAPABILITY_ROLES = ['differentiating', 'standard'] as const;
+/** The report's order of options: remove the work, consolidate, standardise, automate with rules, AI, source out. */
+export const TRANSFORM_OPTIONS = ['eliminate', 'consolidate', 'standardize', 'automate', 'ai', 'outsource'] as const;
+export type TransformOption = (typeof TRANSFORM_OPTIONS)[number];
+export const CONFIDENCE_LEVELS = ['high', 'medium', 'low'] as const;
+export const DECISION_STATUSES = ['open', 'decided'] as const;
+/** Prosci ADKAR, in the order a person goes through it. */
+export const ADKAR = ['awareness', 'desire', 'knowledge', 'ability', 'reinforcement'] as const;
+export type AdkarElement = (typeof ADKAR)[number];
+
+const BaSourceIds = z.array(z.string().min(1)).default([]);
+const BaRating = z.number().int().min(1).max(5);
+const BaIds = z.array(z.string().min(1)).optional();
+/** FR-402: written in the app by a person (the label of the role or name they gave in settings) and when. */
+const BaEdited = { by: z.string().min(1).optional(), at: z.string().min(1).optional() };
+const Count = z.number().int().nonnegative();
+/** A mean of 1–5 answers, so it may have decimals. */
+const AdkarScore = z.number().min(1).max(5);
+
+export const ProcessMiningSchema = z.object({
+  /** eventLog = computed in the app from an imported log; report = taken from a process mining report. */
+  origin: z.enum(['eventLog', 'report']).optional(),
+  system: z.string().optional(),
+  fileName: z.string().optional(),
+  /** SHA-256 of the imported file, so the same log can be shown to give the same result. */
+  fileHash: z.string().optional(),
+  periodStart: z.string().optional(),
+  periodEnd: z.string().optional(),
+  cases: Count,
+  events: Count,
+  readiness: z.object({
+    rows: Count, missingCase: Count, missingActivity: Count, missingTimestamp: Count, badTimestamp: Count, duplicates: Count,
+    resources: Count.optional(),
+  }).passthrough().optional(),
+  activities: z.array(z.object({ name: z.string().min(1), stageId: z.string().min(1).optional(), count: Count, cases: Count.optional() }).passthrough()).default([]),
+  variants: z.array(z.object({ activities: z.array(z.string()), cases: Count, medianHours: z.number().nonnegative().optional() }).passthrough()).default([]),
+  transitions: z.array(z.object({ from: z.string(), to: z.string(), count: Count, medianHours: z.number().nonnegative().optional(), p90Hours: z.number().nonnegative().optional() }).passthrough()).optional(),
+  throughputMedianHours: z.number().nonnegative().optional(),
+  throughputP90Hours: z.number().nonnegative().optional(),
+  reworkPct: z.number().min(0).max(100).optional(),
+  reworkActivities: z.array(z.object({ name: z.string(), cases: Count }).passthrough()).optional(),
+  conformancePct: z.number().min(0).max(100).optional(),
+  deviations: z.array(z.object({ from: z.string(), to: z.string(), cases: Count }).passthrough()).optional(),
+  /** Per workflow step (activities mapped to it): cases that reached it, events, median wait before it (hours). */
+  stages: z.array(z.object({ stageId: z.string().min(1), cases: Count, events: Count, medianWaitHours: z.number().nonnegative().optional() }).passthrough()).optional(),
+  sourceIds: BaSourceIds,
+  ...BaEdited,
+}).passthrough();
+export type ProcessMining = z.infer<typeof ProcessMiningSchema>;
+
+export const BusinessAnalysisExtension = z.object({
+  capabilities: z.array(z.object({
+    id: z.string().min(1),
+    name: LocalizableSchema,
+    parentId: z.string().min(1).optional(),
+    level: z.number().int().min(1).max(3).optional(),
+    role: z.enum(CAPABILITY_ROLES).optional(),
+    /** 1 (ad hoc) to 5 (optimised), as the material rates it. */
+    maturity: BaRating.optional(),
+    /** FR-402: the maturity the strategy needs, 1 to 5. */
+    targetMaturity: BaRating.optional(),
+    /** 1 (low) to 5 (critical) for the strategy, as the material rates it. */
+    importance: BaRating.optional(),
+    stageIds: BaIds,
+    issueIds: BaIds,
+    sourceIds: BaSourceIds,
+    ...BaEdited,
+  }).passthrough()).optional(),
+  processes: z.array(z.object({
+    stageId: z.string().min(1),
+    pcfId: z.string().min(1).optional(),
+    ownerRole: LocalizableSchema.optional(),
+    approverRole: LocalizableSchema.optional(),
+    frequency: LocalizableSchema.optional(),
+    seasonality: LocalizableSchema.optional(),
+    exceptionRatePct: z.number().min(0).max(100).optional(),
+    errorRatePct: z.number().min(0).max(100).optional(),
+    systems: z.array(LocalizableSchema).optional(),
+    issueIds: BaIds,
+    options: z.array(z.enum(TRANSFORM_OPTIONS)).optional(),
+    riskCategories: z.array(z.enum(RISK_CATEGORIES)).optional(),
+    confirmation: z.object({ by: z.string().min(1), at: z.iso.date(), confidence: z.enum(CONFIDENCE_LEVELS) }).optional(),
+    sourceIds: BaSourceIds,
+    ...BaEdited,
+  }).passthrough()).optional(),
+  risks: z.array(z.object({
+    id: z.string().min(1),
+    title: LocalizableSchema,
+    category: z.enum(RISK_CATEGORIES),
+    /** As the material rates it; absent = not rated yet (never estimated). */
+    likelihood: BaRating.optional(),
+    impact: BaRating.optional(),
+    ownerRole: LocalizableSchema.optional(),
+    controls: z.array(z.object({
+      name: LocalizableSchema,
+      type: z.enum(CONTROL_TYPES).optional(),
+      test: LocalizableSchema.optional(),
+      ownerRole: LocalizableSchema.optional(),
+    }).passthrough()).default([]),
+    /** Risk left after the controls, 1 (low) to 5 (critical). */
+    residual: BaRating.optional(),
+    stageIds: BaIds,
+    solutionIds: BaIds,
+    issueIds: BaIds,
+    sourceIds: BaSourceIds,
+    ...BaEdited,
+  }).passthrough()).optional(),
+  decisions: z.array(z.object({
+    id: z.string().min(1),
+    question: LocalizableSchema,
+    deciderRole: LocalizableSchema,
+    due: z.iso.date().optional(),
+    options: z.array(LocalizableSchema).optional(),
+    status: z.enum(DECISION_STATUSES),
+    outcome: LocalizableSchema.optional(),
+    sourceIds: BaSourceIds,
+    ...BaEdited,
+  }).passthrough()).optional(),
+  journeys: z.array(z.object({
+    id: z.string().min(1),
+    name: LocalizableSchema,
+    persona: LocalizableSchema.optional(),
+    stages: z.array(z.object({
+      id: z.string().min(1),
+      name: LocalizableSchema,
+      customerAction: LocalizableSchema.optional(),
+      touchpoints: z.array(LocalizableSchema).optional(),
+      channel: LocalizableSchema.optional(),
+      /** The customer's feeling at this stage: −2 (very negative) to +2 (very positive), as research states it. */
+      emotion: z.number().int().min(-2).max(2).optional(),
+      painPoints: z.array(LocalizableSchema).optional(),
+      /** A moment that decides whether the customer stays (Carlzon's Moments of Truth). */
+      momentOfTruth: z.boolean().optional(),
+      /** Back-office workflow steps behind this stage (the line of visibility of a Service Blueprint). */
+      stageIds: BaIds,
+      issueIds: BaIds,
+      /** extensions.requirementEvidence items (inquiries, complaints, feedback) heard at this stage. */
+      evidenceIds: BaIds,
+      kpiIds: BaIds,
+    }).passthrough()).default([]),
+    sourceIds: BaSourceIds,
+    ...BaEdited,
+  }).passthrough()).optional(),
+  stakeholders: z.array(z.object({
+    id: z.string().min(1),
+    group: LocalizableSchema,
+    size: Count.optional(),
+    /** How much the change alters this group's work, 1 to 5 (Change Impact Assessment). */
+    impact: BaRating.optional(),
+    influence: BaRating.optional(),
+    sponsorRole: LocalizableSchema.optional(),
+    /** Mean ADKAR scores, 1 to 5 each (Prosci). */
+    adkar: z.object(Object.fromEntries(ADKAR.map((k) => [k, AdkarScore.optional()])) as Record<AdkarElement, z.ZodOptional<typeof AdkarScore>>).optional(),
+    respondents: Count.optional(),
+    surveyedAt: z.string().optional(),
+    sourceIds: BaSourceIds,
+    ...BaEdited,
+  }).passthrough()).optional(),
+  processMining: ProcessMiningSchema.optional(),
+}).passthrough();
+export type BusinessAnalysisExtension = z.infer<typeof BusinessAnalysisExtension>;
+export const BA_LISTS = ['capabilities', 'processes', 'risks', 'decisions', 'journeys', 'stakeholders'] as const;
+export type BaList = (typeof BA_LISTS)[number];
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const hasBasis = (x: Record<string, unknown>) => (Array.isArray(x.sourceIds) && x.sourceIds.length > 0) || (typeof x.by === 'string' && x.by.trim() !== '');
+
+/**
+ * Reads generated, imported or edited business analysis data defensively: an item that does not parse on its own is
+ * dropped, references (sources, stages, issues, solutions, user voices, a parent capability) that point nowhere are
+ * removed from the item that kept them, and an item left without a valid source or a person who wrote it is dropped.
+ * Null when nothing valid is left.
+ */
+export function sanitizeBusinessAnalysis(raw: unknown, known: { sourceIds?: Set<string>; stageIds?: Set<string>; issueIds?: Set<string>; solutionIds?: Set<string>; evidenceIds?: Set<string>; kpiIds?: Set<string> } = {}): BusinessAnalysisExtension | null {
+  if (!isRecord(raw)) return null;
+  const keep = (ids: unknown, set: Set<string> | undefined) => (Array.isArray(ids) ? [...new Set(ids.filter((s): s is string => typeof s === 'string' && (!set || set.has(s))))] : ids);
+  const refs = (x: Record<string, unknown>) => {
+    for (const [field, set] of [['stageIds', known.stageIds], ['issueIds', known.issueIds], ['solutionIds', known.solutionIds], ['evidenceIds', known.evidenceIds], ['kpiIds', known.kpiIds]] as const) if (field in x) x[field] = keep(x[field], set);
+  };
+  const shape = BusinessAnalysisExtension.shape;
+  const clean = (key: BaList) => {
+    const used = new Set<string>();
+    return (Array.isArray(raw[key]) ? raw[key] as unknown[] : []).filter(isRecord).flatMap((item) => {
+      const x: Record<string, unknown> = { ...item, sourceIds: keep(item.sourceIds ?? [], known.sourceIds) };
+      refs(x);
+      if (key === 'journeys' && Array.isArray(x.stages)) x.stages = x.stages.filter(isRecord).map((st) => { const y = { ...st }; refs(y); return y; });
+      if (key === 'processes' && known.stageIds && typeof x.stageId === 'string' && !known.stageIds.has(x.stageId)) return [];
+      const id = key === 'processes' ? String(x.stageId) : String(x.id);
+      if (used.has(id) || !hasBasis(x)) return [];
+      if (!shape[key].safeParse([x]).success) return [];
+      used.add(id);
+      return [x];
+    });
+  };
+  const lists = Object.fromEntries(BA_LISTS.map((k) => [k, clean(k)])) as Record<BaList, Record<string, unknown>[]>;
+  const capIds = new Set(lists.capabilities.map((c) => String(c.id)));
+  for (const c of lists.capabilities) if (typeof c.parentId === 'string' && !capIds.has(c.parentId)) delete c.parentId;
+  let processMining: Record<string, unknown> | undefined;
+  if (isRecord(raw.processMining)) {
+    const m: Record<string, unknown> = { ...raw.processMining, sourceIds: keep(raw.processMining.sourceIds ?? [], known.sourceIds) };
+    if (Array.isArray(m.activities) && known.stageIds) m.activities = m.activities.filter(isRecord).map((a) => (typeof a.stageId === 'string' && !known.stageIds!.has(a.stageId) ? (({ stageId: _d, ...rest }) => rest)(a) : a));
+    if (hasBasis(m) && ProcessMiningSchema.safeParse(m).success) processMining = m;
+  }
+  const { processMining: _old, ...rest } = raw;
+  const out = { ...rest, ...lists, ...(processMining ? { processMining } : {}) };
+  if (BA_LISTS.every((k) => !lists[k].length) && !processMining) return null;
+  const parsed = BusinessAnalysisExtension.safeParse(out);
+  return parsed.success ? parsed.data : null;
+}

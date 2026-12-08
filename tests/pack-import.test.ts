@@ -858,8 +858,12 @@ describe('the Microsoft 365 Copilot prompt stays in step with the schema', () =>
     expect(text).toContain('missingFields');
   });
 
-  it.each(['ja', 'en'] as const)('%s prompt asks for every property of docs/pack.schema.json except the declared decorative exclusions', (lang) => {
-    const text = sections[lang];
+  it.each(['ja', 'en'] as const)('%s prompts ask for every property of docs/pack.schema.json except the declared decorative exclusions', (lang) => {
+    // FR-401: prompt 3 (the business analysis supplement, sent next in the same chat) asks for extensions.businessAnalysis.
+    const supplement = promptSection(doc, lang, 'supplement');
+    expect(supplement.length).toBeGreaterThan(1000);
+    expect(supplement.length).toBeLessThan(8000);
+    const text = `${sections[lang]}\n${supplement}`;
     const schema: unknown = JSON.parse(readFileSync(resolve(process.cwd(), 'docs/pack.schema.json'), 'utf8'));
     const names = new Set<string>();
     const walk = (node: unknown): void => {

@@ -1,0 +1,874 @@
+{
+  "packId": "sample-finance",
+  "company": {
+    "name": {
+      "ja": "あおば金融サービス（架空）",
+      "en": "Aoba Financial Services (fictional)"
+    },
+    "industry": {
+      "ja": "金融業",
+      "en": "Financial services"
+    }
+  },
+  "isSample": true,
+  "regions": [
+    {
+      "id": "region-kanto",
+      "name": {
+        "ja": "関東",
+        "en": "Kanto"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "world": "digital",
+      "type": "data",
+      "kind": "source",
+      "id": "src-scenario",
+      "name": {
+        "ja": "架空のデモシナリオ",
+        "en": "Fictional demo scenario"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "publisher": {
+        "ja": "Business Analytics Studio（サンプル）",
+        "en": "Business Analytics Studio (sample)"
+      },
+      "publishedDate": "2026-11-20"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "site",
+      "id": "site-hq",
+      "name": {
+        "ja": "東京業務センター",
+        "en": "Tokyo operations center"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "site",
+      "role": "office",
+      "lat": 35.681,
+      "lon": 139.767
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "person",
+      "id": "person-owner",
+      "name": {
+        "ja": "融資審査部",
+        "en": "Lending operations"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "person",
+      "role": {
+        "ja": "融資審査部",
+        "en": "Lending operations"
+      },
+      "siteId": "site-hq"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "customer",
+      "id": "customer-demo",
+      "name": {
+        "ja": "地域の中小企業（架空）",
+        "en": "Local small businesses (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "organization",
+      "industry": {
+        "ja": "中小企業",
+        "en": "Small businesses"
+      },
+      "regionId": "region-kanto",
+      "illustration": {
+        "motif": "car",
+        "hue": 210
+      }
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "supplier",
+      "id": "supplier-demo",
+      "name": {
+        "ja": "しらべ情報サービス（架空）",
+        "en": "Shirabe Information Services (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "organization",
+      "regionId": "region-kanto"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "product",
+      "id": "product-service",
+      "name": {
+        "ja": "中小企業向け融資サービス",
+        "en": "Small-business lending service"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "thing",
+      "category": {
+        "ja": "金融業",
+        "en": "Financial services"
+      },
+      "siteId": "site-hq",
+      "illustration": {
+        "motif": "gear",
+        "hue": 180
+      }
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "deal",
+      "id": "deal-demo",
+      "name": {
+        "ja": "中小企業向け融資サービス",
+        "en": "Small-business lending service"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "customerId": "customer-demo",
+      "productIds": [
+        "product-service"
+      ],
+      "ownerId": "person-owner",
+      "stage": "won",
+      "valueJpy": 1000000,
+      "closeDate": "2026-11-01"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "deliverable",
+      "id": "deliverable-demo",
+      "name": {
+        "ja": "契約・融資記録",
+        "en": "Contract and disbursement record"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "thing",
+      "dealId": "deal-demo",
+      "dueDate": "2026-11-30",
+      "status": "inProgress"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "cause",
+      "id": "cause-1",
+      "name": {
+        "ja": "書類の不足確認が担当者間のメールに依存する",
+        "en": "Missing-document checks rely on email between staff"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "issue",
+      "id": "issue-1",
+      "name": {
+        "ja": "融資申込の処理に時間がかかる",
+        "en": "Loan applications take too long"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "impact": 4,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-1"
+      ],
+      "kpiIds": [
+        "kpi-1"
+      ]
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "kpi",
+      "id": "kpi-1",
+      "name": {
+        "ja": "申込から判断までの日数",
+        "en": "Days from application to decision"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "metric",
+      "unit": {
+        "ja": "日",
+        "en": "days"
+      },
+      "baseline": 12,
+      "current": 12,
+      "target": 7,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026年11月（架空）",
+        "en": "November 2026 (fictional)"
+      },
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "solution",
+      "id": "solution-1",
+      "name": {
+        "ja": "申込書類のチェックと進捗共有",
+        "en": "Document checklist and shared application progress"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "system",
+      "issueIds": [
+        "issue-1"
+      ],
+      "kpiIds": [
+        "kpi-1"
+      ],
+      "msProducts": []
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "initiative",
+      "id": "initiative-1",
+      "name": {
+        "ja": "申込書類のチェックと進捗共有",
+        "en": "Document checklist and shared application progress"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "operation",
+      "solutionId": "solution-1",
+      "start": "2026-12-01",
+      "end": "2027-03-31",
+      "progress": 0,
+      "dependsOn": [],
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "cause",
+      "id": "cause-2",
+      "name": {
+        "ja": "受付時の確認項目が統一されていない",
+        "en": "Intake checks are inconsistent"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "issue",
+      "id": "issue-2",
+      "name": {
+        "ja": "書類の差戻しが多い",
+        "en": "Frequent document returns"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "impact": 4,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-2"
+      ],
+      "kpiIds": [
+        "kpi-2"
+      ]
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "kpi",
+      "id": "kpi-2",
+      "name": {
+        "ja": "書類差戻し率",
+        "en": "Document return rate"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "metric",
+      "unit": {
+        "ja": "%",
+        "en": "%"
+      },
+      "baseline": 25,
+      "current": 25,
+      "target": 12,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026年11月（架空）",
+        "en": "November 2026 (fictional)"
+      },
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "solution",
+      "id": "solution-2",
+      "name": {
+        "ja": "受付時の確認項目の標準化",
+        "en": "Standardize intake checks"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "system",
+      "issueIds": [
+        "issue-2"
+      ],
+      "kpiIds": [
+        "kpi-2"
+      ],
+      "msProducts": []
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "initiative",
+      "id": "initiative-2",
+      "name": {
+        "ja": "受付時の確認項目の標準化",
+        "en": "Standardize intake checks"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "operation",
+      "solutionId": "solution-2",
+      "start": "2026-12-01",
+      "end": "2027-03-31",
+      "progress": 0,
+      "dependsOn": [],
+      "ownerId": "person-owner"
+    }
+  ],
+  "flows": [],
+  "extensions": {
+    "ops": {
+      "preset": "finance"
+    },
+    "workflow": {
+      "title": {
+        "ja": "融資申込から審査・実行まで",
+        "en": "Loan application through review and disbursement"
+      },
+      "draftNote": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "parties": [
+        {
+          "id": "party-customer",
+          "name": {
+            "ja": "地域の中小企業（架空）",
+            "en": "Local small businesses (fictional)"
+          },
+          "side": "external",
+          "kind": "customer",
+          "entityId": "customer-demo",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "party-team",
+          "name": {
+            "ja": "融資審査部",
+            "en": "Lending operations"
+          },
+          "side": "internal",
+          "kind": "department",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "party-supplier",
+          "name": {
+            "ja": "しらべ情報サービス（架空）",
+            "en": "Shirabe Information Services (fictional)"
+          },
+          "side": "external",
+          "kind": "supplier",
+          "entityId": "supplier-demo",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "id": "stage-1",
+          "name": {
+            "ja": "融資申込を受け付ける",
+            "en": "Receive loan application"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "融資申込",
+              "en": "Loan application"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "融資申込を受け付ける",
+              "en": "Receive loan application"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "申込情報",
+              "en": "Application information"
+            }
+          ],
+          "next": [
+            "stage-2"
+          ],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 4,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "申込書類のチェックと進捗共有",
+              "en": "Document checklist and shared application progress"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-2",
+          "name": {
+            "ja": "必要書類を確認する",
+            "en": "Check required documents"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "申込情報",
+              "en": "Application information"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "必要書類を確認する",
+              "en": "Check required documents"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "確認済み書類",
+              "en": "Verified documents"
+            }
+          ],
+          "next": [
+            "stage-3"
+          ],
+          "asIs": {
+            "touchMinutes": 60,
+            "waitHours": 12,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "受付時の確認項目の標準化",
+              "en": "Standardize intake checks"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-3",
+          "name": {
+            "ja": "人が審査・承認する",
+            "en": "Review and approve with human oversight"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "確認済み書類",
+              "en": "Verified documents"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "人が審査・承認する",
+              "en": "Review and approve with human oversight"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "人による承認結果",
+              "en": "Human approval decision"
+            }
+          ],
+          "next": [
+            "stage-4"
+          ],
+          "asIs": {
+            "touchMinutes": 90,
+            "waitHours": 24,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "申込書類のチェックと進捗共有",
+              "en": "Document checklist and shared application progress"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-4",
+          "name": {
+            "ja": "契約・融資を実行する",
+            "en": "Execute contract and disburse"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "人による承認結果",
+              "en": "Human approval decision"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "契約・融資を実行する",
+              "en": "Execute contract and disburse"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "契約・融資記録",
+              "en": "Contract and disbursement record"
+            }
+          ],
+          "next": [],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 4,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "受付時の確認項目の標準化",
+              "en": "Standardize intake checks"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ]
+    },
+    "okr": {
+      "definitionStatus": "defined",
+      "kpis": [
+        {
+          "id": "kpi-1",
+          "name": {
+            "ja": "申込から判断までの日数",
+            "en": "Days from application to decision"
+          },
+          "current": "12",
+          "target": "7",
+          "unit": "日",
+          "period": "2026-11",
+          "owner": {
+            "ja": "融資審査部",
+            "en": "Lending operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "kpi-2",
+          "name": {
+            "ja": "書類差戻し率",
+            "en": "Document return rate"
+          },
+          "current": "25",
+          "target": "12",
+          "unit": "%",
+          "period": "2026-11",
+          "owner": {
+            "ja": "融資審査部",
+            "en": "Lending operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "objective-demo",
+          "objective": {
+            "ja": "融資申込から審査・実行まで",
+            "en": "Loan application through review and disbursement"
+          },
+          "owner": {
+            "ja": "融資審査部",
+            "en": "Lending operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ],
+          "keyResults": [
+            {
+              "text": {
+                "ja": "申込から判断までの日数",
+                "en": "Days from application to decision"
+              },
+              "target": "7",
+              "kpiId": "kpi-1"
+            },
+            {
+              "text": {
+                "ja": "書類差戻し率",
+                "en": "Document return rate"
+              },
+              "target": "12",
+              "kpiId": "kpi-2"
+            }
+          ]
+        }
+      ]
+    },
+    "dataCatalog": {
+      "items": [
+        {
+          "id": "data-1",
+          "name": "融資申込",
+          "description": "Loan application; fictional demo data",
+          "domain": "Financial services",
+          "owner": "Lending operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-2",
+          "name": "申込情報",
+          "description": "Application information; fictional demo data",
+          "domain": "Financial services",
+          "owner": "Lending operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-3",
+          "name": "確認済み書類",
+          "description": "Verified documents; fictional demo data",
+          "domain": "Financial services",
+          "owner": "Lending operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-4",
+          "name": "人による承認結果",
+          "description": "Human approval decision; fictional demo data",
+          "domain": "Financial services",
+          "owner": "Lending operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        }
+      ]
+    },
+    "businessAnalysis": {
+      "capabilities": [
+        {
+          "id": "capability-1",
+          "name": {
+            "ja": "申込書類のチェックと進捗共有",
+            "en": "Document checklist and shared application progress"
+          },
+          "issueIds": [
+            "issue-1"
+          ],
+          "stageIds": [
+            "stage-1"
+          ],
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "capability-2",
+          "name": {
+            "ja": "受付時の確認項目の標準化",
+            "en": "Standardize intake checks"
+          },
+          "issueIds": [
+            "issue-2"
+          ],
+          "stageIds": [
+            "stage-2"
+          ],
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ]
+    },
+    "aiPlatform": {
+      "capabilities": [],
+      "areas": []
+    },
+    "glossary": []
+  }
+}

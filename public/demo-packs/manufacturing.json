@@ -1,0 +1,5177 @@
+{
+  "packId": "sample-aozora-precision",
+  "company": {
+    "name": {
+      "ja": "青空精機（架空）",
+      "en": "Aozora Precision (fictional)"
+    },
+    "industry": {
+      "ja": "精密機械",
+      "en": "Precision machinery"
+    }
+  },
+  "isSample": true,
+  "regions": [
+    {
+      "id": "region-kanto",
+      "name": {
+        "ja": "関東",
+        "en": "Kanto"
+      }
+    },
+    {
+      "id": "region-chubu",
+      "name": {
+        "ja": "中部",
+        "en": "Chubu"
+      }
+    },
+    {
+      "id": "region-kansai",
+      "name": {
+        "ja": "関西",
+        "en": "Kansai"
+      }
+    },
+    {
+      "id": "region-kyushu",
+      "name": {
+        "ja": "九州",
+        "en": "Kyushu"
+      }
+    },
+    {
+      "id": "region-tohoku",
+      "name": {
+        "ja": "東北",
+        "en": "Tohoku"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "site",
+      "type": "site",
+      "id": "site-tokyo-hq",
+      "name": {
+        "ja": "東京本社",
+        "en": "Tokyo HQ"
+      },
+      "description": {
+        "ja": "経営・営業・設計の拠点。",
+        "en": "Head office for management, sales and design."
+      },
+      "role": "hq",
+      "lat": 35.681,
+      "lon": 139.767,
+      "capacityTPerMonth": 0
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "site",
+      "type": "site",
+      "id": "site-nagoya",
+      "name": {
+        "ja": "名古屋工場",
+        "en": "Nagoya Plant"
+      },
+      "description": {
+        "ja": "主力工場。サーボモーターと減速機を生産。",
+        "en": "Main plant producing servo motors and gearboxes."
+      },
+      "role": "plant",
+      "lat": 35.181,
+      "lon": 136.906,
+      "capacityTPerMonth": 520
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "site",
+      "type": "site",
+      "id": "site-kitakyushu",
+      "name": {
+        "ja": "北九州工場",
+        "en": "Kitakyushu Plant"
+      },
+      "description": {
+        "ja": "ベアリングと電磁弁の工場。",
+        "en": "Plant for bearings and solenoid valves."
+      },
+      "role": "plant",
+      "lat": 33.883,
+      "lon": 130.875,
+      "capacityTPerMonth": 380
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "site",
+      "type": "site",
+      "id": "site-sendai",
+      "name": {
+        "ja": "仙台工場",
+        "en": "Sendai Plant"
+      },
+      "description": {
+        "ja": "センサーと協働ロボットアームの工場。",
+        "en": "Plant for sensors and collaborative robot arms."
+      },
+      "role": "plant",
+      "lat": 38.268,
+      "lon": 140.869,
+      "capacityTPerMonth": 300
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "site",
+      "type": "site",
+      "id": "site-osaka-dc",
+      "name": {
+        "ja": "大阪物流センター",
+        "en": "Osaka Distribution Center"
+      },
+      "description": {
+        "ja": "西日本向けの出荷拠点。",
+        "en": "Shipping hub for western Japan."
+      },
+      "role": "dc",
+      "lat": 34.694,
+      "lon": 135.502,
+      "capacityTPerMonth": 650
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "site",
+      "type": "site",
+      "id": "site-yokohama-dc",
+      "name": {
+        "ja": "横浜物流センター",
+        "en": "Yokohama Distribution Center"
+      },
+      "description": {
+        "ja": "東日本向けの出荷拠点。",
+        "en": "Shipping hub for eastern Japan."
+      },
+      "role": "dc",
+      "lat": 35.444,
+      "lon": 139.638,
+      "capacityTPerMonth": 600
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-sato-yui",
+      "name": {
+        "ja": "佐藤 結衣",
+        "en": "Yui Sato"
+      },
+      "description": {
+        "ja": "需要予測モデルを担当。",
+        "en": "Owns the demand forecasting model."
+      },
+      "role": {
+        "ja": "データアナリスト",
+        "en": "Data Analyst"
+      },
+      "ageBand": "20s",
+      "gender": "female",
+      "siteId": "site-tokyo-hq",
+      "portrait": {
+        "skin": "light",
+        "hair": "long",
+        "hairColor": "black",
+        "glasses": false,
+        "beard": false,
+        "outfitHue": 210
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-tanaka-ren",
+      "name": {
+        "ja": "田中 蓮",
+        "en": "Ren Tanaka"
+      },
+      "description": {
+        "ja": "外観検査ラインの立ち上げ担当。",
+        "en": "Leads the visual inspection line start-up."
+      },
+      "role": {
+        "ja": "生産技術エンジニア",
+        "en": "Production Engineer"
+      },
+      "ageBand": "20s",
+      "gender": "male",
+      "siteId": "site-nagoya",
+      "portrait": {
+        "skin": "medium",
+        "hair": "crop",
+        "hairColor": "black",
+        "glasses": false,
+        "beard": false,
+        "outfitHue": 160
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-nakamura-aoi",
+      "name": {
+        "ja": "中村 葵",
+        "en": "Aoi Nakamura"
+      },
+      "description": {
+        "ja": "自動車・医療業界の主担当営業。",
+        "en": "Account lead for automotive and medical customers."
+      },
+      "role": {
+        "ja": "営業マネージャー",
+        "en": "Sales Manager"
+      },
+      "ageBand": "30s",
+      "gender": "female",
+      "siteId": "site-tokyo-hq",
+      "portrait": {
+        "skin": "light",
+        "hair": "bob",
+        "hairColor": "brown",
+        "glasses": true,
+        "beard": false,
+        "outfitHue": 330
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-kobayashi-kenta",
+      "name": {
+        "ja": "小林 健太",
+        "en": "Kenta Kobayashi"
+      },
+      "description": {
+        "ja": "エネルギー・電子業界の技術営業。",
+        "en": "Solutions engineer for energy and electronics."
+      },
+      "role": {
+        "ja": "セールスエンジニア",
+        "en": "Sales Engineer"
+      },
+      "ageBand": "30s",
+      "gender": "male",
+      "siteId": "site-tokyo-hq",
+      "portrait": {
+        "skin": "medium",
+        "hair": "short",
+        "hairColor": "black",
+        "glasses": false,
+        "beard": false,
+        "outfitHue": 25
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-ito-mariko",
+      "name": {
+        "ja": "伊藤 真理子",
+        "en": "Mariko Ito"
+      },
+      "description": {
+        "ja": "全社の品質指標の責任者。",
+        "en": "Accountable for company-wide quality metrics."
+      },
+      "role": {
+        "ja": "品質保証部長",
+        "en": "Head of Quality Assurance"
+      },
+      "ageBand": "40s",
+      "gender": "female",
+      "siteId": "site-nagoya",
+      "portrait": {
+        "skin": "light",
+        "hair": "bun",
+        "hairColor": "black",
+        "glasses": true,
+        "beard": false,
+        "outfitHue": 280
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-okafor-daniel",
+      "name": {
+        "ja": "ダニエル・オカフォー",
+        "en": "Daniel Okafor"
+      },
+      "description": {
+        "ja": "調達と物流の計画を統括。",
+        "en": "Runs procurement and logistics planning."
+      },
+      "role": {
+        "ja": "サプライチェーン部長",
+        "en": "Head of Supply Chain"
+      },
+      "ageBand": "40s",
+      "gender": "male",
+      "siteId": "site-yokohama-dc",
+      "portrait": {
+        "skin": "deep",
+        "hair": "crop",
+        "hairColor": "black",
+        "glasses": false,
+        "beard": true,
+        "outfitHue": 200
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-watanabe-keiko",
+      "name": {
+        "ja": "渡辺 恵子",
+        "en": "Keiko Watanabe"
+      },
+      "description": {
+        "ja": "請求・入金の業務改革を推進。",
+        "en": "Drives the invoicing and collections reform."
+      },
+      "role": {
+        "ja": "経理部長",
+        "en": "Head of Finance"
+      },
+      "ageBand": "50s",
+      "gender": "female",
+      "siteId": "site-tokyo-hq",
+      "portrait": {
+        "skin": "tan",
+        "hair": "bob",
+        "hairColor": "auburn",
+        "glasses": false,
+        "beard": false,
+        "outfitHue": 120
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-yamamoto-hiroshi",
+      "name": {
+        "ja": "山本 浩",
+        "en": "Hiroshi Yamamoto"
+      },
+      "description": {
+        "ja": "北九州工場の操業とエネルギー管理を統括。",
+        "en": "Runs operations and energy at Kitakyushu."
+      },
+      "role": {
+        "ja": "工場長",
+        "en": "Plant Manager"
+      },
+      "ageBand": "50s",
+      "gender": "male",
+      "siteId": "site-kitakyushu",
+      "portrait": {
+        "skin": "medium",
+        "hair": "receding",
+        "hairColor": "gray",
+        "glasses": true,
+        "beard": false,
+        "outfitHue": 45
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-suzuki-fumiko",
+      "name": {
+        "ja": "鈴木 文子",
+        "en": "Fumiko Suzuki"
+      },
+      "description": {
+        "ja": "熟練技能の継承プログラムを監修。",
+        "en": "Advises the skills-transfer program."
+      },
+      "role": {
+        "ja": "技術顧問",
+        "en": "Technical Advisor"
+      },
+      "ageBand": "60s",
+      "gender": "female",
+      "siteId": "site-sendai",
+      "portrait": {
+        "skin": "light",
+        "hair": "bun",
+        "hairColor": "white",
+        "glasses": true,
+        "beard": false,
+        "outfitHue": 260
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "person",
+      "type": "person",
+      "id": "person-kato-takeshi",
+      "name": {
+        "ja": "加藤 武",
+        "en": "Takeshi Kato"
+      },
+      "description": {
+        "ja": "DX 投資の最終判断者。",
+        "en": "Final decision maker for digital investments."
+      },
+      "role": {
+        "ja": "取締役 COO",
+        "en": "Director & COO"
+      },
+      "ageBand": "60s",
+      "gender": "male",
+      "siteId": "site-tokyo-hq",
+      "portrait": {
+        "skin": "tan",
+        "hair": "receding",
+        "hairColor": "white",
+        "glasses": false,
+        "beard": true,
+        "outfitHue": 220
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "customer",
+      "type": "organization",
+      "id": "cust-sakura-motors",
+      "name": {
+        "ja": "桜モーターズ",
+        "en": "Sakura Motors"
+      },
+      "description": {
+        "ja": "EV 駆動ユニットを量産する自動車メーカー。",
+        "en": "Automaker mass-producing EV drive units."
+      },
+      "industry": {
+        "ja": "自動車",
+        "en": "Automotive"
+      },
+      "regionId": "region-chubu",
+      "illustration": {
+        "motif": "car",
+        "hue": 350
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "customer",
+      "type": "organization",
+      "id": "cust-minato-medical",
+      "name": {
+        "ja": "みなと医療機器",
+        "en": "Minato Medical Devices"
+      },
+      "description": {
+        "ja": "画像診断装置のメーカー。",
+        "en": "Maker of diagnostic imaging systems."
+      },
+      "industry": {
+        "ja": "医療機器",
+        "en": "Medical devices"
+      },
+      "regionId": "region-kanto",
+      "illustration": {
+        "motif": "cross",
+        "hue": 200
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "customer",
+      "type": "organization",
+      "id": "cust-kaze-energy",
+      "name": {
+        "ja": "風力エナジー",
+        "en": "Kaze Wind Energy"
+      },
+      "description": {
+        "ja": "洋上風力発電の事業者。",
+        "en": "Offshore wind power operator."
+      },
+      "industry": {
+        "ja": "エネルギー",
+        "en": "Energy"
+      },
+      "regionId": "region-tohoku",
+      "illustration": {
+        "motif": "bolt",
+        "hue": 45
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "customer",
+      "type": "organization",
+      "id": "cust-hikari-electronics",
+      "name": {
+        "ja": "ひかり電子",
+        "en": "Hikari Electronics"
+      },
+      "description": {
+        "ja": "電子部品の実装受託企業。",
+        "en": "Electronics manufacturing services provider."
+      },
+      "industry": {
+        "ja": "電子部品",
+        "en": "Electronics"
+      },
+      "regionId": "region-kansai",
+      "illustration": {
+        "motif": "chip",
+        "hue": 270
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "customer",
+      "type": "organization",
+      "id": "cust-umi-foods",
+      "name": {
+        "ja": "うみ食品機械",
+        "en": "Umi Food Machinery"
+      },
+      "description": {
+        "ja": "食品加工機械のメーカー。",
+        "en": "Maker of food processing machinery."
+      },
+      "industry": {
+        "ja": "食品機械",
+        "en": "Food machinery"
+      },
+      "regionId": "region-kyushu",
+      "illustration": {
+        "motif": "leaf",
+        "hue": 140
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "customer",
+      "type": "organization",
+      "id": "cust-tsubasa-robotics",
+      "name": {
+        "ja": "つばさロボティクス",
+        "en": "Tsubasa Robotics"
+      },
+      "description": {
+        "ja": "物流ロボットのスタートアップ。",
+        "en": "Logistics robotics start-up."
+      },
+      "industry": {
+        "ja": "ロボティクス",
+        "en": "Robotics"
+      },
+      "regionId": "region-kanto",
+      "illustration": {
+        "motif": "robot",
+        "hue": 180
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "product",
+      "type": "thing",
+      "id": "prod-servo",
+      "name": {
+        "ja": "サーボモーター AX",
+        "en": "AX Servo Motor"
+      },
+      "description": {
+        "ja": "高トルク・低慣性のサーボモーター。",
+        "en": "High-torque, low-inertia servo motor."
+      },
+      "category": {
+        "ja": "駆動",
+        "en": "Motion"
+      },
+      "siteId": "site-nagoya",
+      "unitPriceJpy": 185000,
+      "illustration": {
+        "motif": "motor",
+        "hue": 210
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "product",
+      "type": "thing",
+      "id": "prod-gearbox",
+      "name": {
+        "ja": "精密減速機 GX",
+        "en": "GX Precision Gearbox"
+      },
+      "description": {
+        "ja": "バックラッシの小さい遊星減速機。",
+        "en": "Low-backlash planetary gearbox."
+      },
+      "category": {
+        "ja": "駆動",
+        "en": "Motion"
+      },
+      "siteId": "site-nagoya",
+      "unitPriceJpy": 142000,
+      "illustration": {
+        "motif": "gear",
+        "hue": 30
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "product",
+      "type": "thing",
+      "id": "prod-bearing",
+      "name": {
+        "ja": "大型ベアリング BR",
+        "en": "BR Large Bearing"
+      },
+      "description": {
+        "ja": "風車のピッチ制御向けベアリング。",
+        "en": "Bearing for wind-turbine pitch control."
+      },
+      "category": {
+        "ja": "機構",
+        "en": "Mechanical"
+      },
+      "siteId": "site-kitakyushu",
+      "unitPriceJpy": 960000,
+      "illustration": {
+        "motif": "bearing",
+        "hue": 190
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "product",
+      "type": "thing",
+      "id": "prod-valve",
+      "name": {
+        "ja": "衛生対応電磁弁 VL",
+        "en": "VL Hygienic Solenoid Valve"
+      },
+      "description": {
+        "ja": "洗浄しやすい構造の電磁弁。",
+        "en": "Solenoid valve designed for clean-in-place."
+      },
+      "category": {
+        "ja": "流体制御",
+        "en": "Fluid control"
+      },
+      "siteId": "site-kitakyushu",
+      "unitPriceJpy": 64000,
+      "illustration": {
+        "motif": "valve",
+        "hue": 160
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "product",
+      "type": "thing",
+      "id": "prod-sensor",
+      "name": {
+        "ja": "光学センサー OS",
+        "en": "OS Optical Sensor"
+      },
+      "description": {
+        "ja": "サブミクロンの位置検出センサー。",
+        "en": "Sub-micron position sensor."
+      },
+      "category": {
+        "ja": "センシング",
+        "en": "Sensing"
+      },
+      "siteId": "site-sendai",
+      "unitPriceJpy": 38000,
+      "illustration": {
+        "motif": "sensor",
+        "hue": 260
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "product",
+      "type": "thing",
+      "id": "prod-arm",
+      "name": {
+        "ja": "協働ロボットアーム CR",
+        "en": "CR Collaborative Arm"
+      },
+      "description": {
+        "ja": "人と並んで働ける 6 軸アーム。",
+        "en": "Six-axis arm that works next to people."
+      },
+      "category": {
+        "ja": "ロボット",
+        "en": "Robotics"
+      },
+      "siteId": "site-sendai",
+      "unitPriceJpy": 3200000,
+      "illustration": {
+        "motif": "arm",
+        "hue": 15
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-sakura-ev",
+      "name": {
+        "ja": "EV 駆動ユニット量産",
+        "en": "EV drive unit mass production"
+      },
+      "description": {
+        "ja": "サーボと減速機の 3 年供給契約。",
+        "en": "Three-year supply of servos and gearboxes."
+      },
+      "customerId": "cust-sakura-motors",
+      "productIds": [
+        "prod-servo",
+        "prod-gearbox"
+      ],
+      "ownerId": "person-nakamura-aoi",
+      "stage": "won",
+      "valueJpy": 186000000,
+      "closeDate": "2026-08-20"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-sakura-aftermarket",
+      "name": {
+        "ja": "保守部品の年間供給",
+        "en": "Annual spare-parts supply"
+      },
+      "description": {
+        "ja": "既存ラインの保守部品。",
+        "en": "Spare parts for existing lines."
+      },
+      "customerId": "cust-sakura-motors",
+      "productIds": [
+        "prod-bearing",
+        "prod-gearbox"
+      ],
+      "ownerId": "person-nakamura-aoi",
+      "stage": "delivered",
+      "valueJpy": 28000000,
+      "closeDate": "2026-04-10"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-minato-imaging",
+      "name": {
+        "ja": "画像診断装置向けセンサー",
+        "en": "Sensors for imaging systems"
+      },
+      "description": {
+        "ja": "CT 装置の位置検出用センサー。",
+        "en": "Position sensors for CT scanners."
+      },
+      "customerId": "cust-minato-medical",
+      "productIds": [
+        "prod-sensor"
+      ],
+      "ownerId": "person-nakamura-aoi",
+      "stage": "delivered",
+      "valueJpy": 64000000,
+      "closeDate": "2026-05-15"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-kaze-pitch",
+      "name": {
+        "ja": "ピッチ制御ベアリング",
+        "en": "Pitch-control bearings"
+      },
+      "description": {
+        "ja": "洋上風車 40 基分のベアリング。",
+        "en": "Bearings for 40 offshore turbines."
+      },
+      "customerId": "cust-kaze-energy",
+      "productIds": [
+        "prod-bearing"
+      ],
+      "ownerId": "person-kobayashi-kenta",
+      "stage": "negotiation",
+      "valueJpy": 120000000,
+      "closeDate": "2026-12-18"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-hikari-line",
+      "name": {
+        "ja": "実装ライン用電磁弁",
+        "en": "Valves for assembly lines"
+      },
+      "description": {
+        "ja": "新設ライン 6 本分の電磁弁。",
+        "en": "Valves for six new assembly lines."
+      },
+      "customerId": "cust-hikari-electronics",
+      "productIds": [
+        "prod-valve"
+      ],
+      "ownerId": "person-kobayashi-kenta",
+      "stage": "proposal",
+      "valueJpy": 42000000,
+      "closeDate": "2027-01-29"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-umi-hygiene",
+      "name": {
+        "ja": "衛生対応バルブ更新",
+        "en": "Hygienic valve upgrade"
+      },
+      "description": {
+        "ja": "食品ラインの弁とセンサーの更新。",
+        "en": "Valve and sensor upgrade for food lines."
+      },
+      "customerId": "cust-umi-foods",
+      "productIds": [
+        "prod-valve",
+        "prod-sensor"
+      ],
+      "ownerId": "person-nakamura-aoi",
+      "stage": "won",
+      "valueJpy": 38000000,
+      "closeDate": "2026-09-30"
+    },
+    {
+      "world": "real",
+      "classification": "internal",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "deal",
+      "type": "event",
+      "id": "deal-tsubasa-cobot",
+      "name": {
+        "ja": "協働アーム共同開発",
+        "en": "Co-developed collaborative arm"
+      },
+      "description": {
+        "ja": "共同開発の条件を交渉中（社外秘）。",
+        "en": "Co-development terms under negotiation (confidential)."
+      },
+      "customerId": "cust-tsubasa-robotics",
+      "productIds": [
+        "prod-arm",
+        "prod-servo"
+      ],
+      "ownerId": "person-kobayashi-kenta",
+      "stage": "lead",
+      "valueJpy": 210000000,
+      "closeDate": "2027-03-31"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "deliverable",
+      "type": "thing",
+      "id": "dlv-sakura-ev-proto",
+      "name": {
+        "ja": "試作ユニット 20 台",
+        "en": "20 prototype units"
+      },
+      "description": {
+        "ja": "量産前の評価用ユニット。",
+        "en": "Units for pre-production evaluation."
+      },
+      "dealId": "deal-sakura-ev",
+      "dueDate": "2026-10-15",
+      "status": "done"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "deliverable",
+      "type": "thing",
+      "id": "dlv-sakura-ev-mass",
+      "name": {
+        "ja": "量産初回ロット",
+        "en": "First mass-production lot"
+      },
+      "description": {
+        "ja": "初回 2,000 台分。",
+        "en": "First lot of 2,000 units."
+      },
+      "dealId": "deal-sakura-ev",
+      "dueDate": "2026-12-21",
+      "status": "inProgress"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "deliverable",
+      "type": "thing",
+      "id": "dlv-sakura-am",
+      "name": {
+        "ja": "保守部品セット",
+        "en": "Spare-parts kit"
+      },
+      "description": {
+        "ja": "年間保守部品の一括納入。",
+        "en": "Annual spare parts in one delivery."
+      },
+      "dealId": "deal-sakura-aftermarket",
+      "dueDate": "2026-05-20",
+      "status": "done"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "deliverable",
+      "type": "thing",
+      "id": "dlv-minato-sensor",
+      "name": {
+        "ja": "センサー 500 個",
+        "en": "500 sensors"
+      },
+      "description": {
+        "ja": "校正済みの光学センサー。",
+        "en": "Calibrated optical sensors."
+      },
+      "dealId": "deal-minato-imaging",
+      "dueDate": "2026-07-31",
+      "status": "done"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "deliverable",
+      "type": "thing",
+      "id": "dlv-umi-valve",
+      "name": {
+        "ja": "衛生弁 120 台",
+        "en": "120 hygienic valves"
+      },
+      "description": {
+        "ja": "2 回に分けて納入。",
+        "en": "Delivered in two batches."
+      },
+      "dealId": "deal-umi-hygiene",
+      "dueDate": "2026-11-30",
+      "status": "inProgress"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "deliverable",
+      "type": "thing",
+      "id": "dlv-kaze-sample",
+      "name": {
+        "ja": "評価用サンプル",
+        "en": "Evaluation samples"
+      },
+      "description": {
+        "ja": "塩害試験用のサンプル 4 個。",
+        "en": "Four samples for salt-spray testing."
+      },
+      "dealId": "deal-kaze-pitch",
+      "dueDate": "2026-11-20",
+      "status": "planned"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "invoice",
+      "type": "data",
+      "id": "inv-2026-064",
+      "name": {
+        "ja": "請求書 2026-064",
+        "en": "Invoice 2026-064"
+      },
+      "description": {
+        "ja": "保守部品セットの請求。支払期日を超過。",
+        "en": "Spare-parts kit. Past due."
+      },
+      "deliverableId": "dlv-sakura-am",
+      "amountJpy": 28000000,
+      "issuedDate": "2026-05-25",
+      "status": "overdue"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "invoice",
+      "type": "data",
+      "id": "inv-2026-087",
+      "name": {
+        "ja": "請求書 2026-087",
+        "en": "Invoice 2026-087"
+      },
+      "description": {
+        "ja": "センサー 500 個の請求。",
+        "en": "Invoice for 500 sensors."
+      },
+      "deliverableId": "dlv-minato-sensor",
+      "amountJpy": 64000000,
+      "issuedDate": "2026-08-05",
+      "status": "paid"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "invoice",
+      "type": "data",
+      "id": "inv-2026-101",
+      "name": {
+        "ja": "請求書 2026-101",
+        "en": "Invoice 2026-101"
+      },
+      "description": {
+        "ja": "試作ユニットの請求。",
+        "en": "Invoice for prototype units."
+      },
+      "deliverableId": "dlv-sakura-ev-proto",
+      "amountJpy": 46500000,
+      "issuedDate": "2026-10-20",
+      "status": "sent"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "invoice",
+      "type": "data",
+      "id": "inv-2026-109",
+      "name": {
+        "ja": "請求書 2026-109",
+        "en": "Invoice 2026-109"
+      },
+      "description": {
+        "ja": "衛生弁の前受け請求（第 1 回）。",
+        "en": "Advance invoice for valves (batch 1)."
+      },
+      "deliverableId": "dlv-umi-valve",
+      "amountJpy": 15200000,
+      "issuedDate": "2026-10-31",
+      "status": "sent"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "invoice",
+      "type": "data",
+      "id": "inv-2026-115",
+      "name": {
+        "ja": "請求書 2026-115",
+        "en": "Invoice 2026-115"
+      },
+      "description": {
+        "ja": "量産初回ロットの請求（下書き）。",
+        "en": "Draft invoice for the first mass lot."
+      },
+      "deliverableId": "dlv-sakura-ev-mass",
+      "amountJpy": 62000000,
+      "issuedDate": "2026-11-06",
+      "status": "draft"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "kind": "cause",
+      "type": "event",
+      "id": "cause-manual-scheduling",
+      "name": {
+        "ja": "表計算での手作業の生産計画",
+        "en": "Manual scheduling in spreadsheets"
+      },
+      "description": {
+        "ja": "計画の作成に 2 日かかり、変更に追従できない。",
+        "en": "Plans take two days and cannot follow changes."
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "kind": "cause",
+      "type": "event",
+      "id": "cause-siloed-inventory",
+      "name": {
+        "ja": "拠点ごとに分断された在庫情報",
+        "en": "Inventory data siloed by site"
+      },
+      "description": {
+        "ja": "他拠点の在庫を引き当てられない。",
+        "en": "Stock at other sites cannot be allocated."
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-annual-report"
+      ],
+      "kind": "cause",
+      "type": "event",
+      "id": "cause-manual-inspection",
+      "name": {
+        "ja": "目視検査のばらつき",
+        "en": "Inconsistent visual inspection"
+      },
+      "description": {
+        "ja": "検査員による判定差が大きい。",
+        "en": "Large variation between inspectors."
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-dx-survey"
+      ],
+      "kind": "cause",
+      "type": "event",
+      "id": "cause-no-energy-visibility",
+      "name": {
+        "ja": "設備別の電力が見えない",
+        "en": "No per-machine energy visibility"
+      },
+      "description": {
+        "ja": "電力は工場単位でしか計測していない。",
+        "en": "Power is metered only per plant."
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "kind": "cause",
+      "type": "event",
+      "id": "cause-paper-invoicing",
+      "name": {
+        "ja": "紙と PDF の請求処理",
+        "en": "Paper and PDF invoicing"
+      },
+      "description": {
+        "ja": "入金消込を手作業で行っている。",
+        "en": "Payment matching is manual."
+      }
+    },
+    {
+      "world": "real",
+      "classification": "internal",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "kind": "cause",
+      "type": "event",
+      "id": "cause-tacit-knowledge",
+      "name": {
+        "ja": "暗黙知に依存した段取り",
+        "en": "Set-up relies on tacit knowledge"
+      },
+      "description": {
+        "ja": "熟練者の退職で段取り時間が延びている。",
+        "en": "Retirements are lengthening set-up time."
+      }
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-annual-report"
+      ],
+      "kind": "issue",
+      "type": "event",
+      "id": "issue-lead-time",
+      "name": {
+        "ja": "受注から出荷までが長い",
+        "en": "Long order-to-ship lead time"
+      },
+      "description": {
+        "ja": "競合より 1 週間長く、失注の主因になっている。",
+        "en": "A week longer than competitors; main reason for lost deals."
+      },
+      "impact": 5,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-manual-scheduling",
+        "cause-siloed-inventory"
+      ],
+      "kpiIds": [
+        "kpi-lead-time",
+        "kpi-otd"
+      ]
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-annual-report"
+      ],
+      "kind": "issue",
+      "type": "event",
+      "id": "issue-quality",
+      "name": {
+        "ja": "初期不良率が高止まり",
+        "en": "Early-failure rate stays high"
+      },
+      "description": {
+        "ja": "医療・自動車向けで品質要求が上がっている。",
+        "en": "Quality demands are rising in medical and automotive."
+      },
+      "impact": 4,
+      "feasibility": 4,
+      "causeIds": [
+        "cause-manual-inspection"
+      ],
+      "kpiIds": [
+        "kpi-defect"
+      ]
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-dx-survey"
+      ],
+      "kind": "issue",
+      "type": "event",
+      "id": "issue-energy",
+      "name": {
+        "ja": "エネルギーコストの上昇",
+        "en": "Rising energy costs"
+      },
+      "description": {
+        "ja": "電力単価の上昇で利益率が 1.2 ポイント低下。",
+        "en": "Power prices cut margin by 1.2 points."
+      },
+      "impact": 3,
+      "feasibility": 4,
+      "causeIds": [
+        "cause-no-energy-visibility"
+      ],
+      "kpiIds": [
+        "kpi-co2"
+      ]
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "kind": "issue",
+      "type": "event",
+      "id": "issue-cash",
+      "name": {
+        "ja": "請求・入金の遅れ",
+        "en": "Slow invoicing and collection"
+      },
+      "description": {
+        "ja": "売掛金の回収に平均 61 日かかる（基準時点は 68 日。目標は 45 日）。",
+        "en": "Receivables take 61 days on average to collect (68 days at baseline; the target is 45)."
+      },
+      "impact": 3,
+      "feasibility": 5,
+      "causeIds": [
+        "cause-paper-invoicing"
+      ],
+      "kpiIds": [
+        "kpi-dso"
+      ]
+    },
+    {
+      "world": "real",
+      "classification": "internal",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "kind": "issue",
+      "type": "event",
+      "id": "issue-skills",
+      "name": {
+        "ja": "熟練技能の継承",
+        "en": "Transferring expert skills"
+      },
+      "description": {
+        "ja": "5 年で熟練者の 3 割が退職予定（社外秘）。",
+        "en": "30% of experts retire within five years (confidential)."
+      },
+      "impact": 4,
+      "feasibility": 2,
+      "causeIds": [
+        "cause-tacit-knowledge"
+      ],
+      "kpiIds": [
+        "kpi-engagement"
+      ]
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "solution",
+      "type": "system",
+      "id": "sol-demand-planning",
+      "name": {
+        "ja": "需要予測と生産計画の最適化",
+        "en": "Demand forecasting and production optimization"
+      },
+      "description": {
+        "ja": "受注・在庫を統合し、拠点横断で計画を最適化する。",
+        "en": "Unifies orders and stock to optimize plans across sites."
+      },
+      "issueIds": [
+        "issue-lead-time"
+      ],
+      "kpiIds": [
+        "kpi-lead-time",
+        "kpi-otd"
+      ],
+      "msProducts": [
+        "Microsoft Fabric",
+        "Azure Machine Learning",
+        "Power BI"
+      ],
+      "rung": "custom",
+      "rungReason": {
+        "ja": "業務をなくせない理由: 受注・在庫・生産の計画は出荷と在庫の判断に毎日使うため止められず、拠点ごとの計画様式の統一（単純化）だけでは拠点横断の最適化は解けない。既製の計画機能では予測の精度要件を満たせないため、データ基盤の上に予測モデルを作る。",
+        "en": "Why the work cannot be eliminated: Order, stock and production planning is used daily for shipping and stock decisions, so it cannot stop, and one planning format across sites (simplify) does not optimise across sites. Packaged planning does not meet the forecast accuracy needed, so a forecast model is built on the data platform."
+      },
+      "feasibility": 3,
+      "feasibilityReason": {
+        "ja": "データ統合と予測モデルの構築に時間がかかり、拠点の計画担当の協力が要る。",
+        "en": "Integrating data and building the model takes time and needs the site planners."
+      },
+      "costJpy": 48000000,
+      "annualBenefitJpy": 120000000
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "solution",
+      "type": "system",
+      "id": "sol-vision-inspection",
+      "name": {
+        "ja": "AI 外観検査",
+        "en": "AI visual inspection"
+      },
+      "description": {
+        "ja": "画像 AI で判定を標準化する。",
+        "en": "Standardizes judgments with image AI."
+      },
+      "issueIds": [
+        "issue-quality"
+      ],
+      "kpiIds": [
+        "kpi-defect"
+      ],
+      "msProducts": [
+        "Azure AI Vision",
+        "Azure IoT Operations"
+      ],
+      "rung": "lowcode",
+      "rungReason": {
+        "ja": "業務をなくせない理由: 外観検査は医療・自動車向けの品質要求があるためなくせず、判定基準の標準化（単純化）を前提に行っても目視のばらつきは残る。画像認識サービスを構成して判定を揃える。",
+        "en": "Why the work cannot be eliminated: Visual inspection is required by medical and automotive customers, so it cannot be eliminated; standardising the criteria (simplify) comes first but human variation remains. An image-recognition service is configured to standardise judgments."
+      },
+      "feasibility": 3,
+      "feasibilityReason": {
+        "ja": "良品・不良品の画像の収集とラインへの設置が必要。",
+        "en": "Needs images of good and bad parts and installation on the line."
+      },
+      "costJpy": 36000000,
+      "annualBenefitJpy": 85000000
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "solution",
+      "type": "model",
+      "id": "sol-energy-twin",
+      "name": {
+        "ja": "エネルギーのデジタルツイン",
+        "en": "Energy digital twin"
+      },
+      "description": {
+        "ja": "設備別の電力を可視化し、運転を最適化する。",
+        "en": "Visualizes per-machine power to optimize operation."
+      },
+      "issueIds": [
+        "issue-energy"
+      ],
+      "kpiIds": [
+        "kpi-co2"
+      ],
+      "msProducts": [
+        "Azure Digital Twins",
+        "Microsoft Fabric"
+      ],
+      "rung": "custom",
+      "rungReason": {
+        "ja": "業務をなくせない理由: 電力は生産に欠かせず止められない。設備別の電力が見えないこと（原因）は運用ルールや既製品だけでは解けないため、設備データからデジタルツインを作る。",
+        "en": "Why the work cannot be eliminated: Power is essential to production and cannot stop. The missing per-machine visibility (the cause) is not solved by rules or a packaged product alone, so a digital twin is built from machine data."
+      },
+      "feasibility": 2,
+      "feasibilityReason": {
+        "ja": "設備へのセンサー追加とモデル化が必要で、投資判断に時間がかかる。",
+        "en": "Needs sensors on machines and modelling; the investment decision takes time."
+      },
+      "costJpy": 22000000,
+      "annualBenefitJpy": 40000000
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "solution",
+      "type": "system",
+      "id": "sol-e-invoice",
+      "name": {
+        "ja": "請求の電子化と自動消込",
+        "en": "E-invoicing and auto-matching"
+      },
+      "description": {
+        "ja": "請求から入金消込までを自動化する。",
+        "en": "Automates invoicing through payment matching."
+      },
+      "issueIds": [
+        "issue-cash"
+      ],
+      "kpiIds": [
+        "kpi-dso"
+      ],
+      "msProducts": [
+        "Dynamics 365 Finance",
+        "Power Automate"
+      ],
+      "rung": "buy",
+      "rungReason": {
+        "ja": "業務をなくせない理由: 請求は契約上の義務でなくせないが、紙の請求（原因）と手作業の消込は既製の電子請求で置き換えられる。",
+        "en": "Why the work cannot be eliminated: Invoicing is a contractual duty and cannot be eliminated, but paper invoicing (the cause) and manual matching are replaced by packaged e-invoicing."
+      },
+      "feasibility": 4,
+      "feasibilityReason": {
+        "ja": "既製品の設定で始められ、取引先の電子受領の同意が主な条件。",
+        "en": "Starts with configuring a product; customer consent to e-invoices is the main condition."
+      },
+      "costJpy": 15000000,
+      "annualBenefitJpy": 30000000
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "solution",
+      "type": "operation",
+      "id": "sol-stop-parts-billing",
+      "name": {
+        "ja": "保守部品の都度請求をやめる",
+        "en": "Stop billing spare parts per shipment"
+      },
+      "description": {
+        "ja": "保守部品は出荷ごとの請求をやめ、年間保守契約の前払い一括請求にまとめる。",
+        "en": "Spare parts are no longer invoiced per shipment; they move into one prepaid invoice under the annual maintenance contract."
+      },
+      "issueIds": [
+        "issue-cash"
+      ],
+      "kpiIds": [
+        "kpi-dso"
+      ],
+      "msProducts": [],
+      "rung": "eliminate",
+      "rungReason": {
+        "ja": "成果物を使う人と判断: 取引先の買掛担当が支払いを、自社の経理が消込を判断する。保守部品の金額は年間契約で事前に決まっている。\n止めたら何が起きるか: 都度の請求書を止めても、年間契約の前払い請求が支払いの根拠になる（仮説）。\n法令・契約による義務: 適格請求書の交付義務は年 1 回の一括請求で満たせる。都度の発行を求める契約条項は見当たらない（仮説）。\n失敗需要（前工程の失敗で生じる業務）: 少額請求の照合違いと、その問い合わせ・督促が消込作業の多くを占める（仮説）。保守部品セットの請求 2026-064 は期日を超過している。\n重複（同じデータ・確認が他にあるか）: 出荷のたびに納品書と請求書を二重に作っている。\nなくす業務: 保守部品の都度請求書の発行、都度の入金消込、少額請求の督促\n確かめ方: 次回の契約更新で 1 社と 3 か月、保守部品を年間前払いにし、請求件数・消込時間・回収日数を前の 3 か月と比べる。",
+        "en": "Who uses the output, for which decision: The customer's payables clerk decides to pay; our accounting decides the matching. Spare-part amounts are fixed in advance by the annual contract.\nWhat happens if it stops: Without per-shipment invoices, the prepaid annual invoice is still the basis for payment (assumption).\nRequired by law or contract: The qualified-invoice duty is met by one invoice a year; no contract clause requiring per-shipment invoices was found (assumption).\nFailure demand (work caused by an earlier failure): Mismatched small invoices and the inquiries and reminders they cause are most of the matching work (assumption). Invoice 2026-064 for the spare-parts kit is past due.\nDuplication (the same data or check elsewhere): Every shipment produces both a delivery note and an invoice.\nWork removed: Per-shipment spare-part invoices, matching each payment, reminders for small invoices\nHow it is confirmed: At the next contract renewal, prepay spare parts with one customer for three months and compare invoice count, matching time and collection days with the previous three months."
+      },
+      "feasibility": 4,
+      "feasibilityReason": {
+        "ja": "契約の更新時に条件を変えるだけで始められ、システムの変更は要らない。取引先の前払いへの同意が条件。",
+        "en": "Starts by changing terms at contract renewal, with no system change; the customer must agree to prepay."
+      },
+      "costJpy": 2000000,
+      "annualBenefitJpy": 12000000
+    },
+    {
+      "world": "digital",
+      "classification": "internal",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "solution",
+      "type": "system",
+      "id": "sol-knowledge-copilot",
+      "name": {
+        "ja": "技能伝承 Copilot",
+        "en": "Skills-transfer Copilot"
+      },
+      "description": {
+        "ja": "作業記録と動画から手順を引き出せるようにする。",
+        "en": "Makes procedures searchable from logs and videos."
+      },
+      "issueIds": [
+        "issue-skills"
+      ],
+      "kpiIds": [
+        "kpi-engagement"
+      ],
+      "msProducts": [
+        "Microsoft 365 Copilot",
+        "Azure AI Search"
+      ],
+      "rung": "buy",
+      "rungReason": {
+        "ja": "業務をなくせない理由: 熟練者の作業はなくせず、手順書の標準化（単純化）だけでは暗黙知（原因）が残る。既製の Copilot で作業記録と動画から手順を引き出す。",
+        "en": "Why the work cannot be eliminated: Expert work cannot be eliminated, and standard procedures (simplify) leave the tacit knowledge (the cause). A packaged Copilot draws procedures from logs and videos."
+      },
+      "feasibility": 4,
+      "feasibilityReason": {
+        "ja": "既存の作業記録と動画を使って始められる。",
+        "en": "Starts from existing work logs and videos."
+      },
+      "costJpy": 18000000,
+      "annualBenefitJpy": 25000000
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-annual-report"
+      ],
+      "type": "metric",
+      "kind": "kpi",
+      "id": "kpi-lead-time",
+      "name": {
+        "ja": "受注〜出荷リードタイム",
+        "en": "Order-to-ship lead time"
+      },
+      "description": {
+        "ja": "受注から出荷までの平均日数。",
+        "en": "Average days from order to shipment."
+      },
+      "unit": {
+        "ja": "日",
+        "en": "days"
+      },
+      "baseline": 21,
+      "current": 16,
+      "target": 10,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026 年度（月次平均）",
+        "en": "FY2026 (monthly average)"
+      },
+      "ownerId": "person-okafor-daniel"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-annual-report"
+      ],
+      "type": "metric",
+      "kind": "kpi",
+      "id": "kpi-otd",
+      "name": {
+        "ja": "納期遵守率",
+        "en": "On-time delivery"
+      },
+      "description": {
+        "ja": "約束納期どおりに出荷した割合。",
+        "en": "Share of orders shipped by the promised date."
+      },
+      "unit": {
+        "ja": "%",
+        "en": "%"
+      },
+      "baseline": 82,
+      "current": 88,
+      "target": 95,
+      "direction": "increase",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026 年度（月次）",
+        "en": "FY2026 (monthly)"
+      },
+      "ownerId": "person-okafor-daniel"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-annual-report"
+      ],
+      "type": "metric",
+      "kind": "kpi",
+      "id": "kpi-defect",
+      "name": {
+        "ja": "初期不良率",
+        "en": "Early-failure rate"
+      },
+      "description": {
+        "ja": "出荷後 90 日以内の不良の割合。",
+        "en": "Failures within 90 days of shipment."
+      },
+      "unit": {
+        "ja": "ppm",
+        "en": "ppm"
+      },
+      "baseline": 850,
+      "current": 610,
+      "target": 300,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "直近 12 か月",
+        "en": "Trailing 12 months"
+      },
+      "ownerId": "person-ito-mariko"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-dx-survey"
+      ],
+      "type": "metric",
+      "kind": "kpi",
+      "id": "kpi-co2",
+      "name": {
+        "ja": "CO2 排出量",
+        "en": "CO2 emissions"
+      },
+      "description": {
+        "ja": "3 工場の Scope 1・2 の合計。",
+        "en": "Scope 1 and 2 across three plants."
+      },
+      "unit": {
+        "ja": "t-CO2/月",
+        "en": "t-CO2/month"
+      },
+      "baseline": 2400,
+      "current": 2210,
+      "target": 1900,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026 年度（月次）",
+        "en": "FY2026 (monthly)"
+      },
+      "ownerId": "person-yamamoto-hiroshi"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "type": "metric",
+      "kind": "kpi",
+      "id": "kpi-dso",
+      "name": {
+        "ja": "売掛金回収日数（DSO）",
+        "en": "Days sales outstanding (DSO)"
+      },
+      "description": {
+        "ja": "売上から入金までの平均日数。",
+        "en": "Average days from sale to cash."
+      },
+      "unit": {
+        "ja": "日",
+        "en": "days"
+      },
+      "baseline": 68,
+      "current": 61,
+      "target": 45,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "四半期",
+        "en": "Quarterly"
+      },
+      "ownerId": "person-watanabe-keiko"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-interview"
+      ],
+      "type": "metric",
+      "kind": "kpi",
+      "id": "kpi-engagement",
+      "name": {
+        "ja": "従業員エンゲージメント（eNPS）",
+        "en": "Employee engagement (eNPS)"
+      },
+      "description": {
+        "ja": "推奨者の割合から批判者の割合を引いた値（-100〜+100）。",
+        "en": "Promoters minus detractors (−100 to +100)."
+      },
+      "unit": {
+        "ja": "ポイント",
+        "en": "points"
+      },
+      "baseline": -12,
+      "current": -4,
+      "target": 10,
+      "direction": "increase",
+      "scale": "interval",
+      "period": {
+        "ja": "半期サーベイ",
+        "en": "Half-year survey"
+      },
+      "ownerId": "person-suzuki-fumiko"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-dp-pilot",
+      "name": {
+        "ja": "需要予測の PoC",
+        "en": "Demand forecasting PoC"
+      },
+      "description": {
+        "ja": "名古屋工場の 2 製品で予測精度を検証。",
+        "en": "Validate forecast accuracy for two products at Nagoya."
+      },
+      "solutionId": "sol-demand-planning",
+      "start": "2026-07-01",
+      "end": "2026-09-30",
+      "progress": 1,
+      "dependsOn": [],
+      "ownerId": "person-sato-yui"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-dp-rollout",
+      "name": {
+        "ja": "生産計画最適化の全工場展開",
+        "en": "Roll out planning optimization to all plants"
+      },
+      "description": {
+        "ja": "3 工場の計画を統合して最適化。",
+        "en": "Integrate and optimize plans of three plants."
+      },
+      "solutionId": "sol-demand-planning",
+      "start": "2026-10-01",
+      "end": "2027-03-31",
+      "progress": 0.25,
+      "dependsOn": [
+        "init-dp-pilot"
+      ],
+      "ownerId": "person-okafor-daniel"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-vi-pilot",
+      "name": {
+        "ja": "外観検査のパイロット",
+        "en": "Visual inspection pilot"
+      },
+      "description": {
+        "ja": "名古屋工場の 1 ラインで AI 判定を試行。",
+        "en": "Trial AI judgments on one Nagoya line."
+      },
+      "solutionId": "sol-vision-inspection",
+      "start": "2026-09-01",
+      "end": "2026-12-15",
+      "progress": 0.6,
+      "dependsOn": [],
+      "ownerId": "person-tanaka-ren"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-vi-rollout",
+      "name": {
+        "ja": "外観検査の横展開",
+        "en": "Scale visual inspection"
+      },
+      "description": {
+        "ja": "全 9 ラインへ展開。",
+        "en": "Expand to all nine lines."
+      },
+      "solutionId": "sol-vision-inspection",
+      "start": "2027-01-05",
+      "end": "2027-05-31",
+      "progress": 0,
+      "dependsOn": [
+        "init-vi-pilot"
+      ],
+      "ownerId": "person-ito-mariko"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-et-model",
+      "name": {
+        "ja": "エネルギーツインの構築",
+        "en": "Build the energy twin"
+      },
+      "description": {
+        "ja": "北九州工場の設備 120 台を接続。",
+        "en": "Connect 120 machines at Kitakyushu."
+      },
+      "solutionId": "sol-energy-twin",
+      "start": "2026-10-15",
+      "end": "2027-02-26",
+      "progress": 0.15,
+      "dependsOn": [],
+      "ownerId": "person-yamamoto-hiroshi"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-ei-launch",
+      "name": {
+        "ja": "電子請求の稼働",
+        "en": "Go live with e-invoicing"
+      },
+      "description": {
+        "ja": "主要 6 社から電子請求へ切り替え。",
+        "en": "Switch the top six customers to e-invoicing."
+      },
+      "solutionId": "sol-e-invoice",
+      "start": "2026-08-03",
+      "end": "2026-11-30",
+      "progress": 0.8,
+      "dependsOn": [],
+      "ownerId": "person-watanabe-keiko"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-sb-trial",
+      "name": {
+        "ja": "保守部品の都度請求を止める試行",
+        "en": "Trial of stopping per-shipment spare-part billing"
+      },
+      "description": {
+        "ja": "契約更新を迎えた 1 社と 2 か月、保守部品を年間前払いにし、請求件数・消込時間・回収日数を前の 2 か月と比べる。",
+        "en": "With one customer renewing its contract, prepay spare parts for two months and compare invoice count, matching time and collection days with the previous two months."
+      },
+      "solutionId": "sol-stop-parts-billing",
+      "start": "2026-10-01",
+      "end": "2026-11-30",
+      "progress": 0.7,
+      "dependsOn": [],
+      "ownerId": "person-watanabe-keiko"
+    },
+    {
+      "world": "real",
+      "classification": "internal",
+      "author": "sample",
+      "sourceIds": [
+        "src-demo-scenario"
+      ],
+      "kind": "initiative",
+      "type": "operation",
+      "id": "init-kc-pilot",
+      "name": {
+        "ja": "技能伝承 Copilot の試行",
+        "en": "Skills-transfer Copilot trial"
+      },
+      "description": {
+        "ja": "仙台工場の段取り作業で試行（社外秘）。",
+        "en": "Trial on set-up work at Sendai (confidential)."
+      },
+      "solutionId": "sol-knowledge-copilot",
+      "start": "2026-04-01",
+      "end": "2027-03-15",
+      "progress": 0.6,
+      "dependsOn": [],
+      "ownerId": "person-suzuki-fumiko"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "supplier",
+      "type": "organization",
+      "id": "sup-steel",
+      "name": {
+        "ja": "西日本鋼材",
+        "en": "West Japan Steel"
+      },
+      "description": {
+        "ja": "特殊鋼の主要調達先。",
+        "en": "Main source of specialty steel."
+      },
+      "regionId": "region-kyushu"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "supplier",
+      "type": "organization",
+      "id": "sup-electronics",
+      "name": {
+        "ja": "関東電子部品",
+        "en": "Kanto Electronic Parts"
+      },
+      "description": {
+        "ja": "制御基板とセンサー素子の調達先。",
+        "en": "Supplies control boards and sensor elements."
+      },
+      "regionId": "region-kanto"
+    },
+    {
+      "world": "real",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "supplier",
+      "type": "organization",
+      "id": "sup-resin",
+      "name": {
+        "ja": "近畿樹脂材料",
+        "en": "Kinki Resin Materials"
+      },
+      "description": {
+        "ja": "エンジニアリング樹脂の調達先。",
+        "en": "Supplies engineering plastics."
+      },
+      "regionId": "region-kansai"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "source",
+      "type": "data",
+      "id": "src-annual-report",
+      "name": {
+        "ja": "統合報告書 2025（サンプル）",
+        "en": "Integrated Report 2025 (sample)"
+      },
+      "description": {
+        "ja": "架空企業のサンプル資料。",
+        "en": "Sample document of the fictional company."
+      },
+      "publisher": {
+        "ja": "青空精機（架空）",
+        "en": "Aozora Precision (fictional)"
+      },
+      "publishedDate": "2026-06-30"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "source",
+      "type": "data",
+      "id": "src-dx-survey",
+      "name": {
+        "ja": "製造業 DX 実態調査（サンプル）",
+        "en": "Manufacturing DX survey (sample)"
+      },
+      "description": {
+        "ja": "デモ用に作成した架空の調査。",
+        "en": "Fictional survey made for the demo."
+      },
+      "publisher": {
+        "ja": "サンプル調査機関",
+        "en": "Sample Research Institute"
+      },
+      "publishedDate": "2026-03-31"
+    },
+    {
+      "world": "digital",
+      "classification": "internal",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "source",
+      "type": "data",
+      "id": "src-interview",
+      "name": {
+        "ja": "現場インタビュー記録",
+        "en": "Shop-floor interview notes"
+      },
+      "description": {
+        "ja": "2026 年 9 月の聞き取り（社外秘）。",
+        "en": "Interviews from September 2026 (confidential)."
+      },
+      "publisher": {
+        "ja": "青空精機 DX 推進室（架空）",
+        "en": "Aozora Precision DX Office (fictional)"
+      },
+      "publishedDate": "2026-09-26"
+    },
+    {
+      "world": "digital",
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "kind": "source",
+      "type": "data",
+      "id": "src-demo-scenario",
+      "name": {
+        "ja": "デモ用の架空シナリオ",
+        "en": "Fictional demo scenario"
+      },
+      "description": {
+        "ja": "拠点、取引、物流、施策の数値をデモ用に作成した架空の資料。実測値ではない。",
+        "en": "Fictional values for sites, transactions, logistics and initiatives, created for the demo; not measurements."
+      },
+      "publisher": {
+        "ja": "Business Analytics Studio（サンプル）",
+        "en": "Business Analytics Studio (sample)"
+      },
+      "publishedDate": "2026-11-20"
+    }
+  ],
+  "flows": [
+    {
+      "source": "sup-steel",
+      "target": "site-nagoya",
+      "valueT": 300,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-steel",
+      "target": "site-kitakyushu",
+      "valueT": 260,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-steel",
+      "target": "site-sendai",
+      "valueT": 100,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-electronics",
+      "target": "site-nagoya",
+      "valueT": 120,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-electronics",
+      "target": "site-kitakyushu",
+      "valueT": 40,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-electronics",
+      "target": "site-sendai",
+      "valueT": 70,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-resin",
+      "target": "site-nagoya",
+      "valueT": 100,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-resin",
+      "target": "site-kitakyushu",
+      "valueT": 60,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "sup-resin",
+      "target": "site-sendai",
+      "valueT": 50,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-nagoya",
+      "target": "site-yokohama-dc",
+      "valueT": 300,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-nagoya",
+      "target": "site-osaka-dc",
+      "valueT": 220,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-kitakyushu",
+      "target": "site-osaka-dc",
+      "valueT": 360,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-sendai",
+      "target": "site-yokohama-dc",
+      "valueT": 220,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-yokohama-dc",
+      "target": "region-kanto",
+      "valueT": 360,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-yokohama-dc",
+      "target": "region-tohoku",
+      "valueT": 120,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-yokohama-dc",
+      "target": "region-chubu",
+      "valueT": 40,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-osaka-dc",
+      "target": "region-chubu",
+      "valueT": 180,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-osaka-dc",
+      "target": "region-kansai",
+      "valueT": 260,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    },
+    {
+      "source": "site-osaka-dc",
+      "target": "region-kyushu",
+      "valueT": 140,
+      "sourceIds": [
+        "src-demo-scenario"
+      ]
+    }
+  ],
+  "optimization": {
+    "period": {
+      "ja": "2026 年 10 月（1 か月）",
+      "en": "October 2026 (one month)"
+    },
+    "sourceIds": [
+      "src-demo-scenario"
+    ],
+    "plants": [
+      {
+        "siteId": "site-nagoya",
+        "capacityT": 520,
+        "productionCostPerT": 182000,
+        "co2PerT": 1.9
+      },
+      {
+        "siteId": "site-kitakyushu",
+        "capacityT": 380,
+        "productionCostPerT": 171000,
+        "co2PerT": 2.3
+      },
+      {
+        "siteId": "site-sendai",
+        "capacityT": 300,
+        "productionCostPerT": 176000,
+        "co2PerT": 1.6
+      }
+    ],
+    "regionDemandT": [
+      360,
+      220,
+      260,
+      140,
+      120
+    ],
+    "transportCostPerT": [
+      [
+        9000,
+        3000,
+        6000,
+        14000,
+        15000
+      ],
+      [
+        18000,
+        12000,
+        8000,
+        2500,
+        24000
+      ],
+      [
+        8000,
+        14000,
+        17000,
+        26000,
+        2500
+      ]
+    ],
+    "leadTimeDays": [
+      [
+        2,
+        1,
+        1,
+        3,
+        3
+      ],
+      [
+        3,
+        2,
+        2,
+        1,
+        4
+      ],
+      [
+        1,
+        3,
+        3,
+        4,
+        1
+      ]
+    ],
+    "co2TransportPerT": [
+      [
+        0.108,
+        0.036,
+        0.072,
+        0.168,
+        0.18
+      ],
+      [
+        0.216,
+        0.144,
+        0.096,
+        0.03,
+        0.288
+      ],
+      [
+        0.096,
+        0.168,
+        0.204,
+        0.312,
+        0.03
+      ]
+    ],
+    "currentAllocation": [
+      [
+        300,
+        220,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        260,
+        100,
+        0
+      ],
+      [
+        60,
+        0,
+        0,
+        40,
+        120
+      ]
+    ]
+  },
+  "extensions": {
+    "dataCatalog": {
+      "items": [
+        {
+          "id": "order",
+          "name": "Order",
+          "description": "Fictional orders and deals",
+          "columns": [
+            "customerId",
+            "productIds",
+            "stage",
+            "valueJpy",
+            "closeDate"
+          ],
+          "domain": "Sales",
+          "owner": "Sales",
+          "provenance": "Fictional demo scenario",
+          "personalData": "None",
+          "updateFrequency": "Daily"
+        },
+        {
+          "id": "inventory",
+          "name": "Inventory",
+          "description": "Fictional stock by site",
+          "columns": [
+            "siteId",
+            "productId",
+            "quantity",
+            "updatedAt"
+          ],
+          "domain": "Supply chain",
+          "owner": "Supply chain",
+          "provenance": "Fictional demo scenario",
+          "personalData": "None",
+          "updateFrequency": "Hourly"
+        },
+        {
+          "id": "production-plan",
+          "name": "Production plan",
+          "description": "Fictional plant plans",
+          "columns": [
+            "siteId",
+            "productId",
+            "plannedDate",
+            "quantity"
+          ],
+          "domain": "Manufacturing",
+          "owner": "Production planning",
+          "provenance": "Fictional demo scenario",
+          "personalData": "None",
+          "updateFrequency": "Daily"
+        },
+        {
+          "id": "inspection-image",
+          "name": "Inspection image",
+          "description": "Fictional inspection records",
+          "columns": [
+            "productId",
+            "imageId",
+            "judgment",
+            "inspectedAt"
+          ],
+          "domain": "Quality",
+          "owner": "Quality assurance",
+          "provenance": "Fictional demo scenario",
+          "personalData": "None",
+          "updateFrequency": "Per inspection"
+        },
+        {
+          "id": "power-usage",
+          "name": "Power usage",
+          "description": "Fictional machine power",
+          "columns": [
+            "siteId",
+            "machineId",
+            "timestamp",
+            "kWh"
+          ],
+          "domain": "Energy",
+          "owner": "Plant operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "None",
+          "updateFrequency": "Per minute"
+        },
+        {
+          "id": "invoice",
+          "name": "Invoice",
+          "description": "Fictional invoices and payments",
+          "columns": [
+            "deliverableId",
+            "amountJpy",
+            "issuedDate",
+            "status"
+          ],
+          "domain": "Finance",
+          "owner": "Finance",
+          "provenance": "Fictional demo scenario",
+          "personalData": "None",
+          "updateFrequency": "Daily"
+        },
+        {
+          "id": "work-log",
+          "name": "Work log",
+          "description": "Fictional setup procedures and logs",
+          "columns": [
+            "siteId",
+            "machineId",
+            "procedure",
+            "recordedAt"
+          ],
+          "domain": "Manufacturing",
+          "owner": "Plant operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Review before use",
+          "updateFrequency": "Per operation"
+        }
+      ]
+    },
+    "workflow": {
+      "title": {
+        "ja": "受注から入金まで（Order to Cash）",
+        "en": "Order to cash"
+      },
+      "draftNote": {
+        "ja": "架空のデモ業務です。現状値と人件費はシナリオ上の仮定であり、実測ではありません。",
+        "en": "Fictional demo process: current values and labor rate are scenario assumptions, not measurements."
+      },
+      "laborCostPerHourJpy": 4500,
+      "laborCostEvidence": {
+        "status": "estimate",
+        "method": "Fictional demo assumption, not a measured labor rate.",
+        "sourceIds": [
+          "src-demo-scenario"
+        ]
+      },
+      "parties": [
+        {
+          "id": "party-customer",
+          "name": {
+            "ja": "顧客（自動車・医療機器メーカーほか）",
+            "en": "Customers (automotive, medical devices…)"
+          },
+          "side": "external",
+          "kind": "customer",
+          "entityId": "cust-sakura-motors"
+        },
+        {
+          "id": "party-supplier",
+          "name": {
+            "ja": "取引先（素材・部品の仕入先）",
+            "en": "Suppliers (materials and parts)"
+          },
+          "side": "external",
+          "kind": "supplier",
+          "entityId": "sup-steel"
+        },
+        {
+          "id": "party-sales",
+          "name": {
+            "ja": "営業部",
+            "en": "Sales"
+          },
+          "side": "internal",
+          "kind": "department",
+          "entityId": "person-nakamura-aoi"
+        },
+        {
+          "id": "party-planning",
+          "name": {
+            "ja": "生産管理部",
+            "en": "Production planning"
+          },
+          "side": "internal",
+          "kind": "department"
+        },
+        {
+          "id": "party-scm",
+          "name": {
+            "ja": "サプライチェーン部（調達・物流）",
+            "en": "Supply chain (procurement, logistics)"
+          },
+          "side": "internal",
+          "kind": "department",
+          "entityId": "person-okafor-daniel"
+        },
+        {
+          "id": "party-plant",
+          "name": {
+            "ja": "工場（製造）",
+            "en": "Plants (manufacturing)"
+          },
+          "side": "internal",
+          "kind": "department",
+          "entityId": "site-nagoya"
+        },
+        {
+          "id": "party-qa",
+          "name": {
+            "ja": "品質保証部",
+            "en": "Quality assurance"
+          },
+          "side": "internal",
+          "kind": "department",
+          "entityId": "person-ito-mariko"
+        },
+        {
+          "id": "party-finance",
+          "name": {
+            "ja": "経理部",
+            "en": "Finance"
+          },
+          "side": "internal",
+          "kind": "department",
+          "entityId": "person-watanabe-keiko"
+        }
+      ],
+      "phases": [
+        {
+          "id": "phase-order",
+          "name": {
+            "ja": "受注",
+            "en": "Order"
+          }
+        },
+        {
+          "id": "phase-plan",
+          "name": {
+            "ja": "計画・手配",
+            "en": "Plan and source"
+          }
+        },
+        {
+          "id": "phase-make",
+          "name": {
+            "ja": "生産・検査",
+            "en": "Make and inspect"
+          }
+        },
+        {
+          "id": "phase-ship",
+          "name": {
+            "ja": "出荷",
+            "en": "Ship"
+          }
+        },
+        {
+          "id": "phase-cash",
+          "name": {
+            "ja": "請求・回収",
+            "en": "Invoice and collect"
+          }
+        }
+      ],
+      "stages": [
+        {
+          "id": "st-request",
+          "name": {
+            "ja": "見積・納期の問い合わせ",
+            "en": "Request a quote and date"
+          },
+          "partyId": "party-customer",
+          "phaseId": "phase-order",
+          "inputs": [],
+          "activities": [],
+          "outputs": [
+            {
+              "name": {
+                "ja": "見積依頼",
+                "en": "Quote request"
+              },
+              "form": "email",
+              "partyId": "party-planning"
+            }
+          ],
+          "next": [
+            "st-stock-check"
+          ]
+        },
+        {
+          "id": "st-stock-check",
+          "name": {
+            "ja": "在庫・空き能力の照会と集計",
+            "en": "Check stock and free capacity"
+          },
+          "partyId": "party-planning",
+          "phaseId": "phase-order",
+          "description": {
+            "ja": "営業から依頼を受け、3 工場と 2 物流センターに在庫と空き能力を問い合わせて集計する。",
+            "en": "Asks three plants and two distribution centres for stock and free capacity, then consolidates the answers."
+          },
+          "inputs": [
+            {
+              "name": {
+                "ja": "見積依頼",
+                "en": "Quote request"
+              },
+              "form": "email",
+              "partyId": "party-customer"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "各拠点へ照会",
+              "en": "Ask each site"
+            },
+            {
+              "ja": "回答の集計",
+              "en": "Consolidate the answers"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "在庫・能力の回答表",
+                "en": "Stock and capacity sheet"
+              },
+              "form": "excel"
+            }
+          ],
+          "hiddenWork": [
+            {
+              "name": {
+                "ja": "拠点ごとの在庫表を Excel で配り、記入してもらって手で合算する",
+                "en": "Send a stock sheet to each site in Excel, collect the filled-in copies and add them up by hand"
+              },
+              "form": "excel",
+              "participants": 5,
+              "minutes": 60
+            }
+          ],
+          "next": [
+            "st-quote"
+          ],
+          "asIs": {
+            "touchMinutes": 90,
+            "waitHours": 30,
+            "volumePerMonth": 160,
+            "firstPassPct": 90,
+            "people": 2
+          },
+          "toBe": {
+            "change": "combine",
+            "into": "st-quote",
+            "note": {
+              "ja": "営業が在庫と空き能力を一か所で確かめられ、照会の往復がない状態。",
+              "en": "Sales can see stock and free capacity in one place, so no request round-trips remain."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-quote",
+          "name": {
+            "ja": "見積・納期回答の作成",
+            "en": "Prepare the quote and date"
+          },
+          "partyId": "party-sales",
+          "phaseId": "phase-order",
+          "inputs": [
+            {
+              "name": {
+                "ja": "在庫・能力の回答表",
+                "en": "Stock and capacity sheet"
+              },
+              "form": "excel"
+            },
+            {
+              "name": {
+                "ja": "標準単価表",
+                "en": "Standard price list"
+              },
+              "form": "excel"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "価格と納期を決める",
+              "en": "Set price and date"
+            },
+            {
+              "ja": "見積書を作る",
+              "en": "Write the quote"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "見積書",
+                "en": "Quote"
+              },
+              "form": "pdf",
+              "partyId": "party-customer"
+            }
+          ],
+          "next": [
+            "st-order"
+          ],
+          "asIs": {
+            "touchMinutes": 60,
+            "waitHours": 10,
+            "volumePerMonth": 160,
+            "firstPassPct": 88,
+            "people": 3
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 30,
+              "waitHours": 2,
+              "firstPassPct": 97
+            },
+            "note": {
+              "ja": "照会を待たずに、確かな納期でその日のうちに回答できる状態。",
+              "en": "Quotes go out the same day with a reliable date, without waiting for answers."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-order",
+          "name": {
+            "ja": "注文書の送付",
+            "en": "Send the purchase order"
+          },
+          "partyId": "party-customer",
+          "phaseId": "phase-order",
+          "inputs": [
+            {
+              "name": {
+                "ja": "見積書",
+                "en": "Quote"
+              },
+              "form": "pdf",
+              "partyId": "party-sales"
+            }
+          ],
+          "activities": [],
+          "outputs": [
+            {
+              "name": {
+                "ja": "注文書",
+                "en": "Purchase order"
+              },
+              "form": "pdf",
+              "partyId": "party-sales"
+            }
+          ],
+          "next": [
+            "st-order-entry"
+          ]
+        },
+        {
+          "id": "st-order-entry",
+          "name": {
+            "ja": "受注登録",
+            "en": "Enter the order"
+          },
+          "partyId": "party-sales",
+          "phaseId": "phase-order",
+          "inputs": [
+            {
+              "name": {
+                "ja": "注文書",
+                "en": "Purchase order"
+              },
+              "form": "pdf",
+              "partyId": "party-customer"
+            },
+            {
+              "name": {
+                "ja": "見積書",
+                "en": "Quote"
+              },
+              "form": "pdf"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "注文内容を基幹システムへ転記",
+              "en": "Re-key the order into the ERP"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "受注データ",
+                "en": "Order record"
+              },
+              "form": "system"
+            }
+          ],
+          "data": [
+            {
+              "ja": "基幹システム（受注）",
+              "en": "ERP (orders)"
+            }
+          ],
+          "next": [
+            "st-order-confirm"
+          ],
+          "asIs": {
+            "touchMinutes": 25,
+            "waitHours": 16,
+            "volumePerMonth": 120,
+            "firstPassPct": 92,
+            "people": 3
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 5,
+              "waitHours": 2,
+              "firstPassPct": 99
+            },
+            "note": {
+              "ja": "注文書の内容が転記なしで受注データになる状態。",
+              "en": "The order becomes an order record without re-keying."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-order-confirm",
+          "name": {
+            "ja": "受注内容の確認（仕様・納期）",
+            "en": "Confirm specs and date"
+          },
+          "partyId": "party-planning",
+          "phaseId": "phase-order",
+          "inputs": [
+            {
+              "name": {
+                "ja": "受注データ",
+                "en": "Order record"
+              },
+              "form": "system"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "営業へ電話で仕様と納期を確認",
+              "en": "Phone sales to confirm specs and date"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "確認済みの受注",
+                "en": "Confirmed order"
+              },
+              "form": "verbal"
+            }
+          ],
+          "next": [
+            "st-plan"
+          ],
+          "asIs": {
+            "touchMinutes": 20,
+            "waitHours": 24,
+            "volumePerMonth": 120,
+            "firstPassPct": 90,
+            "people": 2
+          },
+          "toBe": {
+            "change": "remove",
+            "note": {
+              "ja": "受注の時点で仕様と納期が確定しており、確認の電話が要らない状態。",
+              "en": "Specs and date are settled at order entry, so no confirmation call is needed."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-plan",
+          "name": {
+            "ja": "生産計画の作成",
+            "en": "Build the production plan"
+          },
+          "partyId": "party-planning",
+          "phaseId": "phase-plan",
+          "description": {
+            "ja": "受注と在庫から各工場の生産計画を表計算で作る。作成に 2 日かかる。",
+            "en": "Builds each plant's plan in spreadsheets from orders and stock; it takes two days."
+          },
+          "inputs": [
+            {
+              "name": {
+                "ja": "受注データ",
+                "en": "Order record"
+              },
+              "form": "system"
+            },
+            {
+              "name": {
+                "ja": "在庫表",
+                "en": "Stock sheet"
+              },
+              "form": "excel"
+            },
+            {
+              "name": {
+                "ja": "設備の稼働予定",
+                "en": "Machine schedule"
+              },
+              "form": "excel",
+              "partyId": "party-plant"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "需要と能力の突き合わせ",
+              "en": "Match demand and capacity"
+            },
+            {
+              "ja": "工場別の計画表を作る",
+              "en": "Write each plant's plan"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "生産計画表",
+                "en": "Production plan"
+              },
+              "form": "excel",
+              "partyId": "party-plant"
+            }
+          ],
+          "hiddenWork": [
+            {
+              "name": {
+                "ja": "各工場の担当者に稼働予定の Excel 入力を依頼し、届いたファイルを手で統合する",
+                "en": "Ask each plant to fill in its machine schedule in Excel and merge the files by hand"
+              },
+              "form": "excel",
+              "participants": 6,
+              "minutes": 240
+            }
+          ],
+          "next": [
+            "st-procure",
+            "st-make",
+            "st-notify"
+          ],
+          "asIs": {
+            "touchMinutes": 960,
+            "waitHours": 110,
+            "volumePerMonth": 4,
+            "firstPassPct": 80,
+            "people": 2,
+            "basis": "estimate",
+            "evidence": {
+              "touchMinutes": {
+                "status": "estimate",
+                "method": "Fictional scenario estimate for two days of planning effort.",
+                "sourceIds": [
+                  "src-interview"
+                ]
+              },
+              "waitHours": {
+                "status": "estimate",
+                "method": "Fictional scenario estimate including waiting time.",
+                "sourceIds": [
+                  "src-interview"
+                ]
+              }
+            }
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 120,
+              "waitHours": 36,
+              "volumePerMonth": 22,
+              "firstPassPct": 95
+            },
+            "note": {
+              "ja": "毎日、変更を反映した計画が短時間でそろう状態。",
+              "en": "A plan reflecting the day's changes is ready every day, quickly."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-notify",
+          "name": {
+            "ja": "納期見通しの事前連絡",
+            "en": "Tell customers about date changes early"
+          },
+          "partyId": "party-sales",
+          "phaseId": "phase-plan",
+          "inputs": [
+            {
+              "name": {
+                "ja": "生産計画",
+                "en": "Production plan"
+              },
+              "form": "system"
+            }
+          ],
+          "activities": [],
+          "outputs": [
+            {
+              "name": {
+                "ja": "納期の見通し",
+                "en": "Expected date"
+              },
+              "form": "email",
+              "partyId": "party-customer"
+            }
+          ],
+          "next": [],
+          "toBe": {
+            "change": "new",
+            "metrics": {
+              "touchMinutes": 5,
+              "waitHours": 0,
+              "volumePerMonth": 30,
+              "firstPassPct": 99,
+              "people": 3
+            },
+            "note": {
+              "ja": "計画の変更が顧客に先回りで伝わり、問い合わせを待たない状態。",
+              "en": "Customers hear about changes before they ask."
+            },
+            "basis": "hypothesis"
+          }
+        },
+        {
+          "id": "st-procure",
+          "name": {
+            "ja": "資材の手配",
+            "en": "Order materials"
+          },
+          "partyId": "party-scm",
+          "phaseId": "phase-plan",
+          "inputs": [
+            {
+              "name": {
+                "ja": "生産計画表",
+                "en": "Production plan"
+              },
+              "form": "excel"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "必要量の計算",
+              "en": "Work out quantities"
+            },
+            {
+              "ja": "発注",
+              "en": "Place orders"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "発注書",
+                "en": "Purchase order"
+              },
+              "form": "email",
+              "partyId": "party-supplier"
+            }
+          ],
+          "next": [
+            "st-supply"
+          ],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 24,
+            "volumePerMonth": 120,
+            "firstPassPct": 95,
+            "people": 2
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 10,
+              "waitHours": 8
+            },
+            "note": {
+              "ja": "計画が決まると同時に必要量が分かる状態。",
+              "en": "Quantities are known as soon as the plan is set."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-supply",
+          "name": {
+            "ja": "資材の納入",
+            "en": "Deliver materials"
+          },
+          "partyId": "party-supplier",
+          "phaseId": "phase-plan",
+          "inputs": [
+            {
+              "name": {
+                "ja": "発注書",
+                "en": "Purchase order"
+              },
+              "form": "email",
+              "partyId": "party-scm"
+            }
+          ],
+          "activities": [],
+          "outputs": [
+            {
+              "name": {
+                "ja": "資材と納品書",
+                "en": "Materials and delivery note"
+              },
+              "form": "paper",
+              "partyId": "party-plant"
+            }
+          ],
+          "next": [
+            "st-make"
+          ],
+          "asIs": {
+            "waitHours": 72,
+            "basis": "estimate"
+          }
+        },
+        {
+          "id": "st-make",
+          "name": {
+            "ja": "製造",
+            "en": "Manufacture"
+          },
+          "partyId": "party-plant",
+          "phaseId": "phase-make",
+          "inputs": [
+            {
+              "name": {
+                "ja": "生産計画表",
+                "en": "Production plan"
+              },
+              "form": "excel"
+            },
+            {
+              "name": {
+                "ja": "資材",
+                "en": "Materials"
+              },
+              "form": "other",
+              "partyId": "party-supplier"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "段取り",
+              "en": "Set up"
+            },
+            {
+              "ja": "加工・組立",
+              "en": "Machine and assemble"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "製品",
+                "en": "Product"
+              },
+              "form": "other"
+            }
+          ],
+          "next": [
+            "st-inspect"
+          ],
+          "asIs": {
+            "touchMinutes": 240,
+            "waitHours": 72,
+            "volumePerMonth": 120,
+            "firstPassPct": 97,
+            "people": 12
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-inspect",
+          "name": {
+            "ja": "外観検査",
+            "en": "Visual inspection"
+          },
+          "partyId": "party-qa",
+          "phaseId": "phase-make",
+          "inputs": [
+            {
+              "name": {
+                "ja": "製品",
+                "en": "Product"
+              },
+              "form": "other"
+            },
+            {
+              "name": {
+                "ja": "検査基準書",
+                "en": "Inspection standard"
+              },
+              "form": "document"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "目視で判定",
+              "en": "Judge by eye"
+            },
+            {
+              "ja": "記録",
+              "en": "Record"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "検査記録",
+                "en": "Inspection record"
+              },
+              "form": "paper"
+            }
+          ],
+          "next": [
+            "st-ship-instr"
+          ],
+          "asIs": {
+            "touchMinutes": 45,
+            "waitHours": 20,
+            "volumePerMonth": 120,
+            "firstPassPct": 94,
+            "people": 4
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 15,
+              "waitHours": 4,
+              "firstPassPct": 98
+            },
+            "note": {
+              "ja": "判定のばらつきが小さく、記録がそのままデータで残る状態。",
+              "en": "Judgements vary little and records are kept as data."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-annual-report"
+          ]
+        },
+        {
+          "id": "st-ship-instr",
+          "name": {
+            "ja": "出荷指示書の作成",
+            "en": "Write the shipping instruction"
+          },
+          "partyId": "party-planning",
+          "phaseId": "phase-ship",
+          "inputs": [
+            {
+              "name": {
+                "ja": "検査記録",
+                "en": "Inspection record"
+              },
+              "form": "paper"
+            },
+            {
+              "name": {
+                "ja": "受注データ",
+                "en": "Order record"
+              },
+              "form": "system"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "出荷先・数量を転記",
+              "en": "Copy destination and quantity"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "出荷指示書",
+                "en": "Shipping instruction"
+              },
+              "form": "excel",
+              "partyId": "party-scm"
+            }
+          ],
+          "next": [
+            "st-ship"
+          ],
+          "asIs": {
+            "touchMinutes": 20,
+            "waitHours": 16,
+            "volumePerMonth": 120,
+            "firstPassPct": 93,
+            "people": 2
+          },
+          "toBe": {
+            "change": "remove",
+            "note": {
+              "ja": "出荷の指示が計画と検査結果から直接決まり、書き写しがない状態。",
+              "en": "Shipping follows directly from the plan and inspection result, with nothing copied."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-ship",
+          "name": {
+            "ja": "出荷",
+            "en": "Ship"
+          },
+          "partyId": "party-scm",
+          "phaseId": "phase-ship",
+          "inputs": [
+            {
+              "name": {
+                "ja": "出荷指示書",
+                "en": "Shipping instruction"
+              },
+              "form": "excel"
+            },
+            {
+              "name": {
+                "ja": "製品",
+                "en": "Product"
+              },
+              "form": "other"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "ピッキング・梱包",
+              "en": "Pick and pack"
+            },
+            {
+              "ja": "配送手配",
+              "en": "Book transport"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "納品書",
+                "en": "Delivery note"
+              },
+              "form": "paper",
+              "partyId": "party-customer"
+            },
+            {
+              "name": {
+                "ja": "出荷実績",
+                "en": "Shipment record"
+              },
+              "form": "system"
+            }
+          ],
+          "next": [
+            "st-receive"
+          ],
+          "asIs": {
+            "touchMinutes": 40,
+            "waitHours": 30,
+            "volumePerMonth": 120,
+            "firstPassPct": 98,
+            "people": 6
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "waitHours": 12
+            },
+            "note": {
+              "ja": "検査が終わった製品がその日のうちに出荷される状態。",
+              "en": "Inspected products leave the same day."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-receive",
+          "name": {
+            "ja": "受領・検収",
+            "en": "Receive and accept"
+          },
+          "partyId": "party-customer",
+          "phaseId": "phase-ship",
+          "inputs": [
+            {
+              "name": {
+                "ja": "納品書",
+                "en": "Delivery note"
+              },
+              "form": "paper",
+              "partyId": "party-scm"
+            }
+          ],
+          "activities": [],
+          "outputs": [
+            {
+              "name": {
+                "ja": "検収書",
+                "en": "Acceptance note"
+              },
+              "form": "pdf",
+              "partyId": "party-finance"
+            }
+          ],
+          "next": [
+            "st-invoice"
+          ],
+          "asIs": {
+            "waitHours": 120,
+            "basis": "estimate"
+          }
+        },
+        {
+          "id": "st-invoice",
+          "name": {
+            "ja": "請求書の作成・送付",
+            "en": "Issue the invoice"
+          },
+          "partyId": "party-finance",
+          "phaseId": "phase-cash",
+          "inputs": [
+            {
+              "name": {
+                "ja": "出荷実績",
+                "en": "Shipment record"
+              },
+              "form": "system"
+            },
+            {
+              "name": {
+                "ja": "検収書",
+                "en": "Acceptance note"
+              },
+              "form": "pdf",
+              "partyId": "party-customer"
+            },
+            {
+              "name": {
+                "ja": "契約条件",
+                "en": "Contract terms"
+              },
+              "form": "excel"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "請求額の計算",
+              "en": "Calculate the amount"
+            },
+            {
+              "ja": "PDF を作って送付",
+              "en": "Make and send the PDF"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "請求書",
+                "en": "Invoice"
+              },
+              "form": "pdf",
+              "partyId": "party-customer"
+            }
+          ],
+          "hiddenWork": [
+            {
+              "name": {
+                "ja": "請求先と支払条件を営業にメールで確かめ、返信を待つ",
+                "en": "Email sales to confirm the billing contact and terms, then wait for the reply"
+              },
+              "form": "email",
+              "participants": 2,
+              "minutes": 15
+            }
+          ],
+          "next": [
+            "st-pay"
+          ],
+          "asIs": {
+            "touchMinutes": 35,
+            "waitHours": 96,
+            "volumePerMonth": 120,
+            "firstPassPct": 90,
+            "people": 3
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 8,
+              "waitHours": 8,
+              "firstPassPct": 98
+            },
+            "note": {
+              "ja": "出荷と検収が分かった時点で請求が確定する状態。",
+              "en": "The invoice is settled as soon as shipment and acceptance are known."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-pay",
+          "name": {
+            "ja": "支払い",
+            "en": "Pay"
+          },
+          "partyId": "party-customer",
+          "phaseId": "phase-cash",
+          "inputs": [
+            {
+              "name": {
+                "ja": "請求書",
+                "en": "Invoice"
+              },
+              "form": "pdf",
+              "partyId": "party-finance"
+            }
+          ],
+          "activities": [],
+          "outputs": [
+            {
+              "name": {
+                "ja": "入金",
+                "en": "Payment"
+              },
+              "form": "system",
+              "partyId": "party-finance"
+            }
+          ],
+          "next": [
+            "st-match"
+          ],
+          "asIs": {
+            "waitHours": 1080,
+            "basis": "estimate"
+          }
+        },
+        {
+          "id": "st-match",
+          "name": {
+            "ja": "入金の消込",
+            "en": "Match payments"
+          },
+          "partyId": "party-finance",
+          "phaseId": "phase-cash",
+          "inputs": [
+            {
+              "name": {
+                "ja": "入金明細",
+                "en": "Bank statement"
+              },
+              "form": "paper"
+            },
+            {
+              "name": {
+                "ja": "請求一覧",
+                "en": "Invoice list"
+              },
+              "form": "excel"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "入金と請求を突き合わせ",
+              "en": "Match payments to invoices"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "消込済みの売掛金",
+                "en": "Cleared receivables"
+              },
+              "form": "system"
+            },
+            {
+              "name": {
+                "ja": "未入金一覧",
+                "en": "Unpaid list"
+              },
+              "form": "excel",
+              "partyId": "party-sales"
+            }
+          ],
+          "next": [
+            "st-dun"
+          ],
+          "asIs": {
+            "touchMinutes": 20,
+            "waitHours": 48,
+            "volumePerMonth": 120,
+            "firstPassPct": 85,
+            "people": 2
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "touchMinutes": 3,
+              "waitHours": 4,
+              "firstPassPct": 98
+            },
+            "note": {
+              "ja": "入金がその日のうちに請求と結び付く状態。",
+              "en": "Payments are linked to invoices the same day."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "st-dun",
+          "name": {
+            "ja": "入金遅れの確認と督促",
+            "en": "Chase late payments"
+          },
+          "partyId": "party-sales",
+          "phaseId": "phase-cash",
+          "inputs": [
+            {
+              "name": {
+                "ja": "未入金一覧",
+                "en": "Unpaid list"
+              },
+              "form": "excel",
+              "partyId": "party-finance"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "顧客へ連絡",
+              "en": "Contact the customer"
+            }
+          ],
+          "outputs": [
+            {
+              "name": {
+                "ja": "督促の連絡",
+                "en": "Reminder"
+              },
+              "form": "email",
+              "partyId": "party-customer"
+            }
+          ],
+          "next": [],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 24,
+            "volumePerMonth": 18,
+            "firstPassPct": 70,
+            "people": 2
+          },
+          "toBe": {
+            "change": "improve",
+            "metrics": {
+              "volumePerMonth": 10
+            },
+            "note": {
+              "ja": "請求の誤りによる支払い遅れがなくなり、督促の件数が減った状態。",
+              "en": "Fewer late payments caused by invoice errors, so fewer reminders."
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        }
+      ],
+      "loops": [
+        {
+          "id": "loop-order-rework",
+          "from": "st-order-confirm",
+          "to": "st-order-entry",
+          "kind": "rework",
+          "state": "asIs",
+          "ratePct": 8,
+          "label": {
+            "ja": "受注内容の差し戻し",
+            "en": "Order sent back for correction"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "loop-replan-weekly",
+          "from": "st-make",
+          "to": "st-plan",
+          "kind": "iteration",
+          "state": "asIs",
+          "cadence": {
+            "ja": "週次",
+            "en": "weekly"
+          },
+          "label": {
+            "ja": "進捗と変更を次の計画へ反映",
+            "en": "Progress and changes feed the next plan"
+          },
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "loop-replan-daily",
+          "from": "st-make",
+          "to": "st-plan",
+          "kind": "iteration",
+          "state": "toBe",
+          "cadence": {
+            "ja": "毎日",
+            "en": "daily"
+          },
+          "label": {
+            "ja": "進捗と変更を翌日の計画へ反映",
+            "en": "Progress and changes feed the next day's plan"
+          }
+        },
+        {
+          "id": "loop-inspect-rework",
+          "from": "st-inspect",
+          "to": "st-make",
+          "kind": "rework",
+          "state": "asIs",
+          "ratePct": 6,
+          "label": {
+            "ja": "不合格品の手直し",
+            "en": "Rework of rejected items"
+          },
+          "sourceIds": [
+            "src-annual-report"
+          ]
+        },
+        {
+          "id": "loop-inspect-rework-tobe",
+          "from": "st-inspect",
+          "to": "st-make",
+          "kind": "rework",
+          "state": "toBe",
+          "ratePct": 2,
+          "label": {
+            "ja": "不合格品の手直し",
+            "en": "Rework of rejected items"
+          }
+        },
+        {
+          "id": "loop-dunning",
+          "from": "st-dun",
+          "to": "st-pay",
+          "kind": "feedback",
+          "state": "both",
+          "ratePct": 15,
+          "label": {
+            "ja": "入金の催促",
+            "en": "Payment reminder"
+          }
+        }
+      ],
+      "kpiSpans": [
+        {
+          "kpiId": "kpi-lead-time",
+          "from": "st-order-entry",
+          "to": "st-ship"
+        },
+        {
+          "kpiId": "kpi-dso",
+          "from": "st-ship",
+          "to": "st-match"
+        }
+      ]
+    },
+    "aiPlatform": {
+      "capabilities": [
+        {
+          "id": "outcomes",
+          "level": 2,
+          "basis": "evidence",
+          "note": {
+            "ja": "主要 KPI の基準値をパックで管理",
+            "en": "Main KPI baselines are kept in the pack"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "coe",
+          "level": 1,
+          "basis": "selfReport",
+          "note": {
+            "ja": "情報システム部に AI 推進の兼務チーム",
+            "en": "A part-time AI team in IT"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "identity",
+          "level": 3,
+          "basis": "evidence",
+          "note": {
+            "ja": "全社員に多要素認証と条件付きアクセス",
+            "en": "MFA and Conditional Access for all staff"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "oversharing",
+          "level": 1,
+          "basis": "evidence",
+          "note": {
+            "ja": "パイロット部門のサイトで過剰共有を是正",
+            "en": "Oversharing fixed on the pilot sites"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "evals",
+          "level": 1,
+          "basis": "selfReport",
+          "note": {
+            "ja": "技能伝承で熟練者の採点基準を試行",
+            "en": "Expert rubric piloted for skills transfer"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "copilot",
+          "level": 2,
+          "basis": "evidence",
+          "note": {
+            "ja": "製造部門 300 人に展開、利用状況レポートあり",
+            "en": "Rolled out to 300 people in manufacturing, usage report"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "devGuardrails",
+          "level": 0,
+          "basis": "evidence",
+          "note": {
+            "ja": "生成コードのスキャンは未導入",
+            "en": "No scanning of generated code yet"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "registry",
+          "level": 0,
+          "basis": "selfReport",
+          "note": {
+            "ja": "作ったエージェントの一覧はない",
+            "en": "No list of the agents people built"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "vibeCoding",
+          "level": 1,
+          "basis": "selfReport",
+          "note": {
+            "ja": "現場の有志が GitHub Copilot で試作",
+            "en": "Volunteers prototype with GitHub Copilot"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "dataProducts",
+          "level": 1,
+          "basis": "evidence",
+          "note": {
+            "ja": "受注・在庫を Fabric に統合（需要予測の範囲）",
+            "en": "Orders and stock unified in Fabric (demand planning scope)"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "grounding",
+          "level": 1,
+          "basis": "selfReport",
+          "note": {
+            "ja": "技能伝承の検索を試行",
+            "en": "Search for skills transfer piloted"
+          },
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "modelRouting",
+          "level": 0,
+          "basis": "selfReport",
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        },
+        {
+          "id": "delegation",
+          "level": 0,
+          "basis": "selfReport",
+          "at": "2026-11-20",
+          "by": "IT/AI-CoE"
+        }
+      ],
+      "areas": [
+        {
+          "id": "area-skills",
+          "name": {
+            "ja": "技能伝承（熟練者のノウハウを現場で使う）",
+            "en": "Skills transfer (experts' know-how on the floor)"
+          },
+          "solutionIds": [
+            "sol-knowledge-copilot"
+          ],
+          "approach": "adoption",
+          "checks": [
+            {
+              "id": "rubric",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "熟練者 5 人が作った採点基準（20 問）",
+                "en": "Rubric of 20 questions by 5 experts"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "sponsor",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "製造本部長",
+                "en": "Head of manufacturing"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "adoption",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "利用者 120 人／週",
+                "en": "120 users a week"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "kpiLink",
+              "met": true,
+              "basis": "selfReport",
+              "note": {
+                "ja": "従業員エンゲージメントの調査と突き合わせ中",
+                "en": "Being matched with the employee engagement survey"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "built",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "Copilot Studio のエージェントを公開",
+                "en": "Copilot Studio agent published"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            }
+          ],
+          "evaluations": [
+            {
+              "date": "2026-06-30",
+              "score": 62,
+              "metric": {
+                "ja": "熟練者の採点基準での正答率（%）",
+                "en": "Correct answers on the expert rubric (%)"
+              }
+            },
+            {
+              "date": "2026-08-31",
+              "score": 71,
+              "metric": {
+                "ja": "熟練者の採点基準での正答率（%）",
+                "en": "Correct answers on the expert rubric (%)"
+              }
+            },
+            {
+              "date": "2026-10-31",
+              "score": 78,
+              "metric": {
+                "ja": "熟練者の採点基準での正答率（%）",
+                "en": "Correct answers on the expert rubric (%)"
+              }
+            }
+          ]
+        },
+        {
+          "id": "area-demand",
+          "name": {
+            "ja": "需要予測と生産計画",
+            "en": "Demand forecasting and production planning"
+          },
+          "solutionIds": [
+            "sol-demand-planning"
+          ],
+          "approach": "first",
+          "checks": [
+            {
+              "id": "sponsor",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "生産管理部長",
+                "en": "Head of production control"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "dataProduct",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "受注・在庫のデータ製品（Fabric）",
+                "en": "Orders and stock data product (Fabric)"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            }
+          ],
+          "evaluations": []
+        },
+        {
+          "id": "area-inspection",
+          "name": {
+            "ja": "AI 外観検査",
+            "en": "AI visual inspection"
+          },
+          "solutionIds": [
+            "sol-vision-inspection"
+          ],
+          "approach": "first",
+          "checks": [
+            {
+              "id": "rubric",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "検査員の判定基準（限度見本 40 種）",
+                "en": "Inspectors' criteria (40 limit samples)"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "sponsor",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "品質保証部長",
+                "en": "Head of quality assurance"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "adoption",
+              "met": true,
+              "basis": "selfReport",
+              "note": {
+                "ja": "パイロットラインの検査員 8 人",
+                "en": "8 inspectors on the pilot line"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            },
+            {
+              "id": "built",
+              "met": true,
+              "basis": "evidence",
+              "note": {
+                "ja": "パイロットラインで稼働",
+                "en": "Running on the pilot line"
+              },
+              "at": "2026-11-20",
+              "by": "IT/AI-CoE"
+            }
+          ],
+          "evaluations": [
+            {
+              "date": "2026-09-15",
+              "score": 88,
+              "metric": {
+                "ja": "熟練検査員との判定一致率（%）",
+                "en": "Agreement with expert inspectors (%)"
+              }
+            },
+            {
+              "date": "2026-11-10",
+              "score": 86,
+              "metric": {
+                "ja": "熟練検査員との判定一致率（%）",
+                "en": "Agreement with expert inspectors (%)"
+              }
+            }
+          ]
+        },
+        {
+          "id": "area-invoice",
+          "name": {
+            "ja": "請求と入金消込",
+            "en": "Invoicing and payment matching"
+          },
+          "solutionIds": [
+            "sol-e-invoice"
+          ],
+          "approach": "adoption",
+          "checks": [],
+          "evaluations": []
+        },
+        {
+          "id": "area-energy",
+          "name": {
+            "ja": "エネルギーの見える化",
+            "en": "Energy visibility"
+          },
+          "solutionIds": [
+            "sol-energy-twin"
+          ],
+          "checks": [],
+          "evaluations": []
+        }
+      ]
+    },
+    "businessAnalysis": {
+      "capabilities": [
+        {
+          "id": "cap-supply",
+          "name": {
+            "ja": "需給・生産計画",
+            "en": "Demand and supply planning"
+          },
+          "level": 1,
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-forecast",
+          "name": {
+            "ja": "需要予測",
+            "en": "Demand forecasting"
+          },
+          "parentId": "cap-supply",
+          "level": 2,
+          "role": "differentiating",
+          "maturity": 2,
+          "targetMaturity": 4,
+          "importance": 5,
+          "stageIds": [
+            "st-plan"
+          ],
+          "issueIds": [
+            "issue-lead-time"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-inventory",
+          "name": {
+            "ja": "在庫の可視化",
+            "en": "Inventory visibility"
+          },
+          "parentId": "cap-supply",
+          "level": 2,
+          "role": "standard",
+          "maturity": 2,
+          "targetMaturity": 4,
+          "importance": 4,
+          "stageIds": [
+            "st-stock-check"
+          ],
+          "issueIds": [
+            "issue-lead-time"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-quality",
+          "name": {
+            "ja": "品質保証",
+            "en": "Quality assurance"
+          },
+          "level": 1,
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-inspection",
+          "name": {
+            "ja": "外観検査",
+            "en": "Visual inspection"
+          },
+          "parentId": "cap-quality",
+          "level": 2,
+          "role": "differentiating",
+          "maturity": 3,
+          "targetMaturity": 4,
+          "importance": 4,
+          "stageIds": [
+            "st-inspect"
+          ],
+          "issueIds": [
+            "issue-quality"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-finance",
+          "name": {
+            "ja": "財務・請求",
+            "en": "Finance and billing"
+          },
+          "level": 1,
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-billing",
+          "name": {
+            "ja": "請求・入金消込",
+            "en": "Billing and cash matching"
+          },
+          "parentId": "cap-finance",
+          "level": 2,
+          "role": "standard",
+          "maturity": 2,
+          "targetMaturity": 3,
+          "importance": 3,
+          "stageIds": [
+            "st-invoice",
+            "st-match"
+          ],
+          "issueIds": [
+            "issue-cash"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "cap-skills",
+          "name": {
+            "ja": "技能の伝承",
+            "en": "Skills transfer"
+          },
+          "parentId": "cap-quality",
+          "level": 2,
+          "role": "differentiating",
+          "maturity": 2,
+          "targetMaturity": 3,
+          "importance": 3,
+          "issueIds": [
+            "issue-skills"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        }
+      ],
+      "risks": [
+        {
+          "id": "risk-forecast-error",
+          "title": {
+            "ja": "予測の誤りで欠品・過剰在庫が起きる",
+            "en": "Forecast errors cause stock-outs or excess stock"
+          },
+          "category": "operational",
+          "likelihood": 3,
+          "impact": 4,
+          "ownerRole": {
+            "ja": "サプライチェーン部長",
+            "en": "Head of supply chain"
+          },
+          "controls": [
+            {
+              "name": {
+                "ja": "計画担当による週次の予測レビュー",
+                "en": "Weekly forecast review by planners"
+              },
+              "type": "detective",
+              "test": {
+                "ja": "レビュー記録の月次抽出",
+                "en": "Monthly sample of review records"
+              }
+            }
+          ],
+          "residual": 2,
+          "stageIds": [
+            "st-plan"
+          ],
+          "solutionIds": [
+            "sol-demand-planning"
+          ],
+          "issueIds": [
+            "issue-lead-time"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "risk-ai-miss",
+          "title": {
+            "ja": "AI 外観検査の見逃し",
+            "en": "Defects missed by AI inspection"
+          },
+          "category": "ai",
+          "likelihood": 2,
+          "impact": 5,
+          "ownerRole": {
+            "ja": "品質保証部長",
+            "en": "Head of quality assurance"
+          },
+          "controls": [
+            {
+              "name": {
+                "ja": "判定が不確かな品は人が再検査する",
+                "en": "People re-inspect items the model is unsure of"
+              },
+              "type": "preventive"
+            }
+          ],
+          "residual": 3,
+          "stageIds": [
+            "st-inspect"
+          ],
+          "solutionIds": [
+            "sol-vision-inspection"
+          ],
+          "issueIds": [
+            "issue-quality"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "risk-invoice",
+          "title": {
+            "ja": "請求の誤りによる入金遅れ",
+            "en": "Late payment caused by invoice errors"
+          },
+          "category": "financial",
+          "likelihood": 3,
+          "impact": 3,
+          "controls": [],
+          "stageIds": [
+            "st-invoice"
+          ],
+          "issueIds": [
+            "issue-cash"
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        }
+      ],
+      "decisions": [
+        {
+          "id": "dec-central-plan",
+          "question": {
+            "ja": "拠点ごとの生産計画を一元化するか?",
+            "en": "Centralise the per-site production plans?"
+          },
+          "deciderRole": {
+            "ja": "経営会議",
+            "en": "Management committee"
+          },
+          "due": "2026-12-20",
+          "options": [
+            {
+              "ja": "一元化する",
+              "en": "Centralise"
+            },
+            {
+              "ja": "拠点ごとに標準化だけ行う",
+              "en": "Standardise per site only"
+            }
+          ],
+          "status": "open",
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "dec-parts-billing",
+          "question": {
+            "ja": "保守部品の都度請求をやめるか?",
+            "en": "Stop billing spare parts per shipment?"
+          },
+          "deciderRole": {
+            "ja": "経理部長",
+            "en": "Head of finance"
+          },
+          "status": "decided",
+          "outcome": {
+            "ja": "年間保守契約に含める（2026-10 試行開始）",
+            "en": "Include in the annual service contract (trial from 2026-10)"
+          },
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        }
+      ],
+      "journeys": [
+        {
+          "id": "jr-order",
+          "name": {
+            "ja": "見積から入金まで（顧客の体験）",
+            "en": "Quote to payment (customer experience)"
+          },
+          "persona": {
+            "ja": "自動車部品メーカーの購買担当",
+            "en": "Buyer at an automotive parts maker"
+          },
+          "stages": [
+            {
+              "id": "jst-ask",
+              "name": {
+                "ja": "見積・納期を問い合わせる",
+                "en": "Ask for a quote and date"
+              },
+              "customerAction": {
+                "ja": "メールで見積と納期を依頼",
+                "en": "Requests a quote and date by mail"
+              },
+              "touchpoints": [
+                {
+                  "ja": "営業担当のメール",
+                  "en": "Sales rep e-mail"
+                }
+              ],
+              "channel": {
+                "ja": "メール",
+                "en": "E-mail"
+              },
+              "emotion": 0,
+              "stageIds": [
+                "st-stock-check",
+                "st-quote"
+              ]
+            },
+            {
+              "id": "jst-wait",
+              "name": {
+                "ja": "回答を待つ",
+                "en": "Wait for the answer"
+              },
+              "customerAction": {
+                "ja": "回答が来るまで社内の計画を止める",
+                "en": "Holds internal plans until the answer comes"
+              },
+              "touchpoints": [
+                {
+                  "ja": "催促の電話",
+                  "en": "Follow-up calls"
+                }
+              ],
+              "channel": {
+                "ja": "電話",
+                "en": "Phone"
+              },
+              "emotion": -2,
+              "momentOfTruth": true,
+              "painPoints": [
+                {
+                  "ja": "納期回答に 3 日かかる",
+                  "en": "The date takes 3 days to come back"
+                }
+              ],
+              "stageIds": [
+                "st-stock-check"
+              ],
+              "issueIds": [
+                "issue-lead-time"
+              ],
+              "kpiIds": [
+                "kpi-lead-time"
+              ]
+            },
+            {
+              "id": "jst-order",
+              "name": {
+                "ja": "発注する",
+                "en": "Place the order"
+              },
+              "customerAction": {
+                "ja": "注文書を送付",
+                "en": "Sends the purchase order"
+              },
+              "touchpoints": [
+                {
+                  "ja": "注文書",
+                  "en": "Purchase order"
+                }
+              ],
+              "channel": {
+                "ja": "PDF・メール",
+                "en": "PDF by mail"
+              },
+              "emotion": 0,
+              "stageIds": [
+                "st-order-entry",
+                "st-order-confirm"
+              ]
+            },
+            {
+              "id": "jst-receive",
+              "name": {
+                "ja": "受け取る",
+                "en": "Receive the goods"
+              },
+              "customerAction": {
+                "ja": "納品物を検収",
+                "en": "Inspects the delivery"
+              },
+              "touchpoints": [
+                {
+                  "ja": "納品書",
+                  "en": "Delivery note"
+                }
+              ],
+              "emotion": -1,
+              "momentOfTruth": true,
+              "painPoints": [
+                {
+                  "ja": "初期不良で再手配が必要になる",
+                  "en": "Early defects force a re-order"
+                }
+              ],
+              "stageIds": [
+                "st-inspect",
+                "st-ship"
+              ],
+              "issueIds": [
+                "issue-quality"
+              ],
+              "kpiIds": [
+                "kpi-defect"
+              ]
+            },
+            {
+              "id": "jst-pay",
+              "name": {
+                "ja": "支払う",
+                "en": "Pay"
+              },
+              "customerAction": {
+                "ja": "請求書を照合して支払う",
+                "en": "Checks the invoice and pays"
+              },
+              "touchpoints": [
+                {
+                  "ja": "請求書（PDF）",
+                  "en": "Invoice (PDF)"
+                }
+              ],
+              "emotion": -1,
+              "painPoints": [
+                {
+                  "ja": "請求書の誤りで照合に手間がかかる",
+                  "en": "Invoice errors make checking slow"
+                }
+              ],
+              "stageIds": [
+                "st-invoice"
+              ],
+              "issueIds": [
+                "issue-cash"
+              ],
+              "kpiIds": [
+                "kpi-dso"
+              ]
+            }
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        }
+      ],
+      "stakeholders": [
+        {
+          "id": "sh-planners",
+          "group": {
+            "ja": "生産管理部の計画担当",
+            "en": "Production planners"
+          },
+          "size": 12,
+          "impact": 5,
+          "influence": 4,
+          "sponsorRole": {
+            "ja": "サプライチェーン部長",
+            "en": "Head of supply chain"
+          },
+          "adkar": {
+            "awareness": 4.2,
+            "desire": 2.8,
+            "knowledge": 2.5,
+            "ability": 2.1,
+            "reinforcement": 2
+          },
+          "respondents": 11,
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "sh-sales",
+          "group": {
+            "ja": "営業部",
+            "en": "Sales"
+          },
+          "size": 30,
+          "impact": 3,
+          "influence": 3,
+          "adkar": {
+            "awareness": 3.1,
+            "desire": 3.4,
+            "knowledge": 2.6,
+            "ability": 2.9,
+            "reinforcement": 2.4
+          },
+          "respondents": 24,
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "sh-qa",
+          "group": {
+            "ja": "品質保証部の検査員",
+            "en": "QA inspectors"
+          },
+          "size": 8,
+          "impact": 4,
+          "influence": 2,
+          "adkar": {
+            "awareness": 4,
+            "desire": 3.6,
+            "knowledge": 3.8,
+            "ability": 3.2,
+            "reinforcement": 3.1
+          },
+          "respondents": 7,
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "sh-finance",
+          "group": {
+            "ja": "経理部",
+            "en": "Finance"
+          },
+          "size": 6,
+          "impact": 3,
+          "influence": 3,
+          "respondents": 3,
+          "adkar": {
+            "awareness": 4,
+            "desire": 4,
+            "knowledge": 3,
+            "ability": 3,
+            "reinforcement": 3
+          },
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        }
+      ]
+    },
+    "okr": {
+      "definitionStatus": "defined",
+      "kpis": [
+        {
+          "id": "kpi-lead-time",
+          "name": {
+            "ja": "受注〜出荷リードタイム",
+            "en": "Order-to-ship lead time"
+          },
+          "current": "16",
+          "target": "10",
+          "sourceIds": [
+            "src-annual-report"
+          ]
+        },
+        {
+          "id": "kpi-otd",
+          "name": {
+            "ja": "納期遵守率",
+            "en": "On-time delivery"
+          },
+          "current": "88",
+          "target": "95",
+          "sourceIds": [
+            "src-annual-report"
+          ]
+        },
+        {
+          "id": "kpi-defect",
+          "name": {
+            "ja": "初期不良率",
+            "en": "Early-failure rate"
+          },
+          "current": "610",
+          "target": "300",
+          "sourceIds": [
+            "src-annual-report"
+          ]
+        },
+        {
+          "id": "kpi-co2",
+          "name": {
+            "ja": "CO2 排出量",
+            "en": "CO2 emissions"
+          },
+          "current": "2210",
+          "target": "1900",
+          "sourceIds": [
+            "src-dx-survey"
+          ]
+        },
+        {
+          "id": "kpi-dso",
+          "name": {
+            "ja": "売掛金回収日数（DSO）",
+            "en": "Days sales outstanding (DSO)"
+          },
+          "current": "61",
+          "target": "45",
+          "sourceIds": [
+            "src-interview"
+          ]
+        },
+        {
+          "id": "kpi-engagement",
+          "name": {
+            "ja": "従業員エンゲージメント（eNPS）",
+            "en": "Employee engagement (eNPS)"
+          },
+          "current": "-4",
+          "target": "10",
+          "sourceIds": [
+            "src-interview"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "okr-demo-delivery",
+          "objective": {
+            "ja": "納期と品質で選ばれる工場になる",
+            "en": "Become the plant customers choose for delivery and quality"
+          },
+          "keyResults": [
+            {
+              "id": "kr-demo-1",
+              "kpiId": "kpi-lead-time",
+              "text": {
+                "ja": "リードタイムを目標値まで短くする",
+                "en": "Bring lead time down to target"
+              }
+            },
+            {
+              "id": "kr-demo-2",
+              "kpiId": "kpi-otd",
+              "text": {
+                "ja": "納期遵守率を目標値に上げる",
+                "en": "Raise on-time delivery to target"
+              }
+            },
+            {
+              "id": "kr-demo-3",
+              "kpiId": "kpi-defect",
+              "text": {
+                "ja": "不良率を目標値に下げる",
+                "en": "Cut the defect rate to target"
+              }
+            }
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        },
+        {
+          "id": "okr-demo-foundation",
+          "objective": {
+            "ja": "資金・人材・環境の基盤を強くする",
+            "en": "Strengthen the cash, people and environmental foundation"
+          },
+          "keyResults": [
+            {
+              "id": "kr-demo-4",
+              "kpiId": "kpi-dso",
+              "text": {
+                "ja": "売掛金の回収日数を短くする",
+                "en": "Shorten days sales outstanding"
+              }
+            },
+            {
+              "id": "kr-demo-5",
+              "kpiId": "kpi-engagement",
+              "text": {
+                "ja": "従業員エンゲージメントを高める",
+                "en": "Raise employee engagement"
+              }
+            },
+            {
+              "id": "kr-demo-6",
+              "kpiId": "kpi-co2",
+              "text": {
+                "ja": "工場の CO2 排出量を目標値に下げる",
+                "en": "Reduce plant CO2 emissions to target"
+              }
+            }
+          ],
+          "sourceIds": [
+            "src-demo-scenario"
+          ]
+        }
+      ]
+    }
+  }
+}

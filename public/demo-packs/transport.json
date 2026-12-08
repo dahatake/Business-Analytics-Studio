@@ -1,0 +1,914 @@
+{
+  "packId": "sample-transport",
+  "company": {
+    "name": {
+      "ja": "つばき運輸（架空）",
+      "en": "Tsubaki Transport (fictional)"
+    },
+    "industry": {
+      "ja": "運輸業",
+      "en": "Transport"
+    }
+  },
+  "isSample": true,
+  "regions": [
+    {
+      "id": "region-kanto",
+      "name": {
+        "ja": "関東",
+        "en": "Kanto"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "world": "digital",
+      "type": "data",
+      "kind": "source",
+      "id": "src-scenario",
+      "name": {
+        "ja": "架空のデモシナリオ",
+        "en": "Fictional demo scenario"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "publisher": {
+        "ja": "Business Analytics Studio（サンプル）",
+        "en": "Business Analytics Studio (sample)"
+      },
+      "publishedDate": "2026-11-20"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "site",
+      "id": "site-hq",
+      "name": {
+        "ja": "関東輸送センター",
+        "en": "Kanto transport center"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "site",
+      "role": "dc",
+      "lat": 35.681,
+      "lon": 139.767
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "person",
+      "id": "person-owner",
+      "name": {
+        "ja": "配車・運行管理部",
+        "en": "Dispatch and fleet operations"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "person",
+      "role": {
+        "ja": "配車・運行管理部",
+        "en": "Dispatch and fleet operations"
+      },
+      "siteId": "site-hq"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "customer",
+      "id": "customer-demo",
+      "name": {
+        "ja": "地域の荷主企業（架空）",
+        "en": "Regional shippers (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "organization",
+      "industry": {
+        "ja": "荷主",
+        "en": "Shippers"
+      },
+      "regionId": "region-kanto",
+      "illustration": {
+        "motif": "car",
+        "hue": 210
+      }
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "supplier",
+      "id": "supplier-demo",
+      "name": {
+        "ja": "かえで輸送協力会社（架空）",
+        "en": "Kaede Transport Partner (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "organization",
+      "regionId": "region-kanto"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "product",
+      "id": "product-service",
+      "name": {
+        "ja": "地域間の配送サービス",
+        "en": "Regional freight delivery service"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "thing",
+      "category": {
+        "ja": "運輸業",
+        "en": "Transport"
+      },
+      "siteId": "site-hq",
+      "illustration": {
+        "motif": "gear",
+        "hue": 180
+      }
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "deal",
+      "id": "deal-demo",
+      "name": {
+        "ja": "地域間の配送サービス",
+        "en": "Regional freight delivery service"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "customerId": "customer-demo",
+      "productIds": [
+        "product-service"
+      ],
+      "ownerId": "person-owner",
+      "stage": "won",
+      "valueJpy": 1000000,
+      "closeDate": "2026-11-01"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "deliverable",
+      "id": "deliverable-demo",
+      "name": {
+        "ja": "配達完了報告",
+        "en": "Proof of delivery"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "thing",
+      "dealId": "deal-demo",
+      "dueDate": "2026-11-30",
+      "status": "inProgress"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "invoice",
+      "id": "invoice-demo",
+      "name": {
+        "ja": "請求（架空）",
+        "en": "Invoice (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "data",
+      "deliverableId": "deliverable-demo",
+      "amountJpy": 1000000,
+      "issuedDate": "2026-11-30",
+      "status": "draft"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "cause",
+      "id": "cause-1",
+      "name": {
+        "ja": "運行状況が電話と表計算に分散している",
+        "en": "Trip status is scattered across calls and spreadsheets"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "issue",
+      "id": "issue-1",
+      "name": {
+        "ja": "配達遅延の連絡が遅い",
+        "en": "Late notification of delivery delays"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "impact": 4,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-1"
+      ],
+      "kpiIds": [
+        "kpi-1"
+      ]
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "kpi",
+      "id": "kpi-1",
+      "name": {
+        "ja": "時間どおりの配達率",
+        "en": "On-time delivery rate"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "metric",
+      "unit": {
+        "ja": "%",
+        "en": "%"
+      },
+      "baseline": 88,
+      "current": 88,
+      "target": 95,
+      "direction": "increase",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026年11月（架空）",
+        "en": "November 2026 (fictional)"
+      },
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "solution",
+      "id": "solution-1",
+      "name": {
+        "ja": "運行状況と遅延の共有",
+        "en": "Share trip status and delay alerts"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "system",
+      "issueIds": [
+        "issue-1"
+      ],
+      "kpiIds": [
+        "kpi-1"
+      ],
+      "msProducts": []
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "initiative",
+      "id": "initiative-1",
+      "name": {
+        "ja": "運行状況と遅延の共有",
+        "en": "Share trip status and delay alerts"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "operation",
+      "solutionId": "solution-1",
+      "start": "2026-12-01",
+      "end": "2027-03-31",
+      "progress": 0,
+      "dependsOn": [],
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "cause",
+      "id": "cause-2",
+      "name": {
+        "ja": "帰り便の候補を担当者が個別に探す",
+        "en": "Dispatchers search for return loads separately"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "issue",
+      "id": "issue-2",
+      "name": {
+        "ja": "空車走行が多い",
+        "en": "Excess empty running"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "impact": 4,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-2"
+      ],
+      "kpiIds": [
+        "kpi-2"
+      ]
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "kpi",
+      "id": "kpi-2",
+      "name": {
+        "ja": "空車走行率",
+        "en": "Empty-running rate"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "metric",
+      "unit": {
+        "ja": "%",
+        "en": "%"
+      },
+      "baseline": 30,
+      "current": 30,
+      "target": 20,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026年11月（架空）",
+        "en": "November 2026 (fictional)"
+      },
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "solution",
+      "id": "solution-2",
+      "name": {
+        "ja": "帰り便の候補を配車時に共有",
+        "en": "Share return-load candidates during dispatch"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "system",
+      "issueIds": [
+        "issue-2"
+      ],
+      "kpiIds": [
+        "kpi-2"
+      ],
+      "msProducts": []
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "initiative",
+      "id": "initiative-2",
+      "name": {
+        "ja": "帰り便の候補を配車時に共有",
+        "en": "Share return-load candidates during dispatch"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "operation",
+      "solutionId": "solution-2",
+      "start": "2026-12-01",
+      "end": "2027-03-31",
+      "progress": 0,
+      "dependsOn": [],
+      "ownerId": "person-owner"
+    }
+  ],
+  "flows": [
+    {
+      "source": "supplier-demo",
+      "target": "site-hq",
+      "valueT": 100,
+      "sourceIds": [
+        "src-scenario"
+      ]
+    },
+    {
+      "source": "site-hq",
+      "target": "region-kanto",
+      "valueT": 100,
+      "sourceIds": [
+        "src-scenario"
+      ]
+    }
+  ],
+  "extensions": {
+    "ops": {
+      "preset": "logistics"
+    },
+    "workflow": {
+      "title": {
+        "ja": "配送依頼から配車・配達確認まで",
+        "en": "Delivery request through dispatch and proof of delivery"
+      },
+      "draftNote": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "parties": [
+        {
+          "id": "party-customer",
+          "name": {
+            "ja": "地域の荷主企業（架空）",
+            "en": "Regional shippers (fictional)"
+          },
+          "side": "external",
+          "kind": "customer",
+          "entityId": "customer-demo",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "party-team",
+          "name": {
+            "ja": "配車・運行管理部",
+            "en": "Dispatch and fleet operations"
+          },
+          "side": "internal",
+          "kind": "department",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "party-supplier",
+          "name": {
+            "ja": "かえで輸送協力会社（架空）",
+            "en": "Kaede Transport Partner (fictional)"
+          },
+          "side": "external",
+          "kind": "supplier",
+          "entityId": "supplier-demo",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "id": "stage-1",
+          "name": {
+            "ja": "配送依頼を受ける",
+            "en": "Receive delivery request"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "配送依頼",
+              "en": "Delivery request"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "配送依頼を受ける",
+              "en": "Receive delivery request"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "集荷・配達条件",
+              "en": "Collection and delivery requirements"
+            }
+          ],
+          "next": [
+            "stage-2"
+          ],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 4,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "運行状況と遅延の共有",
+              "en": "Share trip status and delay alerts"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-2",
+          "name": {
+            "ja": "車両とルートを計画する",
+            "en": "Plan vehicles and routes"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "集荷・配達条件",
+              "en": "Collection and delivery requirements"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "車両とルートを計画する",
+              "en": "Plan vehicles and routes"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "配車計画",
+              "en": "Dispatch plan"
+            }
+          ],
+          "next": [
+            "stage-3"
+          ],
+          "asIs": {
+            "touchMinutes": 60,
+            "waitHours": 12,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "帰り便の候補を配車時に共有",
+              "en": "Share return-load candidates during dispatch"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-3",
+          "name": {
+            "ja": "荷物を集荷・輸送する",
+            "en": "Collect and transport freight"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "配車計画",
+              "en": "Dispatch plan"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "荷物を集荷・輸送する",
+              "en": "Collect and transport freight"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "配達情報",
+              "en": "Delivery information"
+            }
+          ],
+          "next": [
+            "stage-4"
+          ],
+          "asIs": {
+            "touchMinutes": 90,
+            "waitHours": 24,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "運行状況と遅延の共有",
+              "en": "Share trip status and delay alerts"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-4",
+          "name": {
+            "ja": "配達を確認し荷主に報告する",
+            "en": "Confirm delivery and report to shipper"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "配達情報",
+              "en": "Delivery information"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "配達を確認し荷主に報告する",
+              "en": "Confirm delivery and report to shipper"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "配達完了報告",
+              "en": "Proof of delivery"
+            }
+          ],
+          "next": [],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 4,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "帰り便の候補を配車時に共有",
+              "en": "Share return-load candidates during dispatch"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ]
+    },
+    "okr": {
+      "definitionStatus": "defined",
+      "kpis": [
+        {
+          "id": "kpi-1",
+          "name": {
+            "ja": "時間どおりの配達率",
+            "en": "On-time delivery rate"
+          },
+          "current": "88",
+          "target": "95",
+          "unit": "%",
+          "period": "2026-11",
+          "owner": {
+            "ja": "配車・運行管理部",
+            "en": "Dispatch and fleet operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "kpi-2",
+          "name": {
+            "ja": "空車走行率",
+            "en": "Empty-running rate"
+          },
+          "current": "30",
+          "target": "20",
+          "unit": "%",
+          "period": "2026-11",
+          "owner": {
+            "ja": "配車・運行管理部",
+            "en": "Dispatch and fleet operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "objective-demo",
+          "objective": {
+            "ja": "配送依頼から配車・配達確認まで",
+            "en": "Delivery request through dispatch and proof of delivery"
+          },
+          "owner": {
+            "ja": "配車・運行管理部",
+            "en": "Dispatch and fleet operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ],
+          "keyResults": [
+            {
+              "text": {
+                "ja": "時間どおりの配達率",
+                "en": "On-time delivery rate"
+              },
+              "target": "95",
+              "kpiId": "kpi-1"
+            },
+            {
+              "text": {
+                "ja": "空車走行率",
+                "en": "Empty-running rate"
+              },
+              "target": "20",
+              "kpiId": "kpi-2"
+            }
+          ]
+        }
+      ]
+    },
+    "dataCatalog": {
+      "items": [
+        {
+          "id": "data-1",
+          "name": "配送依頼",
+          "description": "Delivery request; fictional demo data",
+          "domain": "Transport",
+          "owner": "Dispatch and fleet operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-2",
+          "name": "集荷・配達条件",
+          "description": "Collection and delivery requirements; fictional demo data",
+          "domain": "Transport",
+          "owner": "Dispatch and fleet operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-3",
+          "name": "配車計画",
+          "description": "Dispatch plan; fictional demo data",
+          "domain": "Transport",
+          "owner": "Dispatch and fleet operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-4",
+          "name": "配達情報",
+          "description": "Delivery information; fictional demo data",
+          "domain": "Transport",
+          "owner": "Dispatch and fleet operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        }
+      ]
+    },
+    "businessAnalysis": {
+      "capabilities": [
+        {
+          "id": "capability-1",
+          "name": {
+            "ja": "運行状況と遅延の共有",
+            "en": "Share trip status and delay alerts"
+          },
+          "issueIds": [
+            "issue-1"
+          ],
+          "stageIds": [
+            "stage-1"
+          ],
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "capability-2",
+          "name": {
+            "ja": "帰り便の候補を配車時に共有",
+            "en": "Share return-load candidates during dispatch"
+          },
+          "issueIds": [
+            "issue-2"
+          ],
+          "stageIds": [
+            "stage-2"
+          ],
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ]
+    },
+    "aiPlatform": {
+      "capabilities": [],
+      "areas": []
+    },
+    "glossary": []
+  }
+}

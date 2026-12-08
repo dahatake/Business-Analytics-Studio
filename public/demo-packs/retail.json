@@ -1,0 +1,914 @@
+{
+  "packId": "sample-retail",
+  "company": {
+    "name": {
+      "ja": "みのり流通（架空）",
+      "en": "Minori Retail (fictional)"
+    },
+    "industry": {
+      "ja": "流通業",
+      "en": "Retail and distribution"
+    }
+  },
+  "isSample": true,
+  "regions": [
+    {
+      "id": "region-kanto",
+      "name": {
+        "ja": "関東",
+        "en": "Kanto"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [],
+      "world": "digital",
+      "type": "data",
+      "kind": "source",
+      "id": "src-scenario",
+      "name": {
+        "ja": "架空のデモシナリオ",
+        "en": "Fictional demo scenario"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "publisher": {
+        "ja": "Business Analytics Studio（サンプル）",
+        "en": "Business Analytics Studio (sample)"
+      },
+      "publishedDate": "2026-11-20"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "site",
+      "id": "site-hq",
+      "name": {
+        "ja": "関東配送センター",
+        "en": "Kanto distribution center"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "site",
+      "role": "dc",
+      "lat": 35.681,
+      "lon": 139.767
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "person",
+      "id": "person-owner",
+      "name": {
+        "ja": "商品・店舗運営部",
+        "en": "Merchandising and store operations"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "person",
+      "role": {
+        "ja": "商品・店舗運営部",
+        "en": "Merchandising and store operations"
+      },
+      "siteId": "site-hq"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "customer",
+      "id": "customer-demo",
+      "name": {
+        "ja": "地域の買い物客（架空）",
+        "en": "Local shoppers (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "organization",
+      "industry": {
+        "ja": "消費者",
+        "en": "Consumers"
+      },
+      "regionId": "region-kanto",
+      "illustration": {
+        "motif": "car",
+        "hue": 210
+      }
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "supplier",
+      "id": "supplier-demo",
+      "name": {
+        "ja": "ひなた日用品卸（架空）",
+        "en": "Hinata Household Wholesaler (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "organization",
+      "regionId": "region-kanto"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "product",
+      "id": "product-service",
+      "name": {
+        "ja": "日用品の店舗・オンライン販売",
+        "en": "In-store and online household goods"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "thing",
+      "category": {
+        "ja": "流通業",
+        "en": "Retail and distribution"
+      },
+      "siteId": "site-hq",
+      "illustration": {
+        "motif": "gear",
+        "hue": 180
+      }
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "deal",
+      "id": "deal-demo",
+      "name": {
+        "ja": "日用品の店舗・オンライン販売",
+        "en": "In-store and online household goods"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "customerId": "customer-demo",
+      "productIds": [
+        "product-service"
+      ],
+      "ownerId": "person-owner",
+      "stage": "won",
+      "valueJpy": 1000000,
+      "closeDate": "2026-11-01"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "deliverable",
+      "id": "deliverable-demo",
+      "name": {
+        "ja": "販売実績",
+        "en": "Sales results"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "thing",
+      "dealId": "deal-demo",
+      "dueDate": "2026-11-30",
+      "status": "inProgress"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "invoice",
+      "id": "invoice-demo",
+      "name": {
+        "ja": "請求（架空）",
+        "en": "Invoice (fictional)"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "data",
+      "deliverableId": "deliverable-demo",
+      "amountJpy": 1000000,
+      "issuedDate": "2026-11-30",
+      "status": "draft"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "cause",
+      "id": "cause-1",
+      "name": {
+        "ja": "店舗とECの在庫が分断され、補充が遅れる",
+        "en": "Store and online stock are siloed and replenishment is late"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "issue",
+      "id": "issue-1",
+      "name": {
+        "ja": "人気商品の欠品",
+        "en": "Stockouts of popular items"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "impact": 4,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-1"
+      ],
+      "kpiIds": [
+        "kpi-1"
+      ]
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "kpi",
+      "id": "kpi-1",
+      "name": {
+        "ja": "欠品率",
+        "en": "Stockout rate"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "metric",
+      "unit": {
+        "ja": "%",
+        "en": "%"
+      },
+      "baseline": 8,
+      "current": 8,
+      "target": 3,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026年11月（架空）",
+        "en": "November 2026 (fictional)"
+      },
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "solution",
+      "id": "solution-1",
+      "name": {
+        "ja": "店舗・EC在庫の可視化と補充提案",
+        "en": "Unified store and online inventory with replenishment suggestions"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "system",
+      "issueIds": [
+        "issue-1"
+      ],
+      "kpiIds": [
+        "kpi-1"
+      ],
+      "msProducts": []
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "initiative",
+      "id": "initiative-1",
+      "name": {
+        "ja": "店舗・EC在庫の可視化と補充提案",
+        "en": "Unified store and online inventory with replenishment suggestions"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "operation",
+      "solutionId": "solution-1",
+      "start": "2026-12-01",
+      "end": "2027-03-31",
+      "progress": 0,
+      "dependsOn": [],
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "cause",
+      "id": "cause-2",
+      "name": {
+        "ja": "過去の販売と販促を需要予測に反映できない",
+        "en": "Sales history and promotions are not incorporated into forecasts"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "issue",
+      "id": "issue-2",
+      "name": {
+        "ja": "季節商品の売れ残り",
+        "en": "Seasonal goods left unsold"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "event",
+      "impact": 4,
+      "feasibility": 3,
+      "causeIds": [
+        "cause-2"
+      ],
+      "kpiIds": [
+        "kpi-2"
+      ]
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "kpi",
+      "id": "kpi-2",
+      "name": {
+        "ja": "季節商品の値引き率",
+        "en": "Seasonal markdown rate"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "metric",
+      "unit": {
+        "ja": "%",
+        "en": "%"
+      },
+      "baseline": 18,
+      "current": 18,
+      "target": 10,
+      "direction": "decrease",
+      "scale": "ratio",
+      "period": {
+        "ja": "2026年11月（架空）",
+        "en": "November 2026 (fictional)"
+      },
+      "ownerId": "person-owner"
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "solution",
+      "id": "solution-2",
+      "name": {
+        "ja": "販促を考慮した需要予測",
+        "en": "Demand forecasting with promotional effects"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "digital",
+      "type": "system",
+      "issueIds": [
+        "issue-2"
+      ],
+      "kpiIds": [
+        "kpi-2"
+      ],
+      "msProducts": []
+    },
+    {
+      "classification": "shareable",
+      "author": "sample",
+      "sourceIds": [
+        "src-scenario"
+      ],
+      "kind": "initiative",
+      "id": "initiative-2",
+      "name": {
+        "ja": "販促を考慮した需要予測",
+        "en": "Demand forecasting with promotional effects"
+      },
+      "description": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "world": "real",
+      "type": "operation",
+      "solutionId": "solution-2",
+      "start": "2026-12-01",
+      "end": "2027-03-31",
+      "progress": 0,
+      "dependsOn": [],
+      "ownerId": "person-owner"
+    }
+  ],
+  "flows": [
+    {
+      "source": "supplier-demo",
+      "target": "site-hq",
+      "valueT": 100,
+      "sourceIds": [
+        "src-scenario"
+      ]
+    },
+    {
+      "source": "site-hq",
+      "target": "region-kanto",
+      "valueT": 100,
+      "sourceIds": [
+        "src-scenario"
+      ]
+    }
+  ],
+  "extensions": {
+    "ops": {
+      "preset": "retail"
+    },
+    "workflow": {
+      "title": {
+        "ja": "需要予測から店舗補充・販売まで",
+        "en": "Demand forecasting through store replenishment and sales"
+      },
+      "draftNote": {
+        "ja": "すべて架空のデモ用の仮定であり、実績・実測・承認済み計画ではありません。",
+        "en": "All values are fictional demo assumptions, not actuals, measurements or approved plans."
+      },
+      "parties": [
+        {
+          "id": "party-customer",
+          "name": {
+            "ja": "地域の買い物客（架空）",
+            "en": "Local shoppers (fictional)"
+          },
+          "side": "external",
+          "kind": "customer",
+          "entityId": "customer-demo",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "party-team",
+          "name": {
+            "ja": "商品・店舗運営部",
+            "en": "Merchandising and store operations"
+          },
+          "side": "internal",
+          "kind": "department",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "party-supplier",
+          "name": {
+            "ja": "ひなた日用品卸（架空）",
+            "en": "Hinata Household Wholesaler (fictional)"
+          },
+          "side": "external",
+          "kind": "supplier",
+          "entityId": "supplier-demo",
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "id": "stage-1",
+          "name": {
+            "ja": "販売・在庫データを集める",
+            "en": "Collect sales and inventory"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "販売履歴と在庫表",
+              "en": "Sales history and stock sheets"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "販売・在庫データを集める",
+              "en": "Collect sales and inventory"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "統合した販売・在庫情報",
+              "en": "Consolidated sales and inventory"
+            }
+          ],
+          "next": [
+            "stage-2"
+          ],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 4,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "店舗・EC在庫の可視化と補充提案",
+              "en": "Unified store and online inventory with replenishment suggestions"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-2",
+          "name": {
+            "ja": "需要を予測する",
+            "en": "Forecast demand"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "統合した販売・在庫情報",
+              "en": "Consolidated sales and inventory"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "需要を予測する",
+              "en": "Forecast demand"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "需要予測",
+              "en": "Demand forecast"
+            }
+          ],
+          "next": [
+            "stage-3"
+          ],
+          "asIs": {
+            "touchMinutes": 60,
+            "waitHours": 12,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "販促を考慮した需要予測",
+              "en": "Demand forecasting with promotional effects"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-3",
+          "name": {
+            "ja": "仕入れ・補充を手配する",
+            "en": "Order and replenish"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "需要予測",
+              "en": "Demand forecast"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "仕入れ・補充を手配する",
+              "en": "Order and replenish"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "補充指示と商品",
+              "en": "Replenishment instruction and goods"
+            }
+          ],
+          "next": [
+            "stage-4"
+          ],
+          "asIs": {
+            "touchMinutes": 90,
+            "waitHours": 24,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "店舗・EC在庫の可視化と補充提案",
+              "en": "Unified store and online inventory with replenishment suggestions"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "stage-4",
+          "name": {
+            "ja": "店舗・オンラインで販売する",
+            "en": "Sell in stores and online"
+          },
+          "partyId": "party-team",
+          "inputs": [
+            {
+              "ja": "補充指示と商品",
+              "en": "Replenishment instruction and goods"
+            }
+          ],
+          "activities": [
+            {
+              "ja": "店舗・オンラインで販売する",
+              "en": "Sell in stores and online"
+            }
+          ],
+          "outputs": [
+            {
+              "ja": "販売実績",
+              "en": "Sales results"
+            }
+          ],
+          "next": [],
+          "asIs": {
+            "touchMinutes": 30,
+            "waitHours": 4,
+            "basis": "estimate"
+          },
+          "toBe": {
+            "change": "improve",
+            "note": {
+              "ja": "販促を考慮した需要予測",
+              "en": "Demand forecasting with promotional effects"
+            },
+            "basis": "hypothesis"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ]
+    },
+    "okr": {
+      "definitionStatus": "defined",
+      "kpis": [
+        {
+          "id": "kpi-1",
+          "name": {
+            "ja": "欠品率",
+            "en": "Stockout rate"
+          },
+          "current": "8",
+          "target": "3",
+          "unit": "%",
+          "period": "2026-11",
+          "owner": {
+            "ja": "商品・店舗運営部",
+            "en": "Merchandising and store operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "kpi-2",
+          "name": {
+            "ja": "季節商品の値引き率",
+            "en": "Seasonal markdown rate"
+          },
+          "current": "18",
+          "target": "10",
+          "unit": "%",
+          "period": "2026-11",
+          "owner": {
+            "ja": "商品・店舗運営部",
+            "en": "Merchandising and store operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ],
+      "objectives": [
+        {
+          "id": "objective-demo",
+          "objective": {
+            "ja": "需要予測から店舗補充・販売まで",
+            "en": "Demand forecasting through store replenishment and sales"
+          },
+          "owner": {
+            "ja": "商品・店舗運営部",
+            "en": "Merchandising and store operations"
+          },
+          "sourceIds": [
+            "src-scenario"
+          ],
+          "keyResults": [
+            {
+              "text": {
+                "ja": "欠品率",
+                "en": "Stockout rate"
+              },
+              "target": "3",
+              "kpiId": "kpi-1"
+            },
+            {
+              "text": {
+                "ja": "季節商品の値引き率",
+                "en": "Seasonal markdown rate"
+              },
+              "target": "10",
+              "kpiId": "kpi-2"
+            }
+          ]
+        }
+      ]
+    },
+    "dataCatalog": {
+      "items": [
+        {
+          "id": "data-1",
+          "name": "販売履歴と在庫表",
+          "description": "Sales history and stock sheets; fictional demo data",
+          "domain": "Retail and distribution",
+          "owner": "Merchandising and store operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-2",
+          "name": "統合した販売・在庫情報",
+          "description": "Consolidated sales and inventory; fictional demo data",
+          "domain": "Retail and distribution",
+          "owner": "Merchandising and store operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-3",
+          "name": "需要予測",
+          "description": "Demand forecast; fictional demo data",
+          "domain": "Retail and distribution",
+          "owner": "Merchandising and store operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        },
+        {
+          "id": "data-4",
+          "name": "補充指示と商品",
+          "description": "Replenishment instruction and goods; fictional demo data",
+          "domain": "Retail and distribution",
+          "owner": "Merchandising and store operations",
+          "provenance": "Fictional demo scenario",
+          "personalData": "Fictional",
+          "updateFrequency": "Per case"
+        }
+      ]
+    },
+    "businessAnalysis": {
+      "capabilities": [
+        {
+          "id": "capability-1",
+          "name": {
+            "ja": "店舗・EC在庫の可視化と補充提案",
+            "en": "Unified store and online inventory with replenishment suggestions"
+          },
+          "issueIds": [
+            "issue-1"
+          ],
+          "stageIds": [
+            "stage-1"
+          ],
+          "sourceIds": [
+            "src-scenario"
+          ]
+        },
+        {
+          "id": "capability-2",
+          "name": {
+            "ja": "販促を考慮した需要予測",
+            "en": "Demand forecasting with promotional effects"
+          },
+          "issueIds": [
+            "issue-2"
+          ],
+          "stageIds": [
+            "stage-2"
+          ],
+          "sourceIds": [
+            "src-scenario"
+          ]
+        }
+      ]
+    },
+    "aiPlatform": {
+      "capabilities": [],
+      "areas": []
+    },
+    "glossary": []
+  }
+}

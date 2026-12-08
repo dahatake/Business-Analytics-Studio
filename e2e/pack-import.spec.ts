@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
@@ -116,6 +117,31 @@ function storedZip(files: Record<string, string | Buffer>): Buffer {
 }
 
 test.describe('data management: Project pack import (FR-302〜FR-304)', () => {
+  for (const [file, company, stage] of [
+    ['manufacturing', '青空精機', '生産計画の作成'],
+    ['retail', 'みのり流通', '需要を予測する'],
+    ['finance', 'あおば金融サービス', '人が審査・承認する'],
+    ['transport', 'つばき運輸', '車両とルートを計画する'],
+  ] as const) {
+    test(`fictional ${file} pack imports and persists its industry process`, async ({ page }) => {
+      await open(page, '/data');
+      await page.getByTestId('pack-file-input').setInputFiles(join('public', 'demo-packs', `${file}.json`));
+      await page.getByTestId('pack-check').click();
+      await expect(page.getByTestId('pack-verdict')).toContainText('検査に合格');
+      await page.getByTestId('pack-check-approved').check();
+      await page.getByTestId('pack-check-classified').check();
+      await page.getByTestId('pack-check-people').check();
+      await page.getByTestId('pack-dest-project').fill('業務改善デモ');
+      await page.getByTestId('pack-import-apply').click();
+      await expect(page.getByTestId('pack-imported-notice')).toContainText(company);
+      await page.goto('/#/process');
+      await expect(page.locator('main#main')).toContainText(stage);
+      await page.reload();
+      await expect(page.locator('main#main')).toContainText(stage);
+      await expect(page.locator('body')).toContainText('サンプルデータ');
+    });
+  }
+
   for (const approved of [false, true]) {
     test(`zip logo is ${approved ? 'retained' : 'omitted'} after permission ${approved ? 'is given' : 'is not given'}`, async ({ page }) => {
       await open(page, '/data');

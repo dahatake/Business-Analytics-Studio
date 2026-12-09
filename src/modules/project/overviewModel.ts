@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parseModelJson, parseModelOutputOrThrow } from '../../ai/modelJson.ts';
 import { askUntilValid, repairNote } from '../../ai/agentLoop.ts';
 import { aiLive, type AiRequest } from '../../ai/client.ts';
+import { omitPromptSections as omitScaffold } from '../../ai/promptScaffold.ts';
 import { entitiesOf, subsetPack } from '../../data/pack.ts';
 import { LText, solutionMoney, type Entity, type EntityOf } from '../../data/schema.ts';
 import { translate, type Lang } from '../../i18n/core.ts';
@@ -63,42 +64,9 @@ export interface OverviewState {
 }
 export const useOverview = createScopedStore<OverviewState>('proj.overview', () => ({ objectiveIssues: [] }));
 
-const PROSE_HEADING = /【([^】\n]{1,80})】|\[([^\]\n]{1,80})\]|^[ \t]{0,3}#{1,6}[ \t]+([^\n]+)|^[ \t]*\*\*([^*\n]{1,80})\*\*[：:]?|^[ \t]*((?:書き直した|書き換えた|改訂した|再作成した)プロンプト|(?:rewritten|revised|original|input|system|user)\s+prompt)[ \t]*[：:]/gim;
-const PROMPT_HEADING = /^(?:(?:書き直した|書き換えた|改訂した|再作成した|元の|入力した|使用した)\s*)?(?:プロンプト|prompt)(?:\s*(?:の全文|の内容|text))?$|^(?:rewritten|revised|original|input|system|user)\s+prompt(?:\s+text)?$/i;
-const PREPARATION_HEADING = /^(?:トップ専門家が加えること|出発点となる生の素材|具体的な手法とツール|第三者が確認できる証拠|what (?:a )?(?:top )?expert would add|raw materials|methods and tools|independent verification)$/i;
-
 /** Remove clearly marked prompt/workflow sections from prose without changing the saved proposal. */
 export function omitPromptSections(text: string): { text: string; omitted: boolean } {
-  const headings = [...text.matchAll(PROSE_HEADING)].map((m) => {
-    const label = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim().replace(/[：:]\s*$/, '');
-    return { start: m.index, end: m.index + m[0].length, label, prompt: PROMPT_HEADING.test(label), preparation: PREPARATION_HEADING.test(label) };
-  });
-  // A standalone "methods and tools" section can be real analysis, not prompt preparation.
-  const workflow = headings.some((h) => h.prompt) || new Set(headings.filter((h) => h.preparation).map((h) => h.label.toLowerCase())).size >= 4;
-  const exclude = (h: (typeof headings)[number]) => h.prompt || (workflow && h.preparation);
-  let cursor = 0;
-  let result = '';
-  let omitted = false;
-  for (let i = 0; i < headings.length; i++) {
-    const heading = headings[i]!;
-    if (!exclude(heading) || heading.start < cursor) continue;
-    result += text.slice(cursor, heading.start);
-    omitted = true;
-    const content = text.slice(heading.end).match(/^\s*/)?.[0].length ?? 0;
-    const first = heading.end + content;
-    const open = text[first];
-    const close = open === '「' ? '」' : open === '『' ? '』' : open === '“' ? '”' : undefined;
-    let end = -1;
-    if (open && close) {
-      let depth = 1;
-      for (let j = first + 1; j < text.length; j++) {
-        if (text[j] === open) depth++;
-        if (text[j] === close && --depth === 0) { end = j + 1; break; }
-      }
-    }
-    cursor = end >= 0 ? end : headings.slice(i + 1).find((next) => !exclude(next))?.start ?? text.length;
-  }
-  return { text: omitted ? (result + text.slice(cursor)).trim() : text, omitted };
+  return omitScaffold(text, { anyPrompt: true });
 }
 
 /** A display-only view: prompt-only entries are omitted rather than shown as empty analysis. */

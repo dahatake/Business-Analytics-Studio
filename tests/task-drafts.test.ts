@@ -8,8 +8,10 @@ import { emptyDeliverables, evaluateStep, setField, STEP_DEFS, type AppCheckCont
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import {
-  applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, parseGeneralResolution, provisionalTaskPlan,
+  applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, isRuleRationale, MAX_GENERAL_REPAIRS, parseGeneralResolution,
+  provisionalTaskPlan, resolveGeneral,
 } from '../src/modules/project/generalTaskResolution.ts';
+import { translate } from '../src/i18n/core.ts';
 import {
   allResults, applyTaskOps, approvalOrder, approvalText, doneIds, draftAllTasks, draftLines, draftTask, editDraft, normalizeTaskDrafts, taskDraftKey, taskStatuses, type TaskAi, type TaskDraft,
 } from '../src/modules/project/taskDrafts.ts';
@@ -177,10 +179,17 @@ describe('individual task resolution drafts', () => {
     expect(contributionCandidates(input, grounding, human).some((item) => item.id === candidates[0]!.id)).toBe(false);
     expect(applyContributionSuggestions(human, candidates, parsed.contributionDrafts, input).ops[index]).toEqual(human.ops[index]);
     expect(contributionCandidates({ ...input, audience: 'external' }, grounding, draft)).toEqual([]);
-    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [{ ...answer.contributionDrafts[0], id: 'invented' }] }), grounding, candidates)).toThrow('contribution');
-    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [...answer.contributionDrafts, ...answer.contributionDrafts] }), grounding, candidates)).toThrow('contribution');
-    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [{ ...answer.contributionDrafts[0], amount: { low: 4, mode: 2, high: 8 } }] }), grounding, candidates)).toThrow('schema');
-    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: [{ ...answer.contributionDrafts[0], evidence: '実測値は987654です。' }] }), grounding, candidates)).toThrow('numbers');
+    const drop = (drafts: unknown[]) => parseGeneralResolution(JSON.stringify({ ...answer, contributionDrafts: drafts }), grounding, candidates);
+    const invented = drop([{ ...answer.contributionDrafts[0], id: 'invented' }]);
+    expect(invented.proposal).toBe(answer.proposal);
+    expect(invented.issues.contributions).toEqual([{ id: 'invented', reason: 'unknown' }]);
+    expect(drop([...answer.contributionDrafts, ...answer.contributionDrafts]).issues.contributions).toEqual([{ id: candidates[0]!.id, reason: 'duplicate' }]);
+    expect(drop([{ ...answer.contributionDrafts[0], amount: { low: 4, mode: 2, high: 8 } }]).issues.contributions[0]?.reason).toBe('schema');
+    expect(drop([{ ...answer.contributionDrafts[0], evidence: '実測値は987654です。' }]).issues.contributions[0]?.reason).toBe('numbers');
+    // One bad item no longer discards the valid ones; extra keys are tolerated.
+    const mixed = drop([{ ...answer.contributionDrafts[0], note: 'extra' }, { id: 'invented' }]);
+    expect(mixed.contributionDrafts.map((item) => item.id)).toEqual([candidates[0]!.id]);
+    expect(mixed.issues.missingContributions).toEqual(candidates.slice(1).map((item) => item.id));
   });
 
   it('does not overwrite an existing contribution whose id collides with a new draft', async () => {
@@ -241,7 +250,7 @@ describe('individual task resolution drafts', () => {
     expect(generalResolutionRequest(externalInput, generalGrounding(externalInput)).prompt).not.toContain('社内専用指標987');
   });
 
-  it('restricts grounding and citations to visible sources and rejects unsupported responses', () => {
+  it('restricts grounding and citations to visible sources and removes unsupported parts of a response', () => {
     const ctx = demo();
     const input: ResolutionInput = { ctx, step: 'solution', todoId: 'sol-contribution', lang: 'en', audience: 'external' };
     const grounding = generalGrounding(input);
@@ -254,9 +263,65 @@ describe('individual task resolution drafts', () => {
     expect(source).toBeDefined();
     const answer = { proposal: 'Test this hypothesis in a pilot.', verification: 'Compare the pilot with the source.', sourceIds: [source!.id] };
     expect(parseGeneralResolution(JSON.stringify(answer), grounding).sourceIds).toEqual([source!.id]);
-    expect(() => parseGeneralResolution(JSON.stringify({ ...answer, sourceIds: ['src-invented'] }), grounding)).toThrow('citation');
+    const invented = parseGeneralResolution(JSON.stringify({ ...answer, sourceIds: [source!.id, 'src-invented'] }), grounding);
+    expect(invented.sourceIds).toEqual([source!.id]);
+    expect(invented.issues.citations).toEqual(['src-invented']);
+    const partly = parseGeneralResolution(JSON.stringify({ ...answer, proposal: 'Run a pilot. Improvement is 987654 percent.\nMeasure the waiting time.' }), grounding);
+    expect(partly.proposal).toBe('Run a pilot.\nMeasure the waiting time.');
+    expect(partly.issues.sentences).toEqual([{ numbers: ['987654'], text: 'Improvement is 987654 percent.' }]);
     expect(() => parseGeneralResolution(JSON.stringify({ ...answer, proposal: 'Improvement is 987654 percent.' }), grounding)).toThrow('numbers');
     expect(() => parseGeneralResolution('not JSON', grounding)).toThrow('json');
+    expect(() => parseGeneralResolution(JSON.stringify({ verification: 'only' }), grounding)).toThrow('schema');
+  });
+
+  it('reads the real answer when Copilot adds prose and echoes the format example', () => {
+    const input: ResolutionInput = { ctx: demo(), step: 'kpi', todoId: 'kpi-valid', lang: 'ja', audience: 'internal' };
+    const grounding = generalGrounding(input);
+    const text = [
+      '(1) 専門家なら…\n```json\n{"proposal":"specific proposal","verification":"how to verify","sourceIds":[]}\n```',
+      '回答:\n```json\n{"proposal":"担当者と測定条件を確認する。","sourceIds":[]}\n```',
+    ].join('\n');
+    const parsed = parseGeneralResolution(text, grounding);
+    expect(parsed.proposal).toBe('担当者と測定条件を確認する。');
+    expect(parsed.verification).toBe('');
+    const unfenced = '説明です。"引用" {"proposal":"specific proposal"}\n{"proposal":"波括弧 } を含む案。","sourceIds":[]} 以上';
+    expect(parseGeneralResolution(unfenced, grounding).proposal).toBe('波括弧 } を含む案。');
+  });
+
+  it('asks Copilot to repair what validation removed and keeps the most complete answer', async () => {
+    const input: ResolutionInput = { ctx: demo(), step: 'kpi', todoId: 'kpi-valid', lang: 'en', audience: 'internal' };
+    const grounding = generalGrounding(input);
+    const base = generalResolutionRequest(input, grounding);
+    const prompts: string[] = [];
+    const replies = [
+      'no json here',
+      JSON.stringify({ proposal: 'Run a pilot. It saves 987654 hours.', verification: 'Measure.' }),
+      JSON.stringify({ proposal: 'Run a pilot and measure the saved hours.', verification: 'Measure.' }),
+    ];
+    const run = await resolveGeneral(base, grounding, [], async (request) => { prompts.push(request.prompt); return replies[prompts.length - 1]!; });
+    expect(run).toMatchObject({ repairs: 2, answer: { proposal: 'Run a pilot and measure the saved hours.' } });
+    expect(prompts[1]).toContain('contained no JSON object');
+    expect(prompts[2]).toContain('It saves 987654 hours.');
+    expect(prompts).toHaveLength(MAX_GENERAL_REPAIRS + 1);
+
+    // A failed repair round keeps the earlier usable answer; a transient failure is retried once.
+    let calls = 0;
+    const flaky = await resolveGeneral(base, grounding, [], async () => {
+      calls++;
+      if (calls === 1) throw Object.assign(new Error('fetch failed'), { code: 'networkError' });
+      if (calls === 2) return replies[1]!;
+      throw Object.assign(new Error('boom'), { code: 'other' });
+    }, { errorCode: (err) => (err as { code?: string }).code ?? null });
+    expect(flaky.answer.proposal).toBe('Run a pilot.');
+    expect(calls).toBe(3);
+    await expect(resolveGeneral(base, grounding, [], async () => { throw Object.assign(new Error('x'), { code: 'synthetic' }); },
+      { errorCode: (err) => (err as { code?: string }).code ?? null })).rejects.toThrow('x');
+  });
+
+  it('replaces a rule draft explanation with a concrete plan but keeps plans people or Copilot wrote', () => {
+    expect(isRuleRationale(translate('ja', 'dlv.td.gapWhy'))).toBe(true);
+    expect(isRuleRationale(translate('en', 'dlv.td.kpiRuleWhy'))).toBe(true);
+    expect(isRuleRationale('既存の保存済みドラフト')).toBe(false);
   });
 
   it('keeps candidate-source provenance in saved and approved drafts without exposing private sources externally', async () => {

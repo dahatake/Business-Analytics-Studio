@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Textarea } from '@fluentui/react-components';
-import { AiLiveError } from '../../ai/client.ts';
+import { AiLiveError, liveErrorCode } from '../../ai/client.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { deviceStatus, flushDeviceStorage } from '../../data/deviceStorage.ts';
 import { useI18n } from '../../i18n/index.ts';
@@ -14,7 +14,7 @@ import { batchSourceStamp } from './batchDraft.ts';
 import { criterionMet, normalizeDeliverables, resultKey, STEP_DEFS, todoKey } from './deliverables.ts';
 import { Refs, todoHref, useCheckContext } from './deliverablesUi.tsx';
 import {
-  applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, GeneralResolutionError, parseGeneralResolution, provisionalTaskPlan,
+  applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, GeneralResolutionError, isRuleRationale, provisionalTaskPlan, resolveGeneral,
 } from './generalTaskResolution.ts';
 import { useDeliverables, useProjTransient, useProjUi } from './stores.ts';
 import { BulkDraftActions } from './BulkDraftActions.tsx';
@@ -44,8 +44,10 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
     const textIsNewer = snapshot.savedText?.text.trim()
       && (!snapshot.saved?.rationale.trim() || Date.parse(snapshot.savedText.at) > Date.parse(snapshot.saved.at));
     const text = textIsNewer ? snapshot.savedText?.text : snapshot.saved?.rationale;
+    // A rule draft's rationale explains its data edits; it is not a solution plan, so show the concrete provisional plan instead.
+    const ruleOnly = !textIsNewer && !snapshot.saved?.rationaleState && !!text && isRuleRationale(text);
     return {
-      text: text || provisionalTaskPlan(snapshot.input),
+      text: (!ruleOnly && text) || provisionalTaskPlan(snapshot.input),
       state: (textIsNewer ? snapshot.savedText?.resolutionState : snapshot.saved?.rationaleState) ?? 'provisional',
       sourceIds: (textIsNewer ? snapshot.savedText?.resolutionSourceIds : snapshot.saved?.rationaleSourceIds) ?? [],
     };
@@ -54,6 +56,7 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
   const [planState, setPlanState] = useState<'provisional' | 'estimate' | 'human'>(initialPlan.state);
   const [cited, setCited] = useState<string[]>(initialPlan.sourceIds);
   const [contributionNotice, setContributionNotice] = useState<string | null>(null);
+  const [repairNotice, setRepairNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [invalidOps, setInvalidOps] = useState<Set<number>>(() => new Set());
   const [busy, setBusy] = useState<'generate' | 'save' | 'apply' | null>(null);
@@ -118,17 +121,21 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
     setBusy('generate');
     setStartedAt(Date.now());
     setError(null);
+    setRepairNotice(null);
     try {
       assertCurrent();
       const candidates = contributionCandidates(snapshot.input, grounding, draft);
       const request = generalResolutionRequest(snapshot.input, grounding, candidates);
       const transport = resolutionTransport(scope, abort.signal, (reasons) => reasons.map((reason) => t(reasonKey(reason as Parameters<typeof reasonKey>[0]))).join(' '), () => t('dlv.draft.tooLarge'));
       if (!transport.fits(request)) throw transport.tooLarge();
-      const text = await transport.send(request);
+      const { answer, repairs } = await resolveGeneral(request, grounding, candidates, (next) => {
+        if (!transport.fits(next)) throw transport.tooLarge();
+        assertCurrent();
+        return transport.send(next);
+      }, { aborted: () => abort.signal.aborted, errorCode: liveErrorCode });
       if (abort.signal.aborted) return;
       assertCurrent();
-      const answer = parseGeneralResolution(text, grounding, candidates);
-      const generated = `${answer.proposal}\n${t('dlv.resolve.general.verify')}: ${answer.verification}`;
+      const generated = `${answer.proposal}\n${t('dlv.resolve.general.verify')}: ${answer.verification || t('dlv.resolve.plan.verify')}`;
       if (planState === 'human' && plan.trim()) {
         setPlan(`${plan.trim()}\n\n${t('dlv.resolve.general.additional')}:\n${generated}`);
       } else {
@@ -136,6 +143,10 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
         setPlanState('estimate');
       }
       setCited(answer.sourceIds);
+      const { sentences, citations, contributions } = answer.issues;
+      setRepairNotice(repairs || sentences.length || citations.length || contributions.length
+        ? t('dlv.resolve.general.repaired', { repairs, sentences: sentences.length, citations: citations.length, contributions: contributions.length })
+        : null);
       setContributionNotice(candidates.length > answer.contributionDrafts.length
         ? t('dlv.resolve.general.contributionFallback', { n: candidates.length - answer.contributionDrafts.length }) : null);
       if (answer.contributionDrafts.length) setDraft((current) => current && applyContributionSuggestions(current, candidates, answer.contributionDrafts, snapshot.input));
@@ -235,6 +246,7 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
                       data-testid="dlv-resolve-general-plan" />
                   </Field>
                   {!plan.trim() && <p className="proj-prewrap">{provisionalTaskPlan(snapshot.input)}</p>}
+                  {repairNotice && <p role="status" data-testid="dlv-resolve-general-repaired">{repairNotice}</p>}
                 </div>
                 <section aria-label={t('dlv.resolve.general.sources')}>
                   <strong>{t('dlv.resolve.general.sources')}</strong>

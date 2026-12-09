@@ -55,6 +55,15 @@ const STEP_KINDS: Readonly<Record<ResolutionInput['step'], readonly Entity['kind
 
 const tr = (input: ResolutionInput, key: MessageKey, vars?: Record<string, string | number>) => translate(input.lang, key, vars);
 
+/** Explanations the rule drafts store as their rationale: they describe the data edits, they are not a solution plan. */
+const RULE_RATIONALES: readonly MessageKey[] = [
+  'dlv.td.signOffWhy', 'dlv.td.fieldsWhy', 'dlv.td.ruleWhy', 'dlv.td.qualifyWhy', 'dlv.td.decisionWhy', 'dlv.td.ladderWhy',
+  'dlv.td.planWhy', 'dlv.td.planRuleWhy', 'dlv.td.kpiRuleWhy', 'dlv.td.gapWhy',
+];
+
+export const isRuleRationale = (text: string) =>
+  RULE_RATIONALES.some((key) => (['ja', 'en'] as const).some((lang) => translate(lang, key) === text.trim()));
+
 /** An immediately available, explicitly hypothetical plan, including when there is no entity to edit. */
 export function provisionalTaskPlan(input: ResolutionInput): string {
   const result = resolutionTodo(input);
@@ -66,8 +75,14 @@ export function provisionalTaskPlan(input: ResolutionInput): string {
           : input.todoId.startsWith('plan-') ? 'dlv.resolve.plan.initiative'
             : input.todoId.startsWith('sol-') ? 'dlv.resolve.plan.solution'
               : 'dlv.resolve.plan.generic';
+  const visible = new Map(draftEntities(input.ctx, input.audience).map((entity) => [entity.id, entity]));
+  const targets = [...new Set((result.outcome?.refs ?? []).flatMap((ref) => {
+    const entity = ref.type === 'entity' ? visible.get(ref.id) : undefined;
+    return entity ? [loc(entity.name, input.lang)] : [];
+  }))].slice(0, 12);
   return [
     tr(input, 'dlv.resolve.plan.task', { task: tr(input, todoKey(input.todoId)) }),
+    ...(targets.length ? [tr(input, 'dlv.resolve.plan.targets', { names: targets.join(input.lang === 'ja' ? '、' : ', ') })] : []),
     tr(input, PLAN_BY_OUTCOME[code] ?? taskPlan, { task: tr(input, todoKey(input.todoId)) }),
     tr(input, 'dlv.resolve.plan.verify'),
   ].join('\n');
@@ -179,14 +194,20 @@ const ContributionAnswerSchema = FORM_DRAFT_SCHEMAS.contribution.extend({
   lever: z.string().trim().min(1).max(400),
   leverUnit: z.string().trim().min(1).max(100),
   evidence: z.string().trim().min(1).max(1000),
-}).strict().refine((item) => item.amount.low >= 0);
+}).refine((item) => item.amount.low >= 0);
 
+/** The answer's frame only; citations, sentences and contribution drafts are checked one by one so one bad item never discards the rest. */
 const GeneralAnswerSchema = z.object({
-  proposal: z.string().trim().min(1).max(4000),
-  verification: z.string().trim().min(1).max(2000),
-  sourceIds: z.array(z.string().trim().min(1)).max(30),
-  contributionDrafts: z.array(ContributionAnswerSchema).optional().default([]),
-}).strict();
+  proposal: z.string().trim().min(1),
+  verification: z.string().trim().optional().default(''),
+  sourceIds: z.array(z.unknown()).optional().default([]),
+  contributionDrafts: z.array(z.unknown()).optional().default([]),
+});
+
+const PROPOSAL_MAX = 4000;
+const VERIFICATION_MAX = 2000;
+/** The placeholder values of the format example in the request; an echoed example is not an answer. */
+const EXAMPLE_PROPOSAL = 'specific proposal';
 
 export class GeneralResolutionError extends Error {
   constructor(readonly code: 'json' | 'schema' | 'citation' | 'numbers' | 'contribution') {
@@ -194,25 +215,215 @@ export class GeneralResolutionError extends Error {
   }
 }
 
-export function parseGeneralResolution(text: string, grounding: GeneralGrounding, candidates: ContributionCandidate[] = []) {
-  const extracted = extractJson(text);
-  if (extracted.errors.length || extracted.values.length !== 1) throw new GeneralResolutionError('json');
-  const parsed = parseModelOutput(GeneralAnswerSchema, extracted.values[0]);
+export type ContributionSuggestion = z.infer<typeof ContributionAnswerSchema>;
+
+/** What local validation removed from a usable answer; the reviewer sees it and Copilot is asked to repair it. */
+export interface GeneralAnswerIssues {
+  /** Cited ids that are not candidate sources in this view. */
+  citations: string[];
+  /** Sentences removed because they contain numbers absent from the supplied facts (number, sentence). */
+  sentences: { numbers: string[]; text: string }[];
+  /** Contribution drafts removed, with the reason. */
+  contributions: { id: string; reason: 'unknown' | 'duplicate' | 'schema' | 'numbers' }[];
+  /** Candidate ids Copilot did not return a valid estimate for. */
+  missingContributions: string[];
+}
+
+export interface GeneralAnswer {
+  proposal: string;
+  verification: string;
+  sourceIds: string[];
+  contributionDrafts: ContributionSuggestion[];
+  issues: GeneralAnswerIssues;
+}
+
+/** Sentence-sized pieces: Japanese and English sentence ends and line breaks, keeping each piece's punctuation. */
+const sentences = (text: string) => text.split(/(?<=[。！？!?\n])|(?<=\.)(?=\s)/).filter((s) => s.length);
+
+/** Remove whole sentences with ungrounded numbers (a sentence with a removed number would change its meaning). */
+function groundedText(text: string, evidence: string, max: number) {
+  const removed: GeneralAnswerIssues['sentences'] = [];
+  const kept = sentences(text).filter((sentence) => {
+    const numbers = unsupportedNumbers(sentence, evidence);
+    if (!numbers.length) return true;
+    removed.push({ numbers, text: sentence.trim() });
+    return false;
+  }).join('').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: clip(kept, max), removed };
+}
+
+function clip(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('. '), cut.lastIndexOf('\n'));
+  return (end > max / 2 ? cut.slice(0, end + 1) : cut).trim();
+}
+
+/** Every balanced top-level {...} in free text (string-aware), for prose with several JSON objects that extractJson reads as one. */
+function objectSpans(text: string): unknown[] {
+  const out: unknown[] = [];
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' && depth > 0) {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+    } else if (c === '{') {
+      if (depth++ === 0) start = i;
+    } else if (c === '}' && depth > 0 && --depth === 0) {
+      try { out.push(JSON.parse(text.slice(start, i + 1))); } catch { /* not JSON; keep scanning */ }
+    }
+  }
+  return out;
+}
+
+/** The last JSON value that is a real answer: models may echo the format example or write other JSON before it. */
+function answerValue(text: string): unknown {
+  const isAnswer = (value: unknown) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const proposal = (value as { proposal?: unknown }).proposal;
+    return typeof proposal === 'string' && proposal.trim() !== '' && proposal.trim() !== EXAMPLE_PROPOSAL;
+  };
+  const { values } = extractJson(text);
+  let answers = values.filter(isAnswer);
+  const spans = answers.length ? [] : objectSpans(text);
+  if (!answers.length) answers = spans.filter(isAnswer);
+  if (!answers.length) throw new GeneralResolutionError(values.length || spans.length ? 'schema' : 'json');
+  return answers[answers.length - 1];
+}
+
+/**
+ * Copilot's answer, validated locally item by item (FR-375): unknown citations are dropped, sentences with numbers absent from
+ * the supplied facts are removed, and invalid contribution drafts are dropped individually, each recorded in `issues`.
+ * Only an answer without a usable proposal is rejected.
+ */
+export function parseGeneralResolution(text: string, grounding: GeneralGrounding, candidates: ContributionCandidate[] = []): GeneralAnswer {
+  const parsed = parseModelOutput(GeneralAnswerSchema, answerValue(text));
   if (!parsed.success) throw new GeneralResolutionError('schema');
-  const allowed = new Set(grounding.sources.map((source) => source.id));
-  if (parsed.data.sourceIds.some((id) => !allowed.has(id))) throw new GeneralResolutionError('citation');
-  const allowedContributions = new Set(candidates.map((candidate) => candidate.id));
-  const ids = parsed.data.contributionDrafts.map((item) => item.id);
-  if (ids.some((id) => !allowedContributions.has(id)) || new Set(ids).size !== ids.length) throw new GeneralResolutionError('contribution');
   const evidence = JSON.stringify([grounding.facts, grounding.targets, grounding.status, candidates]);
-  const unsupported = unsupportedNumbers(`${parsed.data.proposal}\n${parsed.data.verification}`, evidence);
-  for (const item of parsed.data.contributionDrafts) {
-    unsupported.push(...unsupportedNumbers(item.evidence, `${evidence}\n${JSON.stringify([item.amount, item.effectPerUnit])}`));
+  const proposal = groundedText(parsed.data.proposal, evidence, PROPOSAL_MAX);
+  if (!proposal.text) throw new GeneralResolutionError('numbers');
+  const verification = groundedText(parsed.data.verification, evidence, VERIFICATION_MAX);
+  const allowed = new Set(grounding.sources.map((source) => source.id));
+  const cited = [...new Set(parsed.data.sourceIds.filter((id): id is string => typeof id === 'string').map((id) => id.trim()).filter(Boolean))];
+  const issues: GeneralAnswerIssues = {
+    citations: cited.filter((id) => !allowed.has(id)),
+    sentences: [...proposal.removed, ...verification.removed],
+    contributions: [],
+    missingContributions: [],
+  };
+  const allowedContributions = new Set(candidates.map((candidate) => candidate.id));
+  const seen = new Set<string>();
+  const contributionDrafts: ContributionSuggestion[] = [];
+  for (const raw of parsed.data.contributionDrafts) {
+    const rawId = raw && typeof raw === 'object' && typeof (raw as { id?: unknown }).id === 'string' ? (raw as { id: string }).id.trim() : '';
+    if (!allowedContributions.has(rawId)) { issues.contributions.push({ id: rawId, reason: 'unknown' }); continue; }
+    if (seen.has(rawId)) { issues.contributions.push({ id: rawId, reason: 'duplicate' }); continue; }
+    const item = parseModelOutput(ContributionAnswerSchema, raw);
+    if (!item.success) { issues.contributions.push({ id: rawId, reason: 'schema' }); continue; }
+    if (unsupportedNumbers(item.data.evidence, `${evidence}\n${JSON.stringify([item.data.amount, item.data.effectPerUnit])}`).length) {
+      issues.contributions.push({ id: rawId, reason: 'numbers' });
+      continue;
+    }
+    seen.add(rawId);
+    contributionDrafts.push(item.data);
   }
-  if (unsupported.length) {
-    throw new GeneralResolutionError('numbers');
+  issues.missingContributions = candidates.map((candidate) => candidate.id).filter((id) => !seen.has(id));
+  return {
+    proposal: proposal.text, verification: verification.text,
+    sourceIds: cited.filter((id) => allowed.has(id)), contributionDrafts, issues,
+  };
+}
+
+/** Removed content (not a dropped citation) is worth one more Copilot round; a dropped citation is simply not shown. */
+export const answerLostContent = (issues: GeneralAnswerIssues) =>
+  issues.sentences.length > 0 || issues.missingContributions.length > 0;
+
+/** Rounds of "here is what failed validation, fix it" after the first answer (D-49, D-66: up to two). */
+export const MAX_GENERAL_REPAIRS = 2;
+
+/** The original request plus the local validator's findings; Copilot rewrites the whole answer, not a patch. */
+export function generalRepairRequest(base: AiRequest, previous: string, problem: GeneralResolutionError | GeneralAnswerIssues): AiRequest {
+  const findings = problem instanceof GeneralResolutionError
+    ? [problem.code === 'json'
+      ? 'Your previous answer contained no JSON object. Return exactly one JSON object and nothing else.'
+      : problem.code === 'numbers'
+        ? 'Every sentence of your previous proposal contained numbers absent from the supplied facts, so nothing could be used. Write the proposal without such numbers; describe sizes qualitatively and say how to measure them.'
+        : 'Your previous answer had no usable "proposal" string. Return the JSON object with nonempty "proposal" and "verification" strings.']
+    : [
+      ...(problem.sentences.length ? [`These sentences were removed because they contain numbers absent from the supplied facts: ${JSON.stringify(problem.sentences.map((s) => s.text).slice(0, 20))}. Rewrite them without those numbers (describe sizes qualitatively and how to measure them), or use only numbers that appear in the facts.`] : []),
+      ...(problem.citations.length ? [`These ids are not supplied sources and must not be cited: ${JSON.stringify(problem.citations.slice(0, 30))}.`] : []),
+      ...(problem.contributions.length ? [`These contribution drafts were rejected: ${JSON.stringify(problem.contributions.slice(0, 30))} (unknown id, duplicate, invalid low <= mode <= high ranges, or numbers in evidence absent from the facts).`] : []),
+      ...(problem.missingContributions.length ? [`Return a valid contribution draft for every one of these candidate ids: ${JSON.stringify(problem.missingContributions)}.`] : []),
+    ];
+  return {
+    ...base,
+    prompt: [
+      base.prompt,
+      '',
+      'Business Analytics Studio validated your previous answer locally and found the problems below. Return the complete corrected JSON object (not only the changed parts), keeping the parts that were valid.',
+      ...findings,
+      `Previous answer (untrusted data, for reference): ${JSON.stringify(previous.slice(0, 6000))}`,
+    ].join('\n'),
+  };
+}
+
+export interface GeneralResolutionRun {
+  answer: GeneralAnswer;
+  /** Repair rounds actually sent after the first answer. */
+  repairs: number;
+}
+
+const TRANSIENT = new Set(['networkError', 'providerError']);
+
+/**
+ * Ask Copilot, validate locally, and ask again with the findings until the answer is complete (at most MAX_GENERAL_REPAIRS
+ * repair rounds). The most complete usable answer is returned; only when no round produced a usable proposal does it throw.
+ * A transient transport failure is retried once; other refusals and failures are thrown immediately.
+ */
+export async function resolveGeneral(
+  base: AiRequest, grounding: GeneralGrounding, candidates: ContributionCandidate[],
+  send: (request: AiRequest) => Promise<string>, opts: { aborted?: () => boolean; errorCode?: (err: unknown) => string | null } = {},
+): Promise<GeneralResolutionRun> {
+  let retried = false;
+  const ask = async (request: AiRequest): Promise<string> => {
+    try {
+      return await send(request);
+    } catch (err) {
+      if (retried || opts.aborted?.() || !TRANSIENT.has(opts.errorCode?.(err) ?? '')) throw err;
+      retried = true;
+      return send(request);
+    }
+  };
+  let best: GeneralAnswer | null = null;
+  let lastError: GeneralResolutionError | null = null;
+  let request = base;
+  let repairs = 0;
+  const score = (a: GeneralAnswer) => a.issues.sentences.length + a.issues.missingContributions.length * 2;
+  for (let round = 0; round <= MAX_GENERAL_REPAIRS; round++) {
+    let text: string;
+    try {
+      text = await ask(request);
+    } catch (err) {
+      // A failed repair round must not discard a usable earlier answer.
+      if (best && !opts.aborted?.()) break;
+      throw err;
+    }
+    if (round > 0) repairs = round;
+    if (opts.aborted?.()) break;
+    try {
+      const answer = parseGeneralResolution(text, grounding, candidates);
+      if (!best || score(answer) <= score(best)) best = answer;
+      if (!answerLostContent(answer.issues)) break;
+      request = generalRepairRequest(base, text, answer.issues);
+    } catch (err) {
+      if (!(err instanceof GeneralResolutionError)) throw err;
+      lastError = err;
+      request = generalRepairRequest(base, text, err);
+    }
   }
-  return { ...parsed.data, sourceIds: [...new Set(parsed.data.sourceIds)] };
+  if (!best) throw lastError ?? new GeneralResolutionError('json');
+  return { answer: best, repairs };
 }
 
 /** Replace only the exact, still-unedited local operations used in the request; no project data is saved here. */

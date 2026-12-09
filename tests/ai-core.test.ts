@@ -6,6 +6,7 @@ import { selectOutbound } from '../src/ai/redact.ts';
 import { aiComplete, aiRequestFits, aiRequestLength, preflight, readLedger, registerMock, setLiveTransport, setRuntimeSettingsProvider, type LiveCall } from '../src/ai/client.ts';
 import { loaded } from '../src/data/pack.ts';
 import { appendAiPromptSuffix } from '../src/ai/promptSuffix.ts';
+import { stripPromptScaffolding } from '../src/ai/promptScaffold.ts';
 
 const okBudget = checkBudget([], new Date('2026-11-09T00:00:00Z'), { use: 'explain', estimatedInputTokens: 10, maxOutputTokens: 100 });
 const allTrue = { liveEnabled: true, sendConsent: true, configured: true, budget: okBudget };
@@ -84,6 +85,19 @@ describe('outbound selection (D-2: internal may be sent)', () => {
   });
 });
 
+describe('prompt-rewrite intermediate output', () => {
+  it('strips the four points and the rewritten prompt from prose and fenced JSON, keeping the result', () => {
+    const prose = '(1) 専門家。\n(2) 素材。\n(3) 手法。\n(4) 検証。\n\n書き直したプロンプト:\n分析せよ。\n\n【実行結果】\n結論を示す。\n```json\n{"answer":"【書き直したプロンプト】「x」A","items":["【書き直す前の専門家レビュー】(1) a (4) b","B"]}\n```';
+    expect(stripPromptScaffolding(prose)).toBe('結論を示す。\n```json\n{"answer":"A","items":["B"]}\n```');
+  });
+
+  it('keeps answers that only mention prompts, including a drafted Copilot prompt section', () => {
+    for (const text of ['プロンプト設計が課題。', '{"sections":{"copilotPrompt":"## プロンプト\\n役割: 分析者"}}', '【専門家レビュー】現場で確認する。']) {
+      expect(stripPromptScaffolding(text)).toBe(text);
+    }
+  });
+});
+
 describe('AI client', () => {
   const calls: LiveCall[] = [];
   beforeEach(() => {
@@ -111,6 +125,14 @@ describe('AI client', () => {
     expect(r.usage).toEqual({ inputTokens: 1000, outputTokens: 500 });
     expect(readLedger()).toEqual([expect.objectContaining({ use: 'explain', inputTokens: 1000, outputTokens: 500 })]);
     expect(readLedger()[0]).not.toHaveProperty('costJpy');
+  });
+
+  it('removes the prompt-rewrite intermediate output from a live answer before any caller sees it', async () => {
+    setRuntimeSettingsProvider(() => ({ liveEnabled: true, sendConsent: true, configured: true }));
+    const proposal = '【書き直す前の専門家レビュー】\n(1) 監査する。\n(2) 原記録。\n(3) 台帳。\n(4) 第三者照合。\n\n【書き直したプロンプト】\n「提供資料だけを使い、解決案を作成せよ。」\n\n未充足の KPI を定義・対象・期間で照合する。';
+    setLiveTransport(async () => ({ text: JSON.stringify({ proposal, verification: '元記録から再集計する。', sourceIds: [] }), inputTokens: 1, outputTokens: 1 }));
+    const r = await aiComplete({ use: 'deliverableDraft', lang: 'ja', prompt: 'Resolve' });
+    expect(JSON.parse(r.text)).toEqual({ proposal: '未充足の KPI を定義・対象・期間で照合する。', verification: '元記録から再集計する。', sourceIds: [] });
   });
 
   it('falls back to a labelled mock without calling the transport when any condition fails', async () => {

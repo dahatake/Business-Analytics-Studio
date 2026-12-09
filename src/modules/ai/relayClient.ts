@@ -4,6 +4,7 @@ import { CONNECTION_INPUT_ERRORS, CONNECTION_TEST_TIMEOUT_MS, FOUNDRY_ERRORS, ty
 import { FOUNDRY_SERVICES_CHECK_TIMEOUT_MS, FoundryServices, MEDIA_TEST_TIMEOUT_MS, type FoundryServicesInfo, type MediaService, type MediaUnavailable, type SpeechRoute } from '../../ai/mediaConnection.ts';
 import { DECISION_INPUT_ERRORS, DECISION_TEST_TIMEOUT_MS, DECISION_TIMEOUT_MS, validateDecisionConnection, type DecisionConnection, type DecisionRequest, type DecisionResult } from '../../ai/decision.ts';
 import { isConfidentialLabel } from '../../ai/sensitivity.ts';
+import { stripPromptScaffolding } from '../../ai/promptScaffold.ts';
 
 /** Browser side of the localhost relay (FR-011). Secret values only travel in PUT bodies and are never read back. */
 export type SecretName = 'foundryKey';
@@ -832,7 +833,7 @@ function answerInfo(b: Partial<WorkIqAnswerInfo>): WorkIqAnswerInfo | null {
   const citations = b.citations.filter((c): c is { title: string; url: string } => typeof c?.title === 'string' && typeof c?.url === 'string');
   const invalidCitations = b.citations.length - citations.length;
   return {
-    question: b.question, answer: b.answer, fetchedAt: b.fetchedAt, sensitivity: typeof b.sensitivity === 'string' ? b.sensitivity : null,
+    question: b.question, answer: stripPromptScaffolding(b.answer), fetchedAt: b.fetchedAt, sensitivity: typeof b.sensitivity === 'string' ? b.sensitivity : null,
     citations, ...(invalidCitations ? { invalidCitations } : {}),
   };
 }

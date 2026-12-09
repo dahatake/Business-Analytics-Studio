@@ -8,6 +8,7 @@ import { evaluateGate, type GateReason } from './gate.ts';
 import { selectOutbound, toPromptContext } from './redact.ts';
 import type { MediaPart } from './attachments.ts';
 import { appendAiPromptSuffix } from './promptSuffix.ts';
+import { stripPromptScaffolding } from './promptScaffold.ts';
 
 /** Input tokens assumed per media file before sending (a high-detail image is roughly 1,100 tokens; PDF pages add more). */
 export const MEDIA_TOKEN_ESTIMATE = 1500;
@@ -245,7 +246,8 @@ async function sendLive(req: AiRequest, pf: Preflight, signal?: AbortSignal): Pr
     throw err;
   }
   appendLedger({ at: new Date().toISOString(), use: req.use, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ...attribution });
-  return result;
+  // The prompt-rewrite suffix's intermediate output is never answer data (no caller parses, shows or stores it).
+  return { ...result, text: stripPromptScaffolding(result.text) };
 }
 
 function failedUsage(err: unknown): { code: string; inputTokens: number | null; outputTokens: number | null } | null {

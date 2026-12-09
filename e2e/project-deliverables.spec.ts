@@ -887,6 +887,46 @@ test.describe('Copilot task resolution', () => {
     await expect(todo).toHaveAttribute('data-done', 'true');
   });
 
+  test('asks Copilot to repair an answer that failed local validation and presents the repaired draft', async ({ page }) => {
+    await go(page, '/deliverables?step=solution');
+    await fakeAi(page);
+    await seedDeviceData(page, {
+      'bas.scope.demo.proj.strategy': JSON.stringify({ types: {}, contributions: [], sections: {} }),
+      'bas.scope.demo.proj.kpi': JSON.stringify(demoKpis(samplePack)),
+    });
+    await page.reload();
+    const prompts: string[] = [];
+    await page.route('**/relay/ai', async (route) => {
+      const request = route.request().postDataJSON() as { prompt: string };
+      prompts.push(request.prompt);
+      const candidates = JSON.parse(request.prompt.split('Contribution candidates: ')[1]!.split('\nReturn one JSON object: ')[0]!) as { id: string }[];
+      const contribution = (id: string) => ({
+        id, lever: '修正後の試行案件数', leverUnit: '件',
+        amount: { low: 2, mode: 5, high: 8 }, effectPerUnit: { low: 0, mode: 1, high: 2 }, evidence: '仮の改善幅を試行で確かめる。',
+      });
+      const answer = prompts.length === 1
+        ? { proposal: '試行で効果を確かめる。効果は987654時間の削減になる。', verification: '実績と照合する。', sourceIds: ['src-invented'], contributionDrafts: candidates.slice(0, 1).map(({ id }) => contribution(id)) }
+        : { proposal: '試行で効果を確かめ、削減時間を実測する。', verification: '実績と照合する。', sourceIds: [], contributionDrafts: candidates.map(({ id }) => contribution(id)) };
+      // Prose and an echoed format example around the answer, as the prompt suffix can cause.
+      const text = `説明です。\n{"proposal":"specific proposal","verification":"how to verify"}\n${JSON.stringify(answer)}`;
+      return route.fulfill({ json: { text, inputTokens: 10, outputTokens: 10 } });
+    });
+    await page.getByTestId('dlv-exit').getByTestId('dlv-todo-sol-contribution').getByTestId('dlv-resolve-sol-contribution').click();
+    await expect(page.getByTestId('dlv-resolve-general-operations')).toContainText('効果の出始め');
+    await generate(page);
+    const plan = page.getByTestId('dlv-resolve-general-plan');
+    await expect(plan).toHaveValue(/削減時間を実測する/);
+    await expect(plan).not.toHaveValue(/987654/);
+    await expect(page.getByTestId('dlv-resolve-error')).toHaveCount(0);
+    await expect(page.getByTestId('dlv-resolve-general-repaired')).toContainText('修正依頼 1 回');
+    await expect(page.getByTestId('dlv-resolve-general-operations')).toContainText('修正後の試行案件数');
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain('効果は987654時間の削減になる。');
+    expect(prompts[1]).toContain('src-invented');
+    expect(prompts[1]).toContain('Return a valid contribution draft for every one of these candidate ids');
+    expect(await scan(page, '[data-testid="dlv-resolve-dialog"]')).toEqual([]);
+  });
+
   test('saves and restores an editable hypothesis when the prerequisite KPI and sources are missing', async ({ page }) => {
     await go(page, '/deliverables?step=kpi');
     await fakeAi(page);

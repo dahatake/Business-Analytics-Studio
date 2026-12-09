@@ -1405,7 +1405,7 @@ process.stdin.on('data', (d) => {
           { markdown: 'Contoso on-time delivery was 92% in FY26.', id: 'r1', webUrl: 'https://contoso.sharepoint.com/ops.pptx', entityType: 'Files', contentProtection: 'allowed',
             resourceMetadata: { document: { title: 'Ops review FY26.pptx' } }, sensitivityLabel: { displayName: 'Confidential' } },
           { markdown: 'Delivery KPI review with Contoso.', id: 'r2', webUrl: 'https://teams.microsoft.com/l/meetup-join/1', entityType: 'Meetings', contentProtection: 'allowed',
-            resourceMetadata: { meeting: { title: 'Contoso KPI review', startTime: '2026-10-01T01:00:00Z' } } },
+            resourceMetadata: { meeting: { title: '<Event>Contoso KPI review</Event>', startTime: '2026-10-01T01:00:00Z' } } },
           { markdown: 'PROTECTED BODY', id: 'r3', webUrl: 'https://outlook.office.com/mail/id/2', entityType: 'Emails', contentProtection: 'blocked',
             resourceMetadata: { email: { subject: 'Contoso contract', sentTime: '2026-09-30T00:00:00Z' } } },
         ];

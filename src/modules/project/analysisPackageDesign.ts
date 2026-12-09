@@ -176,7 +176,7 @@ export function portfolioBusinessCase(k: Kit): PkgSection[] {
 
 /* ---------- 8. Roadmap, KPI and governance ---------- */
 
-const ORIGIN_LABEL: Record<string, Bi> = { customerDefined: { ja: '顧客の定義', en: 'Customer-defined' }, companyAnchor: { ja: '会社の目標', en: 'Company objective' }, proposed: { ja: 'BAS の案（仮説）', en: 'BAS proposal (hypothesis)' } };
+const ORIGIN_LABEL: Record<string, Bi> = { customerDefined: { ja: '顧客の定義', en: 'Customer-defined' }, companyAnchor: { ja: '会社の目標', en: 'Company objective' }, proposed: { ja: '定義案（仮説）', en: 'Proposed definition (hypothesis)' } };
 
 export function roadmapKpiGovernance(k: Kit): PkgSection[] {
   const L = k.L;

@@ -115,6 +115,9 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'card.workIqName': 'Work IQ (Microsoft 365 work data)',
   'card.workIqDescription': 'A Work IQ answer based on Microsoft 365 work data. Citations support the answer as a whole; check the originals for each item.',
   'card.workIqCitations': 'Cited files, emails and other sources',
+  'card.citationsScope': 'Sources for the retrieved answers. Open the original email, chat, meeting or file to check the passage supporting each item. Access to the original requires permission.',
+  'card.noCitations': 'No original URL was retrieved. Use the source name or search question to find the original in Microsoft 365.',
+  'card.citationsCollection': 'Original source URLs',
   'card.invalidCitations': '{count} citation(s) without a safe URL or title cannot be displayed.',
   'card.unverifiedCitations': 'Citations for {count} shared source(s) cannot be verified; check the original records.',
 

@@ -4,6 +4,7 @@ import type { Lang } from '../../i18n/core.ts';
 import { loc, type Localizable } from '../../state/text.ts';
 import { PackCatalog, type CatalogItem } from '../usecases/catalogSchema.ts';
 import type { StrategyData } from './strategy.ts';
+import type { SourceCitation } from '../../data/schema.ts';
 
 /**
  * What a requirements definition reads from data the project already holds, so nobody types it again: the current
@@ -22,6 +23,8 @@ export interface EvidenceView {
   data?: { rows: number; columns: string[]; labels?: Record<string, number> };
   /** Where it comes from: source names, citation titles or a file name. */
   sources: string[];
+  citations?: SourceCitation[];
+  invalidCitations?: number;
   origin: 'pack' | 'workiq' | 'file' | 'manual';
 }
 
@@ -57,7 +60,8 @@ export function evidenceViews(pack: LoadedPack, strategy: Pick<StrategyData, 'ev
     id: e.id, kind: e.kind, title: e.title, summary: e.summary,
     ...(e.count !== undefined ? { count: e.count } : {}), ...(e.severity !== undefined ? { severity: e.severity } : {}),
     ...(e.issueId ? { issueId: e.issueId } : {}), ...(e.data ? { data: e.data } : {}),
-    sources: e.citations.length ? e.citations.map((c) => c.title) : e.note ? [e.note] : [], origin: e.origin,
+    sources: e.citations.length ? e.citations.map((c) => c.title) : e.note ? [e.note] : [],
+    citations: e.citations, ...(e.invalidCitations ? { invalidCitations: e.invalidCitations } : {}), origin: e.origin,
   }));
   return [...packItems, ...own];
 }

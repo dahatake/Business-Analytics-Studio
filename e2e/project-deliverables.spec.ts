@@ -288,7 +288,9 @@ test.describe('Copilot task resolution', () => {
         await expect(todo).toHaveAttribute('data-done', 'false');
         await todo.getByTestId('dlv-resolve-kpi-coverage').click();
         await expect(page.getByTestId('dlv-resolve-no-draftable')).toHaveCount(0);
-        await expect(page.getByTestId('dlv-resolve-recommendation')).toContainText(lang === 'ja' ? 'BAS の仮置きドラフト' : 'BAS provisional draft');
+        const recommendation = page.getByTestId('dlv-resolve-recommendation').locator('strong');
+        const localLabel = lang === 'ja' ? '規則による仮置きドラフト（承認前に確認）' : 'Rule-based provisional draft (review before approval)';
+        await expect(recommendation).toHaveText(localLabel);
         await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
         if (unsourced) {
           await expect(page.getByTestId('dlv-resolve-human-kpi-draft-lead-time-baseline')).toHaveValue('100');
@@ -299,12 +301,14 @@ test.describe('Copilot task resolution', () => {
         await generate(page);
         if (unsourced) {
           await expect(page.getByTestId('dlv-resolve-radio-new-kpi')).toBeChecked();
+          await expect(recommendation).toContainText(lang === 'ja' ? 'Copilot の推奨:' : 'Copilot recommends:');
           await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
           expect(requests[0]).toContain('[bas-proj:resolve:kpi-coverage]');
           expect(requests[0]).toContain('you MUST still draft it from the issue');
         } else {
           await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
           await expect(page.getByTestId('dlv-resolve-edits-bas-draft')).toBeVisible();
+          await expect(recommendation).toHaveText(localLabel);
           await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
         }
         await page.getByTestId('dlv-resolve-apply').click();
@@ -315,7 +319,14 @@ test.describe('Copilot task resolution', () => {
         const kpi = JSON.parse(saved) as { kpis: { id: string; sourceIds: string[]; origin: string }[] };
         expect(kpi.kpis.length).toBeGreaterThanOrEqual(5);
         if (unsourced) expect(kpi.kpis.every((k) => k.origin === 'proposed' && !k.sourceIds.length)).toBe(true);
-        else expect(kpi.kpis.some((k) => k.id === 'kpi-lead-time')).toBe(true);
+        else {
+          expect(kpi.kpis.some((k) => k.id === 'kpi-lead-time')).toBe(true);
+          const entry = data.records['bas.scope.demo.proj.deliverables']?.value;
+          if (typeof entry !== 'string') throw new Error('Expected saved deliverables');
+          const text = (JSON.parse(entry) as { recommendations: Record<string, { approved: { text: string } }> }).recommendations['internal:kpi-coverage']!.approved.text;
+          expect(text).toContain(localLabel);
+          expect(text).not.toMatch(/Copilot の推奨|Copilot recommendation|BAS/);
+        }
         await page.reload();
         await expect(todo).toHaveAttribute('data-done', 'true');
       });
@@ -518,7 +529,10 @@ test.describe('Copilot task resolution', () => {
     const todo = page.getByTestId('dlv-exit').getByTestId('dlv-todo-define-causes');
     await expect(todo).toHaveAttribute('data-done', 'false');
     await todo.getByTestId('dlv-resolve-define-causes').click();
+    await expect(page.getByTestId('dlv-resolve-choice-bas-draft')).toContainText('プロジェクト内のデータから規則で作成した仮置き案です');
+    await expect(page.getByTestId('dlv-resolve-dialog')).not.toContainText('BAS');
     await generate(page);
+    await expect(page.getByTestId('dlv-resolve-recommendation')).toContainText('Copilot の推奨: 出典に基づく案');
     await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
     await page.getByTestId('dlv-resolve-apply').click();
     await expect(page.getByTestId('dlv-resolve-success-icon')).toBeVisible();
@@ -570,7 +584,7 @@ test.describe('Copilot task resolution', () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     expect(await scan(page)).toEqual([]);
     // D-49: the recommended choice drafted one KPI; BAS added the other choice's drafts so approving it resolves the task.
-    await expect(page.getByTestId('dlv-resolve-added-new-kpi')).toContainText('この案が残した不足を BAS が補いました（4 件の変更を追加）');
+    await expect(page.getByTestId('dlv-resolve-added-new-kpi')).toContainText('この案の不足を補いました（4 件の変更を追加）');
     await page.getByTestId('dlv-resolve-apply').click();
     await expect(page.getByTestId('dlv-resolve-result')).toContainText('解消を確認');
     await expect(todo).toHaveAttribute('data-done', 'true');
@@ -589,7 +603,7 @@ test.describe('Copilot task resolution', () => {
     expect(text).toMatch(/人が承認した値（出どころ）:\n尺度: 比率[^)]*\(Copilot の提案\) \/ 望ましい方向: 減少 \(Copilot の提案\) \/ 基準値: 20 \(Copilot の推定値[^)]*\) \/ 現在値: 18 \(Copilot の推定値[^)]*\) \/ 目標値: 12 \(あなたが入力\) \/ 責任者: .+ \((あなたが入力|課題に関係する KPI の責任者から選択)\)/);
   });
 
-  test('D-49: when Copilot answers a KPI scale as "linear" and gives no exact value when asked again, BAS sets a labelled provisional one', async ({ page }) => {
+  test('D-49: when Copilot answers a KPI scale as "linear" and gives no exact value when asked again, a rule sets a labelled provisional one', async ({ page }) => {
     const { requests, todo } = await prepare(page, 'ja', 'linearScale');
     await todo.getByTestId('dlv-resolve-define-kpi-link').click();
     await generate(page);
@@ -604,8 +618,8 @@ test.describe('Copilot task resolution', () => {
     await expect(page.getByTestId('dlv-resolve-edits-new-kpi')).toContainText('Copilot は尺度を「linear」と回答しましたが');
     await expect(field('scale')).toHaveValue('ratio');
     await expect(field('scale-field')).toHaveAttribute('data-basis', 'provisional');
-    await expect(field('scale-field')).toContainText('BAS の仮置きです');
-    await expect(field('note')).toContainText('BAS の仮置き（尺度）');
+    await expect(field('scale-field')).toContainText('規則による仮置きです');
+    await expect(field('note')).toContainText('規則による仮置き（尺度）');
     await expect(field('direction')).toHaveValue('decrease');
     await expect(field('direction-field')).toHaveAttribute('data-basis', 'proposed');
     await expect(page.getByTestId('dlv-resolve-preview')).toContainText('承認するとこの変更を保存します');

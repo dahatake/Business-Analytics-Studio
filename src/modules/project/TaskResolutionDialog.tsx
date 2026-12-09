@@ -26,6 +26,7 @@ import {
 import { resolutionTransport, ruleChoice } from './taskDrafts.ts';
 import { discardTaskDraft } from './taskDraftCommit.ts';
 import { GeneralTaskResolutionDialog } from './GeneralTaskResolutionDialog.tsx';
+import { BulkDraftActions } from './BulkDraftActions.tsx';
 
 type ReadyResolution = { input: ResolutionInput; options: RepairOption[]; proposal: CompletedProposal; stamp: string; local?: boolean };
 /** What the reviewer typed for a KPI draft, kept as text so partial input such as "1." survives re-rendering. */
@@ -229,14 +230,15 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
       data = plan.changes.length ? normalizeDeliverables(useDeliverables.getState().value) : plan.deliverables;
       const checked = evaluateStep(step, { ...ready.input.ctx, pack: loaded, deliverables: data, kpi: plan.kpi }).find((r) => r.todo.id === todoId)!;
       const missing = ready.proposal.missingInformation.length ? [t('dlv.resolve.missing'), ...ready.proposal.missingInformation].join('\n') : '';
-      const comparison = choice.id === recommended.id ? t('dlv.resolve.recordIsRecommended') : t('dlv.resolve.recordRecommended', { label: recommended.label });
+      const comparison = ready.local ? '' : choice.id === recommended.id
+        ? t('dlv.resolve.recordIsRecommended') : t('dlv.resolve.recordRecommended', { label: recommended.label });
       const values = plan.selected.map((option) => humanDescription(option, ready.input, plan.drafts[option.id], human[option.id], owners[option.id])).filter(Boolean);
       const text = [
         t('dlv.resolve.recordChoice', { label: choice.label }),
         comparison,
         choice.rationale,
         choice.tradeoffs ?? '',
-        `${t('dlv.resolve.why')}\n${ready.proposal.reasoning}`,
+        ready.local ? '' : `${t('dlv.resolve.why')}\n${ready.proposal.reasoning}`,
         ...plan.selected.map((option) => repairDescription(option, ready.input, plan.drafts[option.id])),
         values.length ? [t('dlv.resolve.recordValues'), ...values].join('\n') : '',
         missing,
@@ -470,6 +472,7 @@ function StructuredTaskResolutionDialog({ todoId, onUnavailable }: { todoId: str
             )}
           </DialogContent>
           <DialogActions>
+            <BulkDraftActions busy={busy} />
             {!applied && <Button disabled={busy || resolved || !draftable} onClick={() => void generate()} data-testid="dlv-resolve-generate">{t('dlv.resolve.generate')}</Button>}
             {applied && !resolved && <Button appearance="primary" disabled={busy} onClick={continueResolution} data-testid="dlv-resolve-continue">{t('dlv.resolve.continue')}</Button>}
             {!applied && ready && other && (

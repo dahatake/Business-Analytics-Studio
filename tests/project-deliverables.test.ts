@@ -228,7 +228,7 @@ describe('Copilot task repairs', () => {
     expect(preview.missing).toEqual([]);
     expect(preview.result!.done).toBe(true);
     expect(preview.changes.filter((c) => c.op === 'upsert' && c.entity.kind === 'kpi')).toHaveLength(5);
-    expect(Object.values(draft.drafts).every((d) => d.description.ja.includes('BAS の仮置き') && d.provisional?.length)).toBe(true);
+    expect(Object.values(draft.drafts).every((d) => d.description.ja.includes('規則による仮置き') && d.provisional?.length)).toBe(true);
     expect(resolutionRequest(bareInput, bareOptions).prompt).toContain('you MUST still draft it from the issue');
   });
 
@@ -547,12 +547,12 @@ describe('Copilot task repairs', () => {
     expect(second.provisional).toEqual(['scale', 'direction', 'baseline', 'current', 'target', 'ownerRole']);
     expect(second).toMatchObject({ scale: 'ratio', direction: 'decrease', baseline: 100, current: 100, target: 90 }); // "日" (days) is lower-is-better
     expect(valueBasis(input, options[1]!, second, undefined, 'baseline')).toBe('provisional');
-    expect(second.estimateNote!.ja).toContain('BAS の仮置き');
+    expect(second.estimateNote!.ja).toContain('規則による仮置き');
     const issue = input.ctx.pack.byId.get(options[1]!.issueId)!;
     expect(second.ownerRole!.ja).toBe(`「${issue.name.ja}」を担当する部門`);
     const kpi = previewResolution(input, completed.choices[0]!, options, 'now').changes.find((c) => c.op === 'upsert' && c.entity.id === options[1]!.newId);
     expect(kpi).toMatchObject({ entity: { kind: 'kpi', ownerRole: second.ownerRole } });
-    expect(humanDescription(options[1]!, input, second, undefined)).toContain('BAS の仮置き');
+    expect(humanDescription(options[1]!, input, second, undefined)).toContain('規則による仮置き');
     // Copilot's 20 / 18 / 10 days contradict the 68 and 45 days the cash issue states, so they are replaced and labelled as evidence.
     const cash = options.find((o) => o.issueId === 'issue-cash')!;
     const reconciled = completed.choices[1]!.drafts![cash.id]!;

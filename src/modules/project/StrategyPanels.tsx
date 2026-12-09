@@ -38,6 +38,7 @@ import {
 } from './strategy.ts';
 import { useKpis, useProjUi, useScopeKpis, useSolutionDrafts, useStrategy } from './stores.ts';
 import { errorCodeOf, useWorkIqSearch, type WorkIqFinding } from './useWorkIqSearch.ts';
+import { SourceCitations } from '../../ui/SourceCitations.tsx';
 
 const ORIGIN_COLOR: Record<KpiOrigin, 'brand' | 'informative' | 'warning'> = { customerDefined: 'brand', companyAnchor: 'informative', proposed: 'warning' };
 
@@ -580,6 +581,7 @@ function SectionEditor({ solutionId, id, text, edited, kind, facts, quality, sta
   solutionId: string; id: string; text: string; edited: boolean; kind: string; facts: string[]; quality: QualityIssue[]; stamp?: { by: string; at: string };
 }) {
   const { t, lang, fmt } = useI18n();
+  const audience = useSettings((s) => s.audience);
   const write = useStrategyWriter();
   const wi = useWorkIqSearch();
   const aspect = SECTION_ASPECT[id] as 'rules' | 'systems' | 'voice' | undefined;
@@ -614,6 +616,7 @@ function SectionEditor({ solutionId, id, text, edited, kind, facts, quality, sta
     found.items.forEach((f, i) => write((d) => addEvidence(d, {
       id: `ev-wi-${Date.now().toString(36)}-${i}`, kind: ASPECT_KIND[aspect], title: t(sectionKey(id) as MessageKey), summary: f.answer.slice(0, 1500),
       origin: 'workiq', note: f.question, citations: f.citations, at, by: by(),
+      ...(f.invalidCitations ? { invalidCitations: f.invalidCitations } : {}),
     })));
     setSaved(true);
   };
@@ -660,7 +663,7 @@ function SectionEditor({ solutionId, id, text, edited, kind, facts, quality, sta
                   <details key={i}>
                     <summary>{f.answer.slice(0, 80)}</summary>
                     <pre className="dlv-form-draft-text">{f.answer}</pre>
-                    {f.citations.length > 0 && <ul>{f.citations.map((c) => <li key={c.url}>{c.title}</li>)}</ul>}
+                    {audience === 'internal' && <SourceCitations value={f.citations} invalid={f.invalidCitations} />}
                   </details>
                 ))}
                 <Button size="small" appearance="subtle" disabled={saved} onClick={saveEvidence} data-testid={`sol-doc-find-save-${solutionId}-${id}`}>{saved ? t('sol.doc.evidenceSaved') : t('sol.doc.evidenceSave')}</Button>

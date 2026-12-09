@@ -1488,15 +1488,25 @@ export async function draftAllTasks(
     onProgress?.({ current: index + 1, total: open.length, todoId });
     const result = evaluateStep(step, sim).find((r) => r.todo.id === todoId);
     if (result && criterionMet(result)) continue;
-    try {
-      const draft = await draftTask({ ...base, ctx: sim, step, todoId, recommendation: extras.recommendation(todoId), fieldDraft: extras.fieldDraft(step) }, ai);
-      if (!draft) continue;
-      sim = applyTaskOps(sim, draft.ops).ctx;
-      drafts.push(draft);
-    } catch (value) {
-      if (ai?.aborted()) throw value;
-      failed.push({ todoId, message: errorOf(value) });
+    const input = { ...base, ctx: sim, step, todoId, recommendation: extras.recommendation(todoId), fieldDraft: extras.fieldDraft(step) };
+    // A task whose Copilot draft fails still gets BAS's labelled rule draft, so no open task is left without one.
+    const attempts: (TaskAi | null)[] = ai ? [ai, null] : [null];
+    let lastError: unknown;
+    let saved = false;
+    for (const attempt of attempts) {
+      try {
+        const draft = await draftTask(input, attempt);
+        if (!draft) { saved = true; break; }
+        sim = applyTaskOps(sim, draft.ops).ctx;
+        drafts.push(draft);
+        saved = true;
+        break;
+      } catch (value) {
+        if (ai?.aborted()) throw value;
+        lastError = value;
+      }
     }
+    if (!saved) failed.push({ todoId, message: errorOf(lastError) });
   }
   return { drafts, failed };
 }

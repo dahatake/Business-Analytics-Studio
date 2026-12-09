@@ -10,6 +10,7 @@ export interface WorkIqFinding {
   question: string;
   answer: string;
   citations: { title: string; url: string }[];
+  invalidCitations?: number;
 }
 
 export type WorkIqSearchError = { code: string };
@@ -31,7 +32,10 @@ export function useWorkIqSearch(): { ready: boolean; search: (aspect: WorkIqAspe
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
         provider: provider as WorkIqProvider, aspects: [aspect], topics: [],
       }, signal);
-      const found = sections.flatMap((s) => ('error' in s ? [] : [{ question: s.question, answer: s.answer.trim(), citations: s.citations }]));
+      const found = sections.flatMap((s) => ('error' in s ? [] : [{
+        question: s.question, answer: s.answer.trim(), citations: s.citations,
+        ...(s.invalidCitations ? { invalidCitations: s.invalidCitations } : {}),
+      }]));
       if (found.length === 0 && sections.length > 0) throw Object.assign(new Error('workiq'), { code: (sections[0] as { error?: string }).error ?? 'unknown' });
       return found.filter((f) => f.answer !== '');
     } catch (e) {

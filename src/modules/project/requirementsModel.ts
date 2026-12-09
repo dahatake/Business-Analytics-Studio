@@ -31,6 +31,7 @@ export const EvidenceSchema = z.object({
   /** The question asked or the file name, so the evidence can be traced back. */
   note: z.string().optional(),
   citations: z.array(z.object({ title: z.string(), url: z.string() })).default([]),
+  invalidCitations: z.number().int().nonnegative().optional(),
   count: z.number().int().nonnegative().optional(),
   severity: z.number().int().min(1).max(5).optional(),
   /** Voices: the issue the voice is about. */

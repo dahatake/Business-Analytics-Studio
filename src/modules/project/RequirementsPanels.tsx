@@ -6,6 +6,8 @@ import { EVIDENCE_KINDS, RULE_KINDS, VOICE_KINDS, isVoiceKind, type EvidenceKind
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import { Panel } from '../../ui/Panel.tsx';
+import { SourceCitations } from '../../ui/SourceCitations.tsx';
+import { useSettings } from '../../state/settings.ts';
 import type { WorkIqAspect } from '../ai/relayClient.ts';
 import { AiProgress } from '../ai/AiProgress.tsx';
 import { downloadText, ScrollRegion, useTargetNames } from './common.tsx';
@@ -52,6 +54,7 @@ interface Candidate {
 
 export function EvidencePanel({ ctx }: { ctx: CheckContext }) {
   const { t, lang } = useI18n();
+  const audience = useSettings((s) => s.audience);
   const write = useStrategyWriter();
   const wi = useWorkIqSearch();
   const views = useMemo(() => evidenceViews(ctx.pack, ctx.strategy, lang), [ctx.pack, ctx.strategy, lang]);
@@ -83,6 +86,7 @@ export function EvidencePanel({ ctx }: { ctx: CheckContext }) {
     write((d) => addEvidence(d, {
       id: uid('ev'), kind: c.kind, title: c.title.trim() || c.kind, summary: c.finding.answer.slice(0, SUMMARY_MAX), origin: 'workiq',
       note: c.finding.question, citations: c.finding.citations, at: now(), by: by(),
+      ...(c.finding.invalidCitations ? { invalidCitations: c.finding.invalidCitations } : {}),
     }));
     setCandidates((s) => (s ? { ...s, items: s.items.filter((_, i) => i !== index) } : s));
   };
@@ -140,7 +144,7 @@ export function EvidencePanel({ ctx }: { ctx: CheckContext }) {
                 <Field label={t('sol.ev.found', { kind: t(`sol.ev.aspect.${key}` as MessageKey) })}>
                   <pre className="dlv-form-draft-text">{c.finding.answer.slice(0, SUMMARY_MAX)}</pre>
                 </Field>
-                {c.finding.citations.length > 0 && <p className="muted">{t('sol.ev.citations')}: {c.finding.citations.map((x) => x.title).join(' / ')}</p>}
+                {audience === 'internal' && <SourceCitations value={c.finding.citations} invalid={c.finding.invalidCitations} />}
                 <div className="proj-row">
                   <Field label={t('sol.ev.kind')}>
                     <Select value={c.kind} onChange={(_, d) => setCandidates((s) => (s ? { ...s, items: s.items.map((x, n) => (n === i ? { ...x, kind: d.value as EvidenceKind } : x)) } : s))}>
@@ -208,6 +212,7 @@ export function EvidencePanel({ ctx }: { ctx: CheckContext }) {
             {e.count !== undefined && <span className="muted"> {t('sol.ev.rows', { n: e.count })}</span>}
             {e.summary && <span className="muted"> — {e.summary.slice(0, 160)}</span>}
             {e.sources.length > 0 && <span className="muted"> ({t('sol.ev.citations')}: {e.sources.join(' / ')})</span>}
+            {audience === 'internal' && e.origin === 'workiq' && <SourceCitations value={e.citations} invalid={e.invalidCitations} />}
             {e.origin !== 'pack' && (
               <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={t('sol.ev.removeNamed', { name: e.title })} onClick={() => write((d) => removeEvidence(d, e.id))} data-testid={`sol-ev-remove-${e.id}`} />
             )}

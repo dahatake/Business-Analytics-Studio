@@ -132,8 +132,8 @@ export function ruleProducts(text: string, { max = 3, allowed, subject }: RulePi
       name: item.name,
       matched: hits[0] ?? '',
       reason: hits.length
-        ? { ja: `${about.ja}記述にある「${ja}」に対し、${cap.ja}機能が直接作用するため（BAS のルールによる仮の選定。要確認）。`, en: `It ${cap.en}, which acts directly on "${en}" in the wording${about.en} (provisional BAS rule pick; to be confirmed).` }
-        : { ja: `${about.ja}記述に製品と対応する語がないため、手順の標準化に共通する機能（${cap.ja}）を仮に置いた（BAS のルールによる仮の選定。要確認）。`, en: `No wording${about.en} matched a product, so a capability common to standardizing a procedure (it ${cap.en}) is set provisionally (provisional BAS rule pick; to be confirmed).` },
+        ? { ja: `${about.ja}記述にある「${ja}」に対し、${cap.ja}機能が直接作用するため（規則による仮の選定。要確認）。`, en: `It ${cap.en}, which acts directly on "${en}" in the wording${about.en} (provisional rule-based selection; to be confirmed).` }
+        : { ja: `${about.ja}記述に製品と対応する語がないため、手順の標準化に共通する機能（${cap.ja}）を仮に置いた（規則による仮の選定。要確認）。`, en: `No wording${about.en} matched a product, so a capability common to standardizing a procedure (it ${cap.en}) is set provisionally (provisional rule-based selection; to be confirmed).` },
     };
   });
 }

@@ -12,6 +12,7 @@ import { EntityImage } from './EntityImage.tsx';
 import { kindIcon } from './icons.ts';
 import type { Entity } from '../data/schema.ts';
 import { EntityEditLink } from './entry/EntityEditLink.tsx';
+import { SourceCitations } from './SourceCitations.tsx';
 
 const GAP = 8;
 const MARGIN = 8;
@@ -82,7 +83,7 @@ export function DetailCardHost() {
   const entity = getEntity(open.entityId);
   if (!entity) return null;
   const restricted = isHidden(entity, audience);
-  const sourceIds = [entity.id, ...(open.relatedSourceIds ?? [])].filter((id) => {
+  const sourceIds = [entity.id, ...entity.sourceIds, ...(open.relatedSourceIds ?? [])].filter((id) => {
     const source = getEntity(id);
     return source && !isHidden(source, audience);
   });
@@ -96,7 +97,7 @@ export function DetailCardHost() {
     : visibleFields;
   const KindIcon = kindIcon[entity.kind];
   const titleId = `${CARD_ID}-title`;
-  const citations = isWorkIqSource(entity) ? workIqCitations(sourceIds, loaded) : { citations: [], invalid: 0, unverified: 0 };
+  const citations = sourceIds.some((id) => isWorkIqSource(getEntity(id))) ? workIqCitations(sourceIds, loaded) : undefined;
 
   return (
     <div
@@ -159,7 +160,7 @@ function CardBody({ entity, titleId, fields, hiddenCount, KindIcon, ctx, citatio
   hiddenCount: number;
   KindIcon: (typeof kindIcon)[keyof typeof kindIcon];
   ctx: CardContext;
-  citations: WorkIqCitationResult;
+  citations: WorkIqCitationResult | undefined;
 }) {
   const { t, tx } = ctx;
   return (
@@ -184,21 +185,7 @@ function CardBody({ entity, titleId, fields, hiddenCount, KindIcon, ctx, citatio
           </div>
         ))}
       </dl>
-      {(citations.citations.length > 0 || citations.invalid > 0 || citations.unverified > 0) && (
-        <section className="detail-card-citations" aria-label={t('card.workIqCitations')}>
-          <h3>{t('card.workIqCitations')}</h3>
-          <ul>
-            {citations.citations.map((citation) => (
-              <li key={citation.url}>
-                <a href={citation.url} target="_blank" rel="noopener noreferrer">{citation.title}</a>
-                <span>{citation.url}</span>
-              </li>
-            ))}
-          </ul>
-          {citations.invalid > 0 && <p role="status">{t('card.invalidCitations', { count: citations.invalid })}</p>}
-          {citations.unverified > 0 && <p role="status">{t('card.unverifiedCitations', { count: citations.unverified })}</p>}
-        </section>
-      )}
+      {citations && <SourceCitations value={citations.citations} invalid={citations.invalid} unverified={citations.unverified} />}
       {hiddenCount > 0 && (
         <Caption1 className="detail-card-hidden-note"><LockClosed16Regular aria-hidden /> {t('card.fieldsHidden', { count: hiddenCount })}</Caption1>
       )}

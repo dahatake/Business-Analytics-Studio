@@ -17,6 +17,7 @@ import {
   applyContributionSuggestions, contributionCandidates, generalGrounding, generalResolutionRequest, GeneralResolutionError, parseGeneralResolution, provisionalTaskPlan,
 } from './generalTaskResolution.ts';
 import { useDeliverables, useProjTransient, useProjUi } from './stores.ts';
+import { BulkDraftActions } from './BulkDraftActions.tsx';
 import { approveTaskDrafts, saveTaskDraft } from './taskDraftCommit.ts';
 import { draftLines, draftTask, editDraft, normalizeTaskDrafts, resolutionTransport, taskDraftKey, TaskOpSchema, taskStatuses, useTaskDrafts, type TaskDraft } from './taskDrafts.ts';
 import { DataStateBadge, DataStateLegend, approvalError } from './taskDraftsUi.tsx';
@@ -284,6 +285,7 @@ export function GeneralTaskResolutionDialog({ todoId }: { todoId: string }) {
             <p><a href={todoHref(visibleResult)} onClick={() => { if (!busy) close(); }}>{t('dlv.task.openAction')}</a></p>
           </DialogContent>
           <DialogActions>
+            <BulkDraftActions busy={!!busy} />
             {!applied && <Button disabled={!!busy || stale || invalidOps.size > 0} onClick={() => void generate()} data-testid="dlv-resolve-generate">{t('dlv.resolve.generate')}</Button>}
             {!applied && draft && <Button disabled={!!busy || (editing && invalidOps.size > 0)} onClick={() => setEditing(!editing)} data-testid="dlv-resolve-general-edit">{t(editing ? 'dlv.resolve.general.editDone' : 'dlv.td.edit')}</Button>}
             {!applied && <Button disabled={!!busy || stale || !plan.trim() || invalidOps.size > 0} onClick={() => void save()} data-testid="dlv-resolve-general-save">{t('dlv.resolve.general.save')}</Button>}

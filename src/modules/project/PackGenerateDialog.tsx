@@ -39,6 +39,7 @@ import { invalidateProjectEvidence } from './companyAlignment.ts';
 import { packEntityName } from './priorityRobustness.ts';
 import { DelayCostSummary } from './CostOfDelay.tsx';
 import { TriageSummaryLine } from './IssueTriage.tsx';
+import { SourceCitations } from '../../ui/SourceCitations.tsx';
 
 /** Where the generated pack goes: an existing project, or a company/project created when the pack is saved. */
 export type PackGenTarget =
@@ -662,6 +663,7 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
 
 function SavedSummary({ result }: { result: GenResult }) {
   const { t, lang, fmt } = useI18n();
+  const audience = useSettings((s) => s.audience);
   const { summary, report } = result;
   const kinds = Object.entries(summary.byKind).filter(([, n]) => (n ?? 0) > 0);
   const tokens = summarizeTokens(report.calls.map((c) => ({ at: report.finishedAt, use: 'packBuild', stage: c.stage, inputTokens: c.inputTokens, outputTokens: c.outputTokens })));
@@ -715,7 +717,9 @@ function SavedSummary({ result }: { result: GenResult }) {
               {wiq.map((r) => (
                 <li key={r.sourceId}>
                   {`${r.title} — ${t('proj.gen.sum.workIqCitations', { count: r.citations?.length ?? 0 })}`}
-                  {r.invalidCitations ? ` ${t('card.invalidCitations', { count: r.invalidCitations })}` : ''}
+                  {audience === 'internal'
+                    ? <SourceCitations value={r.citations} invalid={r.invalidCitations} />
+                    : r.invalidCitations ? ` ${t('card.invalidCitations', { count: r.invalidCitations })}` : ''}
                 </li>
               ))}
             </ul>

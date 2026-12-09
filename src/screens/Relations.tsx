@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { MessageBar, MessageBarBody } from '@fluentui/react-components';
-import { getEntity } from '../data/pack.ts';
+import { getEntity, loaded } from '../data/pack.ts';
+import { isWorkIqSource, workIqCitations } from '../data/workIqSources.ts';
 import { newsExclusion, relationRows } from '../data/relationAnalysis.ts';
 import type { Entity } from '../data/schema.ts';
 import { useI18n } from '../i18n/index.ts';
@@ -12,6 +13,9 @@ import { isHidden } from '../ui/cardSpecs.ts';
 import { EntityEditorDialog } from '../ui/entry/EntityEditorDialog.tsx';
 import { isEditableKind } from '../ui/entry/entitySpecs.ts';
 import { usePackVersion } from '../state/packEdits.ts';
+import { SourceCitations } from '../ui/SourceCitations.tsx';
+import { useStrategy } from '../modules/project/stores.ts';
+import { normalizeStrategy } from '../modules/project/strategy.ts';
 
 type Allow = (e: Entity) => boolean;
 
@@ -24,6 +28,7 @@ export function Relations() {
   const route = useRoute();
   const audience = useSettings((s) => s.audience);
   const packVersion = usePackVersion((s) => s.version);
+  const strategy = useStrategy((s) => s.value);
   const edit = getEntity(route.query.get('edit') ?? '');
   const editingEntity = edit && isEditableKind(edit.kind) && !isHidden(edit, audience) ? edit : null;
   const editingKind = editingEntity && isEditableKind(editingEntity.kind) ? editingEntity.kind : null;
@@ -33,6 +38,9 @@ export function Relations() {
   const allow = useCallback<Allow>((e) => !isHidden(e, audience), [audience]);
   const excluded = useMemo(() => newsExclusion((e) => audience === 'internal' || e.classification !== 'internal'), [audience]);
   const tableEdges = useMemo(() => relationRows(allow), [allow, packVersion]);
+  const sourceIds = loaded.pack.entities.filter((e) => isWorkIqSource(e) && allow(e)).map((e) => e.id);
+  const citations = workIqCitations(sourceIds, loaded);
+  const evidence = audience === 'internal' ? (normalizeStrategy(strategy).evidence ?? []).filter((e) => e.origin === 'workiq') : [];
 
   return (
     <div className="screen screen-relations">
@@ -64,6 +72,15 @@ export function Relations() {
           </table>
         </div>
       </Panel>
+      {(sourceIds.length > 0 || evidence.length > 0) && (
+        <Panel title={t('card.citationsCollection')} testId="source-url-collection">
+          <SourceCitations
+            value={[...citations.citations, ...evidence.flatMap((e) => e.citations)]}
+            invalid={citations.invalid + evidence.reduce((n, e) => n + (e.invalidCitations ?? 0), 0)}
+            unverified={citations.unverified}
+          />
+        </Panel>
+      )}
     </div>
   );
 }

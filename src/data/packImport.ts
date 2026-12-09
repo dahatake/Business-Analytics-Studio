@@ -763,7 +763,7 @@ export function composedImportProblems(existing: CompanyLayer | null, pack: Reco
 
 const FIX_INTRO = {
   ja: [
-    'Business Analytics Studio（BAS）で、あなたが出力したProjectパックを検査したところ、次の問題が見つかりました。',
+    'あなたが出力したProjectパックの自動検査で、次の問題が見つかりました。',
     '直し方のルール:',
     '- 問題のある項目だけを直し、それ以外の項目は変えないでください。',
     '- 承認済みの資料・公開Webの出典だけを使い、根拠のない値は作らないでください。必須の値や参照先が見つからない場合は、そのエンティティと、それに依存して成立しないエンティティも除外し、extensions.collection に不足と次の取得方法を記録してください。必須の参照を空にしてはいけません。',
@@ -771,7 +771,7 @@ const FIX_INTRO = {
     '- 最後に、何を直したかを 1 行ずつ箇条書きで示してください。',
   ],
   en: [
-    'Business Analytics Studio (BAS) checked the Project pack you produced and found the problems below.',
+    'An automatic check of the Project pack you produced found the problems below.',
     'Rules for the fix:',
     '- Change only the items with a problem; leave every other item as it is.',
     '- Use only approved material and public web sources; never invent values. If a required value or reference cannot be sourced, omit that entity and dependent entities that can no longer be valid. Record the gaps and next actions in extensions.collection; never leave required references empty.',

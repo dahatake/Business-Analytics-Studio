@@ -219,6 +219,10 @@ test.describe('F-3.2.4 business relationships', () => {
     const second = source('source-workiq-locations', 'Work IQ answer: locations', [
       { title: 'Office plan', url: 'https://contoso.sharepoint.com/office' },
       { title: 'Planning meeting', url: 'https://outlook.office.com/calendar/meeting' },
+      { title: 'Planning chat', url: 'https://teams.microsoft.com/l/message/thread/123' },
+    ]);
+    const unrelated = source('source-workiq-unrelated', 'Unrelated answer', [
+      { title: 'Other mail', url: 'https://outlook.office.com/mail/other' },
     ]);
     const site = {
       id: 'site-hub-one', kind: 'site', name: l('Innovation Hub Tokyo'), description: l('Hub office'),
@@ -232,7 +236,7 @@ test.describe('F-3.2.4 business relationships', () => {
     };
     const pack = {
       ...samplePack,
-      entities: [...samplePack.entities, first, second, site, { ...site, id: 'site-hub-two', description: l('Another account of the office'), sourceIds: [second.id] }, person],
+      entities: [...samplePack.entities, first, second, unrelated, site, { ...site, id: 'site-hub-two', description: l('Another account of the office'), sourceIds: [second.id] }, person],
       extensions: {
         ...samplePack.extensions,
         generation: { retrieved: [
@@ -246,6 +250,10 @@ test.describe('F-3.2.4 business relationships', () => {
     };
     await page.route('**/data/pack.json', (route) => route.fulfill({ json: pack }));
     await open(page, '/relations', { lang: 'ja' });
+    const collection = page.getByTestId('source-url-collection');
+    await expect(collection.getByRole('link')).toHaveCount(5);
+    await expect(collection.getByRole('link', { name: 'Other mail' })).toHaveAttribute('href', 'https://outlook.office.com/mail/other');
+    await expect(collection.getByRole('link', { name: 'Office plan' })).toHaveCount(1);
     const rows = page.getByTestId('relation-table').locator('tbody tr').filter({ has: page.locator('td:first-child [data-entity-ref="site-hub-one"]') });
     await expect(rows).toHaveCount(2);
     const workIq = rows.getByRole('button', { name: 'Work IQ（Microsoft 365 の社内情報）' });
@@ -257,6 +265,8 @@ test.describe('F-3.2.4 business relationships', () => {
     await expect(mail).toHaveAttribute('href', 'https://outlook.office.com/mail/one');
     await expect(card(page).getByRole('link', { name: 'Office plan' })).toHaveCount(1);
     await expect(card(page).getByRole('link', { name: 'Planning meeting' })).toHaveAttribute('href', 'https://outlook.office.com/calendar/meeting');
+    await expect(card(page).getByRole('link', { name: 'Planning chat' })).toHaveAttribute('href', 'https://teams.microsoft.com/l/message/thread/123');
+    await expect(card(page).getByRole('link', { name: 'Other mail' })).toHaveCount(0);
     await expect(card(page)).toContainText('https://outlook.office.com/mail/one');
     await expect(card(page)).toContainText('安全な URL または題名がない引用 1 件');
     await expect(card(page).getByRole('link', { name: 'Unsafe' })).toHaveCount(0);
@@ -271,11 +281,30 @@ test.describe('F-3.2.4 business relationships', () => {
     await expect(page.getByText('Another account of the office')).toBeVisible();
     await expect(page.getByTestId('related-panel')).toContainText('Office analyst');
     const sources = page.getByRole('region', { name: '出典' });
+    const originals = page.getByRole('region', { name: '引用されたファイル・メールなど' });
+    await expect(originals.getByRole('link')).toHaveCount(4);
+    await expect(originals.getByRole('link', { name: 'Other mail' })).toHaveCount(0);
     const grouped = sources.getByRole('button', { name: 'Work IQ（Microsoft 365 の社内情報）' });
     await expect(grouped).toHaveCount(1);
     await grouped.click();
     await expect(card(page).getByRole('link', { name: 'Planning meeting' })).toBeVisible();
     expect(await scan(page)).toEqual([]);
+    await page.reload();
+    await expect(originals.getByRole('link', { name: 'Planning chat' })).toHaveAttribute('href', 'https://teams.microsoft.com/l/message/thread/123');
+    await page.goto('/#/relations');
+    await page.locator('td:first-child [data-entity-ref="site-hub-one"]').first().focus();
+    await expect(card(page).getByRole('link', { name: 'Planning mail' })).toHaveAttribute('href', 'https://outlook.office.com/mail/one');
+    await expect(card(page).getByRole('link', { name: 'Other mail' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.context().route('https://outlook.office.com/mail/one', (route) => route.fulfill({
+      contentType: 'text/html', body: '<title>Planning mail</title><p>Original planning message</p>',
+    }));
+    const originalOpened = page.waitForEvent('popup');
+    await collection.getByRole('link', { name: 'Planning mail' }).click();
+    const original = await originalOpened;
+    await expect(original).toHaveURL('https://outlook.office.com/mail/one');
+    await expect(original.getByText('Original planning message')).toBeVisible();
+    await original.close();
   });
 
   test('Work IQ citations are hidden in the external view', async ({ page }) => {
@@ -295,9 +324,11 @@ test.describe('F-3.2.4 business relationships', () => {
     await open(page, '/relations', { lang: 'en', audience: 'external' });
     await expect(page.getByTestId('relation-table')).not.toContainText('Work IQ');
     await expect(page.getByText('Private email')).toHaveCount(0);
+    await expect(page.getByTestId('source-url-collection')).toHaveCount(0);
     await page.goto('/#/entity/site-public');
     await expect(page.getByText('Private email')).toHaveCount(0);
     await expect(page.locator('[data-entity-ref="source-workiq-private"]')).toHaveAttribute('data-restricted', 'true');
+    await expect(page.getByRole('region', { name: 'Cited files, emails and other sources' })).toHaveCount(0);
   });
 
   test('a merged customer detail retains deals from each matching record', async ({ page }) => {

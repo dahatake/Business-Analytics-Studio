@@ -2,7 +2,7 @@ import { Badge, Button, Text } from '@fluentui/react-components';
 import { ArrowLeft24Regular, ArrowRight16Regular, ArrowLeft16Regular, LockClosed16Regular } from '@fluentui/react-icons';
 import { businessChain, getEntity, loaded, neighbors } from '../data/pack.ts';
 import { equivalentEntities } from '../data/relationAnalysis.ts';
-import { groupSourceIds } from '../data/workIqSources.ts';
+import { groupSourceIds, isWorkIqSource, workIqCitations } from '../data/workIqSources.ts';
 import type { RelationType } from '../data/pack.ts';
 import { useI18n } from '../i18n/index.ts';
 import { useSettings } from '../state/settings.ts';
@@ -13,6 +13,7 @@ import { kindIcon } from '../ui/icons.ts';
 import { Panel } from '../ui/Panel.tsx';
 import { NotFound } from './NotFound.tsx';
 import { EntityEditLink } from '../ui/entry/EntityEditLink.tsx';
+import { SourceCitations } from '../ui/SourceCitations.tsx';
 
 function BackButton() {
   const { t } = useI18n();
@@ -73,6 +74,11 @@ export function EntityPage({ id }: { id: string }) {
   const descriptions = [...new Set(equivalents.map((entity) => tx(entity.description)))].filter((description) => description !== tx(e.description));
   const sourceIds = equivalents.flatMap((entity) => entity.sourceIds).filter((id) => getEntity(id));
   const sourceGroups = groupSourceIds(sourceIds, loaded);
+  const visibleSourceIds = [e.id, ...sourceIds].filter((id) => {
+    const source = getEntity(id);
+    return isWorkIqSource(source) && !isHidden(source, audience);
+  });
+  const citations = workIqCitations(visibleSourceIds, loaded);
 
   return (
     <div className="screen screen-entity" data-entity-id={e.id}>
@@ -150,6 +156,9 @@ export function EntityPage({ id }: { id: string }) {
             {sourceGroups.map((s) => <li key={s.id}><EntityRef id={s.id} relatedSourceIds={s.ids} /></li>)}
           </ul>
         </Panel>
+      )}
+      {visibleSourceIds.length > 0 && (
+        <SourceCitations value={citations.citations} invalid={citations.invalid} unverified={citations.unverified} />
       )}
     </div>
   );

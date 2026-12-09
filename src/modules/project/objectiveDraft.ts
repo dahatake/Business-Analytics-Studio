@@ -147,7 +147,7 @@ export function objectiveEvidence(input: ObjectiveDraftInput): ObjectiveEvidence
 }
 
 /** The horizon BAS sets on a drafted objective when neither the evidence nor Copilot gave one (D-49). */
-export const PROVISIONAL_HORIZON = { ja: '中期（BAS の仮置き・要確認）', en: 'Mid-term (BAS provisional; confirm)' } as const;
+export const PROVISIONAL_HORIZON = { ja: '中期（規則による仮置き・要確認）', en: 'Mid-term (rule-based placeholder; confirm)' } as const;
 
 export function objectivePrompt(input: ObjectiveDraftInput, evidence: readonly ObjectiveEvidence[] = objectiveEvidence(input)): string {
   return [
@@ -233,7 +233,7 @@ export function classifyObjectives(answer: string, input: ObjectiveDraftInput, e
     let horizon = o.horizon;
     if (!horizon && tier !== 'stated') {
       horizon = PROVISIONAL_HORIZON[input.lang];
-      reason = [reason, ja ? '期間は根拠にも Copilot の回答にもないため、BAS が仮置きしました。確認して直してください。' : 'Neither the evidence nor Copilot gave a horizon, so BAS set a provisional one; confirm and correct it.'].filter(Boolean).join(' ');
+      reason = [reason, ja ? '期間は根拠にも Copilot の回答にもないため、規則で仮置きしました。確認して直してください。' : 'Neither the evidence nor Copilot gave a horizon, so it was set provisionally by rule; confirm and correct it.'].filter(Boolean).join(' ');
     }
     // A draft carries the best evidence it cited, so saving it later keeps a traceable source.
     const best = proof?.e ?? cited.find((c) => c.e.quotable)?.e ?? cited[0]?.e ?? byRef.get('purpose');

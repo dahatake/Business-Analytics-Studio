@@ -7,7 +7,7 @@ import { loadPack } from '../src/data/pack.ts';
 import { workIqCitations } from '../src/data/workIqSources.ts';
 import { verifyPack } from '../src/data/verify.ts';
 import {
-  applyFix, fieldTopics, gapTopics, generatePack, missingRequired, newsOnPurpose, numbersIn, packSpec, PackGenError, prefillFromPack, pruneInvalid, purposeTerms, repairExtensions, roundTopics, runPlan, stageAPrompt, stageBPrompt, stepSpans, unconfirmedTopics, MAX_GAP_TOPICS, WORKIQ_GEN_ASPECTS, type GenDeps, type PackGenInput, type ProgressEvent, type WorkIqQuery,
+  analysisPrompt, analysisPrompts, applyFix, fieldTopics, gapTopics, generatePack, materialSources, missingRequired, newsOnPurpose, numbersIn, packSpec, PackGenError, prefillFromPack, pruneInvalid, purposeTerms, repairExtensions, roundTopics, runPlan, stageAPrompt, stageBPrompt, stepSpans, unconfirmedTopics, MAX_GAP_TOPICS, WORKIQ_GEN_ASPECTS, type GenDeps, type PackGenInput, type ProgressEvent, type WorkIqQuery,
 } from '../src/modules/project/packGenerate.ts';
 import { summarizeTokens } from '../src/ai/tokenUsage.ts';
 import { readiness, REQUIREMENTS } from '../src/modules/project/analysisReadiness.ts';
@@ -16,7 +16,7 @@ import { EngagementsExtension, WorkflowExtension } from '../src/data/extensionSc
 import { estimateTokens } from '../src/ai/budget.ts';
 import { PACK_BUILD_MAX_CALLS, PACK_BUILD_MAX_PROMPT_CHARS, PER_USE_LIMITS } from '../src/ai/policy.ts';
 import { CompanyAnchorVersionSchema } from '../src/data/companyAnchor.ts';
-import { AiLiveError } from '../src/ai/client.ts';
+import { AiLiveError, preflight } from '../src/ai/client.ts';
 import { RelayError } from '../src/modules/ai/relayClient.ts';
 import { RATING_ANCHORS } from '../src/modules/project/issueTriage.ts';
 import { workflowAnswer } from './fixtures/workflow.ts';
@@ -771,6 +771,92 @@ describe('FR-311 pack generation (D-12)', () => {
     const small = deps([stageA, stageB, { remove: ['initiative-bad'] }, { replace: [] }, { replace: [] }]);
     const r = await generatePack(input(), small, () => {}, new AbortController().signal);
     expect(r.report.calls.every((c) => c.trimmedChars === undefined)).toBe(true);
+  });
+
+  it.each(['x', '経'])('partitions oversized verified-pack analysis without losing evidence (%s)', async (character) => {
+    const description = `START-${character.repeat(210_000)}-END`;
+    const large = {
+      ...stageA,
+      entities: [base('site-large', 'site', 'real', 'site', ['source-web-1'], { role: 'office', description: lt(description) })],
+    };
+    const d = deps([large, { entities: [] }]);
+    const complete = d.complete;
+    const prompts: string[] = [];
+    d.complete = async (prompt, signal, stage) => {
+      const pf = preflight({ use: 'packBuild', lang: 'ja', prompt });
+      expect(pf.reasons).not.toContain('inputTooLarge');
+      if (stage === 'analysis') {
+        prompts.push(prompt);
+        const answer = analysisAnswer();
+        for (const analysis of answer.analyses) for (const item of analysis.items) item.text = lt(`part-${prompts.length}-${item.category}`);
+        answer.analyses[0]!.items.push({ category: 'strengths', text: lt('common insight'), score: 3 });
+        return { text: JSON.stringify(answer), inputTokens: 1000, outputTokens: 500 };
+      }
+      return complete(prompt, signal, stage);
+    };
+    const r = await generatePack(input({ useNews: false }), d, () => {}, new AbortController().signal);
+    expect(prompts.length).toBeGreaterThan(1);
+    expect(r.verify.ok).toBe(true);
+    expect(r.pack.entities).toContainEqual(expect.objectContaining({ id: 'site-large', description: lt(description) }));
+    for (const analysis of r.analysis.analyses) {
+      for (let part = 1; part <= prompts.length; part++) {
+        expect(analysis.items.some((item) => (item.text as { ja: string }).ja.startsWith(`part-${part}-`))).toBe(true);
+      }
+    }
+    expect(r.analysis.analyses[0]!.items.filter((item) => (item.text as { ja: string }).ja === 'common insight')).toHaveLength(1);
+    expect(r.report.calls.filter((c) => c.stage === 'analysis')).toHaveLength(prompts.length);
+  });
+
+  it.each(['x', '経', '"\\\n😀経'])('preserves every segment of a single oversized value, including JSON escapes and surrogate pairs (%j)', (character) => {
+    const text = `${character.repeat(210_000)}END`;
+    const pack = {
+      entities: [{ id: 'site-long', description: { ja: text, en: 'English description' } }],
+      extensions: { generation: { inputs: 'Not analysis context' } },
+    };
+    const entries = materialSources(input(), [], [], '', NOW);
+    const prompts = analysisPrompts(pack, 'en', entries);
+    const fragments = prompts.flatMap((prompt) => {
+      expect(preflight({ use: 'packBuild', lang: 'en', prompt }).reasons).not.toContain('inputTooLarge');
+      expect(prompt).not.toContain('Not analysis context');
+      return (JSON.parse(prompt.split('# Verified Project pack\n\n')[1]!) as {
+        fragments: { path: (string | number)[]; value: unknown; textOffset?: number; ref?: string }[];
+      }).fragments;
+    });
+    const parts = fragments.filter((f) => JSON.stringify(f.path) === JSON.stringify(['pack', 'entities', 0, 'description', 'ja']));
+    expect(parts.length).toBeGreaterThan(1);
+    let restored = '';
+    for (const part of parts) {
+      expect(part.ref).toBe('site-long');
+      expect(part.textOffset).toBe(restored.length);
+      expect(typeof part.value).toBe('string');
+      const segment = String(part.value);
+      expect(segment).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+      restored += segment;
+    }
+    expect(restored).toBe(text);
+    const material = fragments.find((f) => JSON.stringify(f.path) === JSON.stringify(['material']));
+    expect(material?.value).toEqual(entries.map((e) => ({
+      sourceId: e.item.sourceId, kind: e.item.kind, title: e.item.title, location: e.item.url ?? e.item.locator ?? '', text: e.body,
+    })));
+  });
+
+  it.each(['x', '経'])('keeps one analysis send at the fitting boundary and partitions one character beyond it (%s)', (character) => {
+    const pack = (name: string) => ({ company: { name } });
+    const empty = analysisPrompt(pack(''), 'en');
+    const room = character === 'x'
+      ? PACK_BUILD_MAX_PROMPT_CHARS * 0.98 - empty.length
+      : PER_USE_LIMITS.packBuild!.maxInputTokens! * 0.95 - estimateTokens(empty);
+    const exact = pack(character.repeat(room));
+    expect(analysisPrompts(exact, 'en')).toEqual([analysisPrompt(exact, 'en')]);
+    expect(analysisPrompts(pack(character.repeat(room + 1)), 'en').length).toBeGreaterThan(1);
+  });
+
+  it('does not send or retry another stage whose fixed context cannot fit after material fitting', async () => {
+    const complete = vi.fn<GenDeps['complete']>();
+    await expect(generatePack(input({ purpose: '経'.repeat(210_000), officialUrl: '', useNews: false }), {
+      provider: 'copilotSdk', complete, retryDelayMs: 0,
+    }, () => {}, new AbortController().signal)).rejects.toThrow('packBuild context exceeds the request limit');
+    expect(complete).not.toHaveBeenCalled();
   });
 
   it('repairs an invalid workflow party kind without restarting or replacing valid workflow data', async () => {

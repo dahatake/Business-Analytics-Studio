@@ -125,7 +125,9 @@ function hitMeta(hit: Json): { title: string | null; date: string | null } {
   const meta = isObj(hit.resourceMetadata) ? hit.resourceMetadata : {};
   for (const v of Object.values(meta)) {
     if (isObj(v)) {
-      const title = v.title ?? v.subject ?? v.name ?? v.displayName;
+      const raw = v.title ?? v.subject ?? v.name ?? v.displayName;
+      // Observed 2026-12-10: titles arrive wrapped as <Event>…</Event> or <TeamsMessage>…</TeamsMessage>.
+      const title = typeof raw === 'string' ? raw.replace(/<\/?[A-Za-z][\w-]*>/g, '') : raw;
       const date = v.occurrenceTime ?? v.sentTime ?? v.startTime ?? v.lastModifiedDateTime ?? v.createdDateTime;
       return {
         title: typeof title === 'string' && title.trim() ? title.trim().replace(/\s+/g, ' ').slice(0, 200) : null,

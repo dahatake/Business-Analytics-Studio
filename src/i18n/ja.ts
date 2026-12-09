@@ -114,6 +114,9 @@ export const coreJa = {
   'card.workIqName': 'Work IQ（Microsoft 365 の社内情報）',
   'card.workIqDescription': 'Microsoft 365 の社内情報をもとにした Work IQ の回答です。引用は回答全体の出典です。各項目の根拠は原文で確認してください。',
   'card.workIqCitations': '引用されたファイル・メールなど',
+  'card.citationsScope': '取得した回答の出典です。各項目を裏付ける箇所は、元のメール・チャット・会議・ファイルを開いて確認してください。原本の閲覧にはアクセス権が必要です。',
+  'card.noCitations': '原本の URL は取得されていません。出典名や検索した質問を手掛かりに、Microsoft 365 で確認してください。',
+  'card.citationsCollection': '原本 URL 一覧',
   'card.invalidCitations': '安全な URL または題名がない引用 {count} 件は表示できません。',
   'card.unverifiedCitations': '共有出典 {count} 件は引用との対応を確認できないため表示できません。元の資料を確認してください。',
 

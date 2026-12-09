@@ -9,6 +9,7 @@ import { SolutionDocsPanel } from '../src/modules/project/StrategyPanels.tsx';
 import { normalizeStrategy, emptyStrategy } from '../src/modules/project/strategy.ts';
 import { useStrategy } from '../src/modules/project/stores.ts';
 import { useSettings } from '../src/state/settings.ts';
+import { Relations } from '../src/screens/Relations.tsx';
 
 const ask = vi.hoisted(() => vi.fn());
 vi.mock('../src/modules/ai/relayClient.ts', async (importOriginal) => ({ ...(await importOriginal<typeof import('../src/modules/ai/relayClient.ts')>()), askWorkIqSections: ask }));
@@ -81,17 +82,29 @@ describe('requirement management panels', () => {
   });
 
   it('asks Work IQ only after it is verified, and an adopted answer becomes evidence with its citations', async () => {
-    const { rerender } = render(<Panels />);
+    const { rerender, unmount } = render(<Panels />);
     expect(screen.getByTestId('sol-ev-search-rules').hasAttribute('disabled')).toBe(true);
     act(() => useAiSettings.setState({ provider: 'copilotSdk', workiq: { method: 'cli', tenantId: null, clientId: null, account: null, signedIn: true, verifiedAt: '2026-11-19T00:00:00Z' } }));
     rerender(<Panels />);
-    ask.mockResolvedValue([{ key: 'rules', question: 'q', answer: 'Availability 99.9% (SLA 4.2)', citations: [{ title: 'SLA.docx', url: 'https://example.com/sla' }], sensitivity: null, fetchedAt: '2026-11-19T00:00:00Z' }]);
+    ask.mockResolvedValue([{ key: 'rules', question: 'q', answer: 'Availability 99.9% (SLA 4.2)', citations: [{ title: 'SLA.docx', url: 'https://example.com/sla' }], invalidCitations: 1, sensitivity: null, fetchedAt: '2026-11-19T00:00:00Z' }]);
     fireEvent.click(screen.getByTestId('sol-ev-search-rules'));
     await waitFor(() => expect(screen.getByTestId('sol-ev-candidates')).toBeDefined());
     expect(ask).toHaveBeenCalledWith(expect.objectContaining({ aspects: ['rules'], provider: 'copilotSdk', lang: 'en' }), undefined);
+    expect(within(screen.getByTestId('sol-ev-candidates')).getByRole('link', { name: 'SLA.docx' }).getAttribute('href')).toBe('https://example.com/sla');
     expect(stored().evidence).toBeUndefined();
     fireEvent.click(screen.getByTestId('sol-ev-adopt-0'));
     expect(stored().evidence?.[0]).toMatchObject({ kind: 'policy', origin: 'workiq', summary: 'Availability 99.9% (SLA 4.2)', citations: [{ title: 'SLA.docx', url: 'https://example.com/sla' }] });
+    expect(stored().evidence?.[0]?.invalidCitations).toBe(1);
+    unmount();
+    act(() => useStrategy.getState().set(normalizeStrategy(JSON.parse(JSON.stringify(stored())))));
+    render(<><Panels /><Relations /></>);
+    const saved = within(screen.getByTestId('sol-ev-list'));
+    expect(saved.getByRole('link', { name: 'SLA.docx' }).getAttribute('href')).toBe('https://example.com/sla');
+    expect(saved.getByRole('status').textContent).toContain('1 citation(s)');
+    expect(within(screen.getByTestId('source-url-collection')).getByRole('link', { name: 'SLA.docx' }).getAttribute('href')).toBe('https://example.com/sla');
+    act(() => useSettings.setState({ audience: 'external' }));
+    expect(screen.queryByRole('link', { name: 'SLA.docx' })).toBeNull();
+    expect(screen.queryByTestId('source-url-collection')).toBeNull();
   });
 
   it('shows the error code when Work IQ fails and keeps nothing', async () => {

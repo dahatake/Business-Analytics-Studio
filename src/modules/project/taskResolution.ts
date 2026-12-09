@@ -932,8 +932,8 @@ export function provisionalDraft(input: ResolutionInput, option: RepairOption, d
   const names = [...set].map((f) => translate(input.lang, (f === 'ownerRole' ? 'dlv.resolve.human.ownerId' : `dlv.resolve.human.${f}`) as MessageKey));
   next.provisional = [...set];
   next.estimateNote = joinNotes(draft.estimateNote, {
-    ja: `BAS の仮置き（${names.join('、')}）: Copilot から使える値が得られなかったため、単位・指標名・課題から規則で設定しました（目標は基準値から一割の改善）。実測と担当者への確認で置き換えてください。`,
-    en: `BAS provisional values (${names.join(', ')}): Copilot gave no usable value, so BAS set them by rule from the unit, the KPI name and the issue (the target is a one-tenth improvement on the baseline). Replace them with measurements and the owner's confirmation.`,
+    ja: `規則による仮置き（${names.join('、')}）: 単位・指標名・課題をもとに設定しました（目標は基準値から一割の改善）。実測と担当者への確認で置き換えてください。`,
+    en: `Rule-based placeholders (${names.join(', ')}): set from the unit, the KPI name and the issue (the target is a one-tenth improvement on the baseline). Replace them with measurements and the owner's confirmation.`,
   });
   return next;
 }

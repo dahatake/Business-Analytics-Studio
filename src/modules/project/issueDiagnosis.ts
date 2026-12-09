@@ -288,7 +288,7 @@ export function verifyDiagnosis(text: string, pending: readonly string[], rules:
 
 /* ---------- BAS placeholders (labelled; for what the model left open, and for the mock) ---------- */
 
-const RULE_NOTE = { ja: 'BAS の規則による仮置き（要確認）', en: 'BAS placeholder from a rule (to confirm)' };
+const RULE_NOTE = { ja: '規則による仮置き（要確認）', en: 'Rule-based placeholder (to confirm)' };
 
 export function ruleSituation(c: DiagnosisContext): DraftSituation {
   const ja = c.lang === 'ja';

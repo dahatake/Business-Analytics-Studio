@@ -113,7 +113,7 @@ describe('FR-367 business objectives from Work IQ, OKRs and sources', () => {
       { tier: 'stated', text: 'Microsoft Innovation Hubが、大量に高品質なEngagementを実行できるようにしたい', horizon: 'FY27', evidence: [{ ref: 'purpose', excerpt: 'Microsoft Innovation Hubが、大量に高品質なEngagementを実行できるようにしたい' }] },
     ], none);
     expect(drafted).toMatchObject({ tier: 'drafted', horizon: PROVISIONAL_HORIZON.ja, basis: 'customerStated' });
-    expect(drafted!.reason).toContain('BAS が仮置き'); // D-49: no draft is left without a horizon
+    expect(drafted!.reason).toContain('規則で仮置き'); // D-49: no draft is left without a horizon
     expect(drafted!.source.locator).toBe('BAS Project: Hub FY27');
     expect(fromPurpose).toMatchObject({ tier: 'unclear', downgraded: true });
     expect(objectiveEvidence(none).some((e) => e.kind === 'workiq')).toBe(false);

@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { deviceSnapshot, JAPANESE, scan, setup, visibleTextExcludingOtherLang } from './helpers.ts';
 import { METHOD_CATEGORIES } from '../src/modules/project/analysis.ts';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
+import { estimateTokens } from '../src/ai/budget.ts';
+import { PACK_BUILD_MAX_PROMPT_CHARS, PER_USE_LIMITS } from '../src/ai/policy.ts';
 
 /*
  * FR-311 (D-12): "Create Project pack with Copilot" on the launch screen and in project management, with the AI
@@ -217,6 +219,7 @@ test('Work IQ citation warnings survive generation and saving', async ({ page })
   await dialog.getByTestId('gen-start').click();
   await expect(dialog.getByTestId('gen-saved')).toBeVisible({ timeout: 30_000 });
   await expect(dialog.getByTestId('gen-sum-workiq-sections')).toContainText('安全な URL または題名がない引用 2 件');
+  await expect(dialog.getByTestId('gen-sum-workiq-sections').getByRole('link', { name: 'Planning mail' })).toHaveAttribute('href', 'https://outlook.office.com/mail/one');
 
   await dialog.getByTestId('gen-open').click();
   await expect(page.locator('main#main')).toBeVisible();
@@ -232,40 +235,56 @@ test('Work IQ citation warnings survive generation and saving', async ({ page })
   await expect(card.getByRole('link', { name: 'Unsafe' })).toHaveCount(0);
 });
 
-for (const scenario of ['repaired', 'settled', 'nullFilled'] as const) {
+for (const scenario of ['repaired', 'settled', 'nullFilled', 'oversizedAnalysis'] as const) {
   const title = {
     repaired: 'invalid workflow party kind is repaired and saved',
     // D-63: measured 2026-11-29, a run failed on 141 numbers the repair calls left open.
     settled: 'a workflow the repair calls leave invalid and incomplete is settled as a draft and saved',
     // D-57: measured 2026-11-27, a 25-minute run was lost on `"laborCostPerHourJpy": null`.
     nullFilled: 'a null labour cost is treated as missing, filled by the repair call and saved',
+    oversizedAnalysis: 'Copilot partitions oversized analysis, saves the complete pack and retains it after reload',
   }[scenario];
   test(title, async ({ page }) => {
     const connection = { endpoint: 'https://test.openai.azure.com', deployment: 'model-router', apiVersion: '2024-10-21' };
-    await page.addInitScript((connection) => {
+    const oversized = scenario === 'oversizedAnalysis';
+    const provider = oversized ? 'copilotSdk' : 'foundry';
+    await page.addInitScript(({ connection, provider }) => {
       if (sessionStorage.getItem('bas.e2e.ai-seeded')) return;
       sessionStorage.setItem('bas.e2e.ai-seeded', '1');
       localStorage.setItem('bas.ai.settings', JSON.stringify({
-        version: 4, state: { ...connection, provider: 'foundry', authMethod: 'apiKey', liveEnabled: true, sendConsent: true },
+        version: 4, state: { ...connection, provider, authMethod: 'apiKey', liveEnabled: true, sendConsent: true },
       }));
-    }, connection);
+    }, { connection, provider });
     await page.route('**/relay/status', (route) => route.fulfill({ json: {
       secrets: { foundryKey: true }, connection, connectionVerifiedAt: '2026-11-18T00:00:00Z', keyProtection: 'file',
-      copilot: null, entra: null, workiq: { method: 'cli', account: 'test@example.com', signedIn: true, verifiedAt: '2026-11-18T00:00:00Z' },
+      copilot: oversized ? { model: 'fixture-model' } : null, entra: null, workiq: { method: 'cli', account: 'test@example.com', signedIn: true, verifiedAt: '2026-11-18T00:00:00Z' },
+    } }));
+    await page.route('**/relay/copilot/status', (route) => route.fulfill({ json: {
+      available: true, authenticated: true, login: 'fixture', models: [{ id: 'fixture-model' }], settings: { model: 'fixture-model' },
     } }));
     const text = (s: string) => ({ ja: s, en: s });
-    const foundation = { packId: 'contoso', company: { name: text('Contoso'), industry: text('IT') }, isSample: false, regions: [], entities: [], flows: [] };
+    const description = `START-${'根拠'.repeat(60_000)}-END`;
+    const foundation = {
+      packId: 'contoso', company: { name: text('Contoso'), industry: text('IT') }, isSample: false, regions: [], flows: [],
+      entities: oversized ? [{
+        id: 'site-long', kind: 'site', world: 'real', type: 'site', name: text('Office'), description: text(description),
+        classification: 'internal', author: 'ai', role: 'office', sourceIds: ['source-brief-1'],
+      }] : [],
+    };
     const analysis = { analyses: Object.entries(METHOD_CATEGORIES).map(([method, categories]) => ({
       method, items: categories.map((category) => ({ category, text: text(`${method} ${category}`), score: 3 })),
     })) };
     const stages: string[] = [];
     await page.route('**/relay/ai', (route) => {
-      const request = route.request().postDataJSON() as { prompt: string; stage: string };
+      const request = route.request().postDataJSON() as { prompt: string; context: string; stage: string; provider: string };
       stages.push(request.stage);
+      expect(request.provider).toBe(provider);
+      expect(request.prompt.length + request.context.length).toBeLessThanOrEqual(PACK_BUILD_MAX_PROMPT_CHARS);
+      expect(estimateTokens(request.prompt + request.context)).toBeLessThanOrEqual(PER_USE_LIMITS.packBuild!.maxInputTokens!);
       let answer: unknown;
       if (request.stage === 'workflow') {
         const workflow = workflowAnswer(request.prompt);
-        answer = scenario === 'nullFilled'
+        answer = oversized ? workflow : scenario === 'nullFilled'
           ? { workflow: { ...workflow.workflow, laborCostPerHourJpy: null, laborCostEvidence: null } }
           : { workflow: { ...workflow.workflow, parties: [{ ...workflow.workflow.parties![0], kind: 'employee' }], ...(scenario === 'settled' ? { laborCostPerHourJpy: null, laborCostEvidence: null } : {}) } };
       } else if (request.stage.startsWith('workflow-repair-')) {
@@ -292,8 +311,17 @@ for (const scenario of ['repaired', 'settled', 'nullFilled'] as const) {
     const snapshot = await deviceSnapshot(page);
     const index = JSON.parse(snapshot.records['bas.packs.index']!.value!);
     expect(index['pj-c'].packId).toBe('contoso');
-    const saved = () => JSON.parse(snapshot.records['bas.binary.pack.pj-c']!.value!).extensions.workflow;
-    if (scenario === 'nullFilled') {
+    const pack = JSON.parse(snapshot.records['bas.binary.pack.pj-c']!.value!);
+    const saved = () => pack.extensions.workflow;
+    if (oversized) {
+      const company = JSON.parse(snapshot.records['bas.binary.company.co-c']!.value!);
+      expect(company.entities).toContainEqual(expect.objectContaining({ id: 'site-long', description: text(description) }));
+      const analyses = JSON.parse(snapshot.records['bas.scope.pj-c.proj.analysis']!.value!).analyses;
+      expect(analyses).toHaveLength(5);
+      for (const analysis of analyses) expect(analysis.items.length).toBeGreaterThan(0);
+      expect(stages.filter((stage) => stage === 'analysis').length).toBeGreaterThan(1);
+      expect(pack.extensions.generation.calls.filter((call: { stage: string }) => call.stage === 'analysis')).toHaveLength(stages.filter((stage) => stage === 'analysis').length);
+    } else if (scenario === 'nullFilled') {
       expect(saved().laborCostPerHourJpy).toBe(4200);
       expect(saved().laborCostEvidence.status).toBe('estimate');
     } else if (scenario === 'repaired') expect(saved().parties[0].kind).toBe('team');
@@ -304,8 +332,15 @@ for (const scenario of ['repaired', 'settled', 'nullFilled'] as const) {
       expect(saved().laborCostEvidence).toMatchObject({ status: 'estimate', method: expect.stringContaining('自動補完') });
     }
     await page.reload();
+    if (oversized) {
+      const reloaded = await deviceSnapshot(page);
+      const persisted = JSON.parse(reloaded.records['bas.binary.company.co-c']!.value!);
+      expect(persisted.entities).toContainEqual(expect.objectContaining({ id: 'site-long', description: text(description) }));
+      expect(reloaded.records['bas.scope.pj-c.proj.analysis']!.value).toBe(snapshot.records['bas.scope.pj-c.proj.analysis']!.value);
+      expect(stages.filter((stage) => stage === 'analysis')).toHaveLength(pack.extensions.generation.calls.filter((call: { stage: string }) => call.stage === 'analysis').length);
+    }
     if (scenario === 'repaired') expect(JSON.parse((await deviceSnapshot(page)).records['bas.binary.pack.pj-c']!.value!).extensions.workflow.parties[0].kind).toBe('team');
-    expect(stages.filter((stage) => stage.startsWith('workflow-repair-'))).toEqual(scenario === 'settled' ? ['workflow-repair-1', 'workflow-repair-2'] : ['workflow-repair-1']);
+    expect(stages.filter((stage) => stage.startsWith('workflow-repair-'))).toEqual(oversized ? [] : scenario === 'settled' ? ['workflow-repair-1', 'workflow-repair-2'] : ['workflow-repair-1']);
   });
 }
 

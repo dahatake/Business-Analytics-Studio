@@ -289,7 +289,7 @@ test.describe('all-step live drafts', () => {
     await page.getByTestId('dlv-batch-tasks-review').click();
     const review = page.getByTestId('dlv-td-review');
     await expect(review).toBeVisible();
-    await expect(review.getByTestId('dlv-state-legend')).toContainText('BAS の仮置き');
+    await expect(review.getByTestId('dlv-state-legend')).toContainText('規則による仮置き');
     await expect(page.getByTestId('dlv-td-row-define-agree')).toHaveAttribute('data-state', 'ready');
     const scan = await new AxeBuilder({ page } as unknown as ConstructorParameters<typeof AxeBuilder>[0])
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

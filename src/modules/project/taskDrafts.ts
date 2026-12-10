@@ -20,7 +20,7 @@ import { loc, type Localizable } from '../../state/text.ts';
 import { ALL_PERSONAS } from '../../state/personas.ts';
 import { addRecord } from './discussion.ts';
 import { buildDraft, draftEntities, entityVisible } from './deliverableDraft.ts';
-import { AnalysisSchema, KpiDefSchema, OkrSchema, type Analysis } from './model.ts';
+import { AnalysisSchema, KpiDefSchema, OkrSchema, type Analysis, type KpiDef } from './model.ts';
 import { categoriesOf } from './analysis.ts';
 import { ContributionSchema, SOLUTION_TYPES, emptyStrategy, upsertContribution, setSection, setSolutionType } from './strategy.ts';
 import { validRange } from './simulate.ts';
@@ -1359,28 +1359,96 @@ function gapDraft(input: TaskDraftInput, result: TodoResult): Draft | null {
       } });
     }
   } else if (todoId === 'dlv-trace') {
-    const useCase = ctx.useCases.find(isConfirmedUseCase);
-    if (useCase) {
-      let updated = UseCaseDraft.parse({ ...useCase, origin: 'registered' });
-      for (const solution of solutions()) {
-        if (solution.world === 'digital' && !updated.relatedIds.includes(solution.id)) {
-          updated = UseCaseDraft.parse({ ...updated, origin: 'registered', relatedIds: [...updated.relatedIds, solution.id], updatedAt: new Date().toISOString() });
-          add({ op: 'useCase', value: updated });
-        }
+    // Closes every break the check counts (solution→KPI, KPI→solution, KPI→OKR, digital solution→use case)
+    // in one draft, so applying it leaves the chain unbroken.
+    const thread = threadOf({ ...ctx, strategy: ctx.strategy ?? emptyStrategy(), objectives: ctx.objectives ?? [], projectObjectiveIds: ctx.projectObjectiveIds ?? [] });
+    const byId = new Map(solutions().map((s) => [s.id, s]));
+    const prepared = [...projectKpis()];
+    const takenContributions = new Set(ctx.strategy?.contributions.map((item) => item.id) ?? []);
+    const solutionText = (s: EntityOf<'solution'>) => `${loc(s.name, input.lang)} ${loc(s.description, input.lang)}`;
+    const contribute = (solution: EntityOf<'solution'>, kpi: KpiDef) => {
+      if (!solution.kpiIds.includes(kpi.id) && ctx.pack.byId.get(kpi.id)?.kind === 'kpi') {
+        add({ op: 'link', entityId: solution.id, field: 'kpiIds', relatedId: kpi.id });
       }
+      const delta = Math.abs(kpi.target - kpi.current) || 1;
+      const id = freshId('contribution', `${solution.id}-${kpi.id}`, (value) => takenContributions.has(value));
+      takenContributions.add(id);
+      add({ op: 'contribution', value: {
+        id, solutionId: solution.id, kpiId: kpi.id,
+        lever: tr(input.lang, 'dlv.td.ruleContributionLever', { solution: loc(solution.name, input.lang) }),
+        leverUnit: tr(input.lang, 'dlv.td.ruleContributionUnit'),
+        amount: { low: 1, mode: 1, high: 1 }, effectPerUnit: { low: delta, mode: delta, high: delta },
+        rampStart: ctx.today, fullEffect: kpi.deadline > ctx.today ? kpi.deadline : addDays(ctx.today, 30),
+        basis: 'assumption', evidence: tr(input.lang, 'dlv.td.ruleContributionEvidence'),
+      } });
+    };
+    for (const id of thread.gaps.solutionsWithoutKpi) {
+      const solution = byId.get(id);
+      if (!solution) continue;
+      let kpi = [...prepared].sort((a, b) => overlap(solutionText(solution), loc(b.name, input.lang)) - overlap(solutionText(solution), loc(a.name, input.lang)) || a.id.localeCompare(b.id))[0];
+      if (!kpi) {
+        const kpiId = freshId('kpi', solution.id, (value) => ctx.pack.byId.has(value) || prepared.some((item) => item.id === value));
+        kpi = {
+          id: kpiId, name: both((l) => tr(l, 'dlv.td.ruleContributionKpiName', { solution: loc(solution.name, l) })),
+          unit: { ja: '%', en: '%' }, baseline: 0, current: 0, target: 100,
+          deadline: addDays(ctx.today, 180), origin: 'proposed', sourceIds: [],
+        };
+        add({ op: 'kpi', value: kpi });
+        prepared.push(kpi);
+      }
+      contribute(solution, kpi);
     }
-    const objectives = ctx.objectives ?? [];
-    for (const kpi of projectKpis().filter((item) => !ctx.kpi.okrs.some((okr) => okr.keyResults.some((kr) => kr.kpiId === item.id)))) {
-      const current = ctx.kpi.okrs.find((okr) => objectives.some((objective) => (okr.companyObjectiveIds ?? []).includes(objective.id)));
+    const solved = new Set(ops.flatMap((op) => op.op === 'contribution' ? [op.value.kpiId] : []));
+    for (const kpiId of thread.gaps.kpisWithoutSolution) {
+      const kpi = prepared.find((item) => item.id === kpiId);
+      if (!kpi || solved.has(kpiId)) continue;
+      const selected = [...byId.values()].sort((a, b) => overlap(solutionText(b), loc(kpi.name, input.lang)) - overlap(solutionText(a), loc(kpi.name, input.lang)) || a.id.localeCompare(b.id))[0];
+      if (selected) contribute(selected, kpi);
+    }
+    const inOkr = new Set(ctx.kpi.okrs.flatMap((okr) => okr.keyResults.map((kr) => kr.kpiId)));
+    const missingOkr = prepared.filter((kpi) => !inOkr.has(kpi.id));
+    if (missingOkr.length) {
+      const objectives = ctx.objectives ?? [];
+      const current = ctx.kpi.okrs.find((okr) => objectives.some((objective) => (okr.companyObjectiveIds ?? []).includes(objective.id))) ?? ctx.kpi.okrs[0];
       if (current) {
-        add({ op: 'okr', value: { ...current, keyResults: [...current.keyResults, { id: `${current.id}-kr-${kpi.id}`, text: kpi.name, kpiId: kpi.id }] } });
+        const krIds = new Set(current.keyResults.map((kr) => kr.id));
+        const added = missingOkr.map((kpi) => {
+          const krId = freshId(`${current.id}-kr`, kpi.id, (value) => krIds.has(value));
+          krIds.add(krId);
+          return { id: krId, text: kpi.name, kpiId: kpi.id };
+        });
+        add({ op: 'okr', value: { ...current, keyResults: [...current.keyResults, ...added] } });
       } else {
         const objective = objectives[0];
-        const id = freshId('okr', `trace-${kpi.id}`, (value) => ctx.kpi.okrs.some((okr) => okr.id === value));
+        const id = freshId('okr', 'trace', (value) => ctx.kpi.okrs.some((okr) => okr.id === value));
         add({ op: 'okr', value: {
           id, objective: both((l) => tr(l, 'dlv.td.ruleOkrObjective')),
-          keyResults: [{ id: `${id}-kr`, text: kpi.name, kpiId: kpi.id }],
+          keyResults: missingOkr.map((kpi, i) => ({ id: `${id}-kr-${i + 1}`, text: kpi.name, kpiId: kpi.id })),
           origin: 'proposed', ...(objective ? { companyObjectiveIds: [objective.id] } : {}), reviewedAt: new Date().toISOString(),
+        } });
+      }
+    }
+    const digital = thread.gaps.digitalWithoutUseCase.filter((id) => byId.has(id));
+    if (digital.length) {
+      const useCase = ctx.useCases.find(isConfirmedUseCase);
+      if (useCase) {
+        add({ op: 'useCase', value: UseCaseDraft.parse({
+          ...useCase, origin: 'registered', relatedIds: [...new Set([...useCase.relatedIds, ...digital])], updatedAt: new Date().toISOString(),
+        }) });
+      } else {
+        const issue = issues[0] ?? ctx.pack.pack.entities.find((e): e is EntityOf<'issue'> => e.kind === 'issue');
+        const first = byId.get(digital[0]!)!;
+        const subject = issue ?? first;
+        const id = freshId('uc', subject.id, (value) => ctx.useCases.some((u) => u.id === value));
+        add({ op: 'useCase', value: {
+          id, name: subject.name, summary: subject.description, persona: 'business',
+          steps: [
+            { title: both((l) => tr(l, 'dlv.td.useCase.step1')), description: loc(subject.description, input.lang) },
+            { title: both((l) => tr(l, 'dlv.td.useCase.step2')), description: both((l) => tr(l, 'dlv.td.useCase.step2Desc', { issue: loc(subject.name, l) })) },
+            { title: both((l) => tr(l, 'dlv.td.useCase.step3')), description: both((l) => tr(l, 'dlv.td.useCase.step3Desc', { issue: loc(subject.name, l) })) },
+          ],
+          effect: both((l) => tr(l, 'dlv.td.useCase.effect', { issue: loc(subject.name, l) })),
+          relatedIds: [...new Set([...(issue ? [issue.id] : []), ...digital])], origin: 'registered', updatedAt: new Date().toISOString(),
         } });
       }
     }

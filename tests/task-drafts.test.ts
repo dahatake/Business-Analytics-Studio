@@ -4,7 +4,7 @@ import { samplePack } from '../src/data/sample.ts';
 import { IMPROVEMENT_STEPS, useProjects } from '../src/state/projects.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
-import { emptyDeliverables, evaluateStep, setField, STEP_DEFS, type AppCheckContext, type CheckContext } from '../src/modules/project/deliverables.ts';
+import { emptyDeliverables, evaluateStep, setField, STEP_DEFS, threadOf, type AppCheckContext, type CheckContext } from '../src/modules/project/deliverables.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import {
@@ -120,6 +120,35 @@ describe('individual task resolution drafts', () => {
     const next = applyTaskOps(ctx, draft!.ops).ctx;
     expect(next.strategy!.contributions.find((item) => item.id === 'existing')).toEqual(ctx.strategy!.contributions[0]);
     expect(evaluateStep('solution', next).find((item) => item.todo.id === 'sol-contribution')?.done).toBe(true);
+  });
+
+  it('closes every break of the objective→OKR→KPI→solution→use case chain with one rule draft', async () => {
+    const orphanKpi = bare();
+    orphanKpi.useCases = demoUseCases();
+    orphanKpi.kpi.kpis = [
+      { id: 'kpi-orphan-a', name: { ja: '処理時間', en: 'Processing time' }, unit: '日', baseline: 5, current: 5, target: 3, deadline: '2027-01-01', origin: 'proposed' },
+      { id: 'kpi-orphan-b', name: { ja: '差戻し率', en: 'Rework rate' }, unit: '%', baseline: 20, current: 20, target: 10, deadline: '2027-01-01', origin: 'proposed' },
+    ];
+    orphanKpi.kpi.okrs = [{ id: 'okr-existing', objective: 'Existing', keyResults: [], origin: 'proposed', companyObjectiveIds: ['objective-test'] }];
+    const brokenDemo = demo();
+    brokenDemo.useCases = [];
+    brokenDemo.kpi = { ...brokenDemo.kpi, okrs: [] };
+    const allGaps = { ...orphanKpi, useCases: [] };
+    const gaps = threadOf(allGaps).gaps;
+    for (const ids of [gaps.solutionsWithoutKpi, gaps.kpisWithoutOkr, gaps.kpisWithoutSolution, gaps.digitalWithoutUseCase]) {
+      expect(ids.length).toBeGreaterThan(0);
+    }
+    for (const ctx of [bare(), brokenDemo, orphanKpi, allGaps]) {
+      const trace = () => evaluateStep('deliverable', ctx).find((item) => item.todo.id === 'dlv-trace');
+      expect(trace()?.done).toBe(false);
+      const draft = await draftTask({ ctx, step: 'deliverable', todoId: 'dlv-trace', lang: 'ja', audience: 'internal', editor: '' }, null);
+      expect(draft).not.toBeNull();
+      const result = applyTaskOps(ctx, draft!.ops);
+      expect(evaluateStep('deliverable', result.ctx).find((item) => item.todo.id === 'dlv-trace')?.done).toBe(true);
+      expect(draft!.ops.filter((op) => op.op === 'okr')).toHaveLength(1);
+      expect(Object.values(draft!.states).every((state) => state === 'provisional')).toBe(true);
+      expect(taskStatuses(ctx, byId([draft!]), 'internal').get('dlv-trace')?.state).toBe('ready');
+    }
   });
 
   it('only makes a contribution depend on a KPI draft when that draft creates the KPI', async () => {

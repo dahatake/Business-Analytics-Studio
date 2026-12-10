@@ -360,7 +360,7 @@ export async function approveAllDrafts(plan: ApprovalPlan): Promise<ApprovalResu
       if (fills.length) {
         // Against the data as it is now: a value entered meanwhile is kept, never overwritten.
         const live = { ...liveCheckContext(), pack: loaded };
-        const change = fillChanges(live, fills, at);
+        const change = fillChanges(live, fills, at, audience);
         await commitPackChanges(change.changes, scope, live.pack);
         if (!sameTarget()) throw new ApproveAllError('target');
         useDeliverables.getState().set((v) => mergeFills(normalizeDeliverables(v), change.fills));

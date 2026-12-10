@@ -10,6 +10,7 @@ import { useSettings, type Audience } from '../../state/settings.ts';
 import { useUseCases } from '../usecases/store.ts';
 import { useAiSettings } from '../ai/settingsStore.ts';
 import { draftDiff, draftRequest, requestDeliverableDraft, type DraftInput, type DraftMode } from './deliverableDraft.ts';
+import { findGaps, planFill, previewFillContext, requestFill, savedProposals, withDraftFills, type DataGap, type FillProposal, type FillRun } from './dataFill.ts';
 import { normalizeDeliverables, type AppCheckContext } from './deliverables.ts';
 import {
   overviewBaseline, overviewContext, overviewPrompt, recommendedAxis, requestLiveOverview, stepBriefContext, strategyMap, useOverview,
@@ -48,23 +49,25 @@ type KpiOkrJob = { kind: 'kpiOkr'; request: AiRequest; today: string; fresh?: bo
 /** FR-376: the last phase, a draft for every open task built on the data as it is when the job runs (the request is for the checks). */
 type TasksJob = { kind: 'tasks'; request: AiRequest; ctx: AppCheckContext; audience: Audience; mode?: DraftMode };
 type WorkflowJob = { kind: 'workflow'; request: AiRequest };
+type FillJob = { kind: 'fill'; request: AiRequest; ctx: AppCheckContext; audience: Audience; pending: DataGap[]; kept: FillProposal[] };
 /** FR-385: the issue diagnosis (situation, crux, each issue's question and frame), drafted for a person to approve. */
 type DiagnosisJob = { kind: 'diagnosis'; request: AiRequest; context: DiagnosisContext; rules: DiagnosisRules };
 /** D-68: a diff update sends nothing for a skipped job, because everything it writes is already entered, approved or drafted. */
-export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob) & { skipped?: true };
+export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob | FillJob) & { skipped?: true };
 export type BatchResult =
-  | { kind: 'fields'; fields: Record<string, string>; tasks: Record<string, string> }
+  | { kind: 'fields'; fields: Record<string, string>; tasks: Record<string, string>; warning?: string }
   | { kind: 'brief'; brief: GeneratedBrief }
   | { kind: 'strategy'; proposal: OverviewProposal; inputTokens: number | null; outputTokens: number | null }
   | { kind: 'solution'; draft: SolutionDraft }
   | { kind: 'objectives'; collection: ObjectiveCollection }
   | { kind: 'kpiOkr'; run: KpiOkrRun }
   | { kind: 'workflow'; workflow: WorkflowExtension }
+  | ({ kind: 'fill' } & FillRun)
   | { kind: 'diagnosis'; run: DiagnosisRun }
   | { kind: 'tasks'; drafts: TaskDraft[]; failed: { todoId: string; message: string }[] };
 
 export interface BatchJobProgress {
-  activity: 'workiq' | 'generate' | 'fields' | 'tasks';
+  activity: 'workiq' | 'generate' | 'fields' | 'tasks' | 'fill';
   part?: { current: number; total: number };
   retry?: boolean;
   objectiveSearch?: ObjectiveSearch;
@@ -72,9 +75,12 @@ export interface BatchJobProgress {
 
 export function batchJobId(job: BatchJob): string {
   if (job.kind === 'solution') return `solution-${job.solutionId}`;
-  if (job.kind === 'objectives' || job.kind === 'kpiOkr' || job.kind === 'tasks' || job.kind === 'workflow' || job.kind === 'diagnosis') return job.kind;
+  if (job.kind === 'objectives' || job.kind === 'kpiOkr' || job.kind === 'tasks' || job.kind === 'workflow' || job.kind === 'diagnosis' || job.kind === 'fill') return job.kind;
   return job.kind === 'strategy' ? 'strategy' : `${job.kind}-${job.step}`;
 }
+
+// Project-wide proposals are reviewed once, in the first step's existing draft and approval flow.
+export const BATCH_FILL_STEP = IMPROVEMENT_STEPS[0];
 
 /**
  * D-68: the jobs of the batch. "full" (re)writes every draft. "diff" writes only what is missing: a job whose output is
@@ -85,6 +91,9 @@ export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audi
   const diff = mode === 'diff';
   const jobs: BatchJob[] = [];
   const add = (job: BatchJob, present: boolean) => jobs.push(diff && present ? { ...job, skipped: true } : job);
+  const fieldDrafts = useFieldDrafts.getState().value;
+  const fill = planFill(ctx, lang, audience, findGaps(ctx, audience), diff ? fieldDrafts[`${audience}:${BATCH_FILL_STEP}`]?.fills : undefined);
+  if (fill.request) jobs.push({ kind: 'fill', ctx, audience, pending: fill.pending, kept: fill.kept, request: { ...fill.request, scope } });
   // First, so the objectives are in place before the rest is reviewed. Internal only: they are the customer's own goals.
   const objectives = audience === 'internal' ? objectivePlanRequest(ctx.pack.pack, lang, scope) : null;
   if (objectives) add({ kind: 'objectives', request: objectives }, objectivesPresent());
@@ -97,7 +106,6 @@ export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audi
   // The pack's process is source material; only the project's own edited process counts as present.
   if (audience === 'internal') add({ kind: 'workflow', request: processDraftRequest(lang, scope) }, effectiveWorkflow(useProcessEdits.getState().value).origin === 'edited');
   const briefCtx = stepBriefContext(ctx, audience);
-  const fieldDrafts = useFieldDrafts.getState().value;
   const briefs = useStepBriefs.getState().value;
   for (const step of IMPROVEMENT_STEPS) {
     const plain: DraftInput = { step, ctx, lang, audience };
@@ -150,18 +158,26 @@ function objectivesPresent(): boolean {
 export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress?: (progress: BatchJobProgress) => void): Promise<BatchResult> {
   // The job id goes to the relay's diagnostics log, so a failure there names the job it belongs to (D-44).
   const request: AiRequest = { ...job.request, stage: batchJobId(job) };
+  if (job.kind === 'fill') {
+    onProgress?.({ activity: 'fill' });
+    const run = await requestFill(request, job.pending, job.ctx, job.audience, signal);
+    return { kind: 'fill', ...run, proposals: [...job.kept, ...run.proposals] };
+  }
   if (job.kind === 'workflow') return { kind: 'workflow', workflow: await generateProcess(request, signal, (activity) => onProgress?.({ activity })) };
   if (job.kind === 'diagnosis') {
     onProgress?.({ activity: 'generate' });
     return { kind: 'diagnosis', run: await requestLiveDiagnosis(job.context, job.rules, request, signal) };
   }
   if (job.kind === 'fields') {
-    const result = await requestDeliverableDraft(job.input, { ...request, prompt: draftRequest(job.input).prompt }, signal, (progress) => onProgress?.({
+    const { input } = job;
+    const fills = savedProposals(useFieldDrafts.getState().value[`${input.audience}:${BATCH_FILL_STEP}`]?.fills);
+    const filled = fills.length ? { ...input, ctx: previewFillContext(input.ctx, fills, new Date().toISOString(), input.audience) } : input;
+    const result = await requestDeliverableDraft(filled, { ...request, ...draftRequest(filled) }, signal, (progress) => onProgress?.({
       activity: progress.part ?? 'generate',
       ...(progress.total > 1 ? { part: { current: progress.current, total: progress.total } } : {}),
       retry: progress.retry,
     }));
-    return { kind: 'fields', fields: result.fields, tasks: result.tasks };
+    return { kind: 'fields', fields: result.fields, tasks: result.tasks, ...(result.warning ? { warning: result.warning } : {}) };
   }
   if (job.kind === 'objectives') return {
     kind: 'objectives',
@@ -262,6 +278,12 @@ export function saveBatchResult(
 ): void {
   if (job.kind === 'workflow' && result.kind === 'workflow') {
     saveWorkflow(result.workflow);
+  } else if (job.kind === 'fill' && result.kind === 'fill') {
+    const key = `${audience}:${BATCH_FILL_STEP}`;
+    const { lang } = job.request;
+    useFieldDrafts.getState().set((value) => ({
+      ...value, [key]: withDraftFills(value[key], lang, new Date().toISOString(), result.proposals),
+    }));
   } else if (job.kind === 'diagnosis' && result.kind === 'diagnosis') {
     const saved: SavedDiagnosis = { ...result.run, lang: job.request.lang, at: new Date().toISOString(), baseline: diagnosisBaseline(job.context) };
     useDiagnosisDrafts.getState().set((value) => ({ ...value, [audience]: saved }));
@@ -281,7 +303,7 @@ export function saveBatchResult(
       const saved = value[key];
       // D-68: a diff update adds the missing sections to the draft in the current language; a full update replaces it.
       const keep = job.input.diff && saved?.lang === job.request.lang ? saved : undefined;
-      return { ...value, [key]: { ...(keep?.fills ? { fills: keep.fills } : {}), fields: { ...keep?.fields, ...result.fields }, lang: job.request.lang, at } };
+      return { ...value, [key]: { ...(saved?.fills ? { fills: saved.fills } : {}), fields: { ...keep?.fields, ...result.fields }, lang: job.request.lang, at } };
     });
   } else if (job.kind === 'brief' && result.kind === 'brief') {
     setStepBrief(`${audience}:${job.step}`, result.brief);

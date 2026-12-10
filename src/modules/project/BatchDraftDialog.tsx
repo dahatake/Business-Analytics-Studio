@@ -12,7 +12,7 @@ import { recordsOfJob, summarizeTokens, tokenLineLabel, type TokenLine, type Tok
 import { reasonKey, TokenTable } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { useAiSettings } from '../ai/settingsStore.ts';
-import { batchIntervalMs, batchJobId, batchSourceStamp, createBatchPlan, runBatchJob, saveBatchResult, waitForBatchInterval, type BatchJob, type BatchJobProgress } from './batchDraft.ts';
+import { BATCH_FILL_STEP, batchIntervalMs, batchJobId, batchSourceStamp, createBatchPlan, runBatchJob, saveBatchResult, waitForBatchInterval, type BatchJob, type BatchJobProgress } from './batchDraft.ts';
 import { useCheckContext } from './deliverablesUi.tsx';
 import type { DraftMode } from './deliverableDraft.ts';
 import { DraftModeChoice } from './DraftModeChoice.tsx';
@@ -48,6 +48,8 @@ export function BatchDraftDialog() {
   const [interrupted, setInterrupted] = useState(false);
   const [activeProgress, setActiveProgress] = useState<ActiveProgress | null>(null);
   const [objectiveNotice, setObjectiveNotice] = useState<string | null>(null);
+  const [fillNotice, setFillNotice] = useState<{ n: number; unacquired: number; warning?: string } | null>(null);
+  const [fieldWarnings, setFieldWarnings] = useState<Record<string, string>>({});
   const [taskSummary, setTaskSummary] = useState<{ drafts: number; failed: string[] } | null>(null);
   const completed = useRef(new Set<string>());
   const attempts = useRef(new Map<AiUse, number>());
@@ -65,6 +67,7 @@ export function BatchDraftDialog() {
   }, []);
 
   const nameOf = (job: BatchJob): string => {
+    if (job.kind === 'fill') return t('dlv.batch.fill');
     if (job.kind === 'workflow') return t('bp.title');
     if (job.kind === 'diagnosis') return t('dlv.batch.diagnosis');
     if (job.kind === 'strategy') return t('dlv.batch.strategy');
@@ -194,6 +197,15 @@ export function BatchDraftDialog() {
         if (deviceStatus() !== 'saved') throw new Error(t('dlv.batch.storageError'));
         assertCurrent();
         if (result.kind === 'objectives') setObjectiveNotice(searchNotice(result.collection));
+        if (result.kind === 'fill') setFillNotice({
+          n: result.proposals.length,
+          unacquired: result.proposals.filter((p) => p.basis === 'unacquired').length,
+          ...(result.warning ? { warning: result.warning } : {}),
+        });
+        if (result.kind === 'fields' && result.warning) {
+          const detail = result.warning;
+          setFieldWarnings((current) => ({ ...current, [batchJobId(job)]: detail }));
+        }
         if (result.kind === 'tasks') setTaskSummary({ drafts: result.drafts.length, failed: result.failed.map((f) => `${t(todoKey(f.todoId), { max: PAYBACK_MAX_YEARS })}: ${f.message}`) });
         completed.current.add(batchJobId(job));
         setStatus(job, 'done');
@@ -221,9 +233,9 @@ export function BatchDraftDialog() {
   const done = Object.values(statuses).filter((status) => status === 'done' || status === 'skipped').length;
   const strategySkipped = !jobs.some((job) => job.kind === 'strategy');
   const review = (job: BatchJob) => {
-    if (job.kind !== 'fields') return;
+    if (job.kind !== 'fields' && job.kind !== 'fill') return;
     close();
-    openDraft(job.step);
+    openDraft(job.kind === 'fill' ? BATCH_FILL_STEP : job.step);
   };
 
   return (
@@ -273,7 +285,14 @@ export function BatchDraftDialog() {
                       <strong>{nameOf(job)}</strong>{' — '}{t(statusKey)}
                       {(status === 'working' || status === 'waiting') && <Spinner size="tiny" aria-hidden />}
                       {job.kind === 'objectives' && objectiveNotice && <p role="status" data-testid="dlv-batch-objectives-note">{objectiveNotice}</p>}
-                      {!busy && ready && job.kind === 'fields' && <Button size="small" onClick={() => review(job)}>{t('dlv.batch.review')}</Button>}
+                      {job.kind === 'fill' && fillNotice && (
+                        <>
+                          <p role="status">{t('dlv.batch.fillResult', fillNotice)}</p>
+                          {fillNotice.warning && <p role="alert">{t('dlv.fill.failed', { detail: fillNotice.warning })}</p>}
+                        </>
+                      )}
+                      {fieldWarnings[id] && <p role="alert">{t('dlv.batch.liveFailed', { detail: fieldWarnings[id] })}</p>}
+                      {!busy && ready && (job.kind === 'fields' || job.kind === 'fill') && <Button size="small" onClick={() => review(job)}>{t('dlv.batch.review')}</Button>}
                       {!busy && ready && job.kind === 'brief' && <a href={hrefFor('/step', { step: job.step })} onClick={close}>{t('dlv.batch.briefLink')}</a>}
                       {!busy && ready && job.kind === 'workflow' && <a href={hrefFor('/process')} onClick={close}>{t('bp.title')}</a>}
                       {!busy && ready && job.kind === 'diagnosis' && <a href={hrefFor('/step', { step: 'asis', view: 'details', target: 'step-diagnosis' })} onClick={close}>{t('dlv.batch.diagnosisLink')}</a>}

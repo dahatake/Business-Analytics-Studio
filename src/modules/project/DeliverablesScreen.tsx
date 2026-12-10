@@ -253,7 +253,7 @@ export function DeliverablesScreen() {
         actions={(
           <>
             <BackToHome />
-            <Button appearance="primary" icon={<Sparkle20Regular />} onClick={() => openDraft(step)} data-testid="dlv-screen-draft">{t(savedDraft?.lang === lang ? 'dlv.draft.review' : 'dlv.draft.button')}</Button>
+            <Button appearance="primary" icon={<Sparkle20Regular />} onClick={() => openDraft(step)} data-testid="dlv-screen-draft">{t(savedDraft?.lang === lang || savedDraft?.fills?.length ? 'dlv.draft.review' : 'dlv.draft.button')}</Button>
             <Button appearance="secondary" icon={<ArrowDownload20Regular />} onClick={exportMd} data-testid="dlv-export">{t('dlv.screen.export')}</Button>
           </>
         )}

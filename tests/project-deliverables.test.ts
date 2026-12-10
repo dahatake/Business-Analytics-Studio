@@ -16,7 +16,7 @@ import type { EntityOf } from '../src/data/schema.ts';
 import { setLiveTransport, setRuntimeSettingsProvider, writeLedger } from '../src/ai/client.ts';
 import { BAND_LIST_HEIGHT_GUESS, shouldAutoExpand, todoHref, todoInputHref } from '../src/modules/project/deliverablesUi.tsx';
 import { parseHash } from '../src/state/router.ts';
-import { buildDraft, buildTaskDrafts, draftEntities, draftPrompt, draftRequest, draftToText, parseDraftText, parseTaskDrafts, requestDeliverableDraft } from '../src/modules/project/deliverableDraft.ts';
+import { buildDraft, buildTaskDrafts, draftDiff, draftEntities, draftPrompt, draftRequest, draftToText, isProvisionalDraftText, parseDraftText, parseTaskDrafts, requestDeliverableDraft } from '../src/modules/project/deliverableDraft.ts';
 import { emptyStrategy, setSection, setSolutionType, strategyThread, upsertContribution, type StrategyData } from '../src/modules/project/strategy.ts';
 import { buildSolutionDoc } from '../src/modules/project/solutionDocs.ts';
 import { simulateTaskImpact } from '../src/modules/project/taskImpact.ts';
@@ -1133,7 +1133,7 @@ describe('Draft with Copilot', () => {
     }
   });
 
-  it('accepts complete live sections for every step and rejects incomplete responses', async () => {
+  it('accepts complete live sections for every step and labels replacements for incomplete responses', async () => {
     setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
     for (const step of IMPROVEMENT_STEPS) {
       writeLedger([]);
@@ -1147,18 +1147,20 @@ describe('Draft with Copilot', () => {
       expect(result.response.mode).toBe('live');
       expect(Object.keys(result.tasks)).toHaveLength(STEP_DEFS[step].todos.length);
       expect(Object.keys(result.fields)).toHaveLength(STEP_DEFS[step].fields.length);
+      expect(Object.values(result.fields).some(isProvisionalDraftText)).toBe(false);
     }
     writeLedger([]);
     const input = { step: 'asis', ctx: demoCtx(), lang: 'ja', audience: 'internal' } as const;
-    setLiveTransport(async () => ({ text: '### problem\nincomplete', inputTokens: 10, outputTokens: 10 }));
-    await expect(requestDeliverableDraft(input, { ...draftRequest(input) })).rejects.toThrow('必要な項目がありません');
-    writeLedger([]);
     const incompleteTasks = [
       ...STEP_DEFS.asis.fields.map((f) => `### ${f.id}\nfield`),
       ...STEP_DEFS.asis.todos.map((todo) => `### task-${todo.id}\n事実・根拠: 既知\n不足情報: 未確認\n仮説: 検証が必要\n選択肢: 1) 確認 2) 保留\n推奨: 確認\n理由: 根拠不足\n影響: 要試算`),
     ].join('\n');
     setLiveTransport(async () => ({ text: incompleteTasks, inputTokens: 10, outputTokens: 10 }));
-    await expect(requestDeliverableDraft(input, { ...draftRequest(input) })).rejects.toThrow('task-define-causes');
+    const result = await requestDeliverableDraft(input, draftRequest(input));
+    expect(result.fields.problem).toBe('field');
+    expect(result.tasks['define-causes']).toContain('BASの仮置き');
+    expect(result.tasks['define-causes']).toContain('検証:');
+    expect(Object.keys(result.tasks)).toHaveLength(STEP_DEFS.asis.todos.length);
   });
 
   it('D-51: asks again only for the sections the first answer left out and keeps the accepted ones', async () => {
@@ -1183,12 +1185,19 @@ describe('Draft with Copilot', () => {
     expect(repairPrompt.length).toBeLessThan(prompts[0]!.length);
   });
 
-  it('keeps the partial result on the error when a section cannot be filled', async () => {
+  it('keeps accepted sections when the next split call and repair fail, and retries placeholders on a future diff update', async () => {
     setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
     const input = { step: 'asis', ctx: demoCtx(), lang: 'ja', audience: 'internal' } as const;
-    setLiveTransport(async () => ({ text: '### problem\nonly this', inputTokens: 10, outputTokens: 10 }));
-    const err = await requestDeliverableDraft(input, { ...draftRequest(input) }).catch((e: unknown) => e) as { partial: { fields: Record<string, string> } };
-    expect(err.partial.fields).toEqual({ problem: 'only this' });
+    const send = vi.fn().mockRejectedValue(new Error('offline')).mockResolvedValueOnce({ text: '### problem\nonly this', inputTokens: 10, outputTokens: 10 });
+    setLiveTransport(send);
+    const result = await requestDeliverableDraft(input, draftRequest(input));
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result.warning).toContain('offline');
+    expect(result.fields.problem).toBe('only this');
+    expect(Object.keys(result.fields)).toEqual(STEP_DEFS.asis.fields.map((field) => field.id));
+    expect(Object.keys(result.tasks)).toEqual(STEP_DEFS.asis.todos.map((todo) => todo.id));
+    expect(draftDiff(input, { fields: result.fields, lang: 'ja' }).units).toContain('impact');
+    expect(draftDiff(input, { fields: result.fields, lang: 'ja' }).units).not.toContain('problem');
   });
 
   it('keeps task sections separate and links missing causes to the issue', () => {
@@ -1213,6 +1222,10 @@ describe('Draft with Copilot', () => {
     expect(request.entities).toEqual(draftEntities(c, 'external'));
     expect(request.entities?.every((e) => e.classification === 'shareable' && e.sourceIds.every((id) => c.pack.byId.get(id)?.classification === 'shareable'))).toBe(true);
     expect(draftPrompt(input)).toContain('Project data: null');
+    for (const entity of request.entities!) {
+      expect(request.prompt).toContain(JSON.stringify(entity.name.en));
+      expect(request.prompt).toContain(JSON.stringify(entity.description.en));
+    }
     for (const entity of c.pack.pack.entities.filter((e) => e.classification === 'internal')) {
       expect(request.prompt).not.toContain(entity.id);
     }

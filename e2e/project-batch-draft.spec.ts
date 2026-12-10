@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { deviceSnapshot, expandBrief, JAPANESE, open, seedDeviceData, visibleTextExcludingOtherLang } from './helpers.ts';
 import { emptyDeliverables, setField, setSignOff, STEP_DEFS } from '../src/modules/project/deliverables.ts';
+import { samplePack } from '../src/data/sample.ts';
 import type { ImprovementStep } from '../src/state/projects.ts';
 import { workflowAnswer } from '../tests/fixtures/workflow.ts';
 import { DIAGNOSIS_MARK, diagnosisMockAnswer } from '../src/modules/project/issueDiagnosis.ts';
@@ -107,6 +108,69 @@ async function holdTobe(page: Page) {
 
 test.describe('all-step live drafts', () => {
   test.setTimeout(180_000);
+
+  test('saves every missing-data proposal before drafting the steps and retains partial deliverables after reload', async ({ page }) => {
+    const requests = await setupBatch(page, 'copilotSdk');
+    const solution = samplePack.entities.find((e) => e.kind === 'solution' && e.id === 'sol-demand-planning');
+    if (solution?.kind !== 'solution') throw new Error('Expected a solution fixture');
+    const { costJpy: _cost, annualBenefitJpy: _benefit, ...upsert } = solution;
+    const previousDraft = { lang: 'en', at: '2026-11-20T00:00:00Z', fields: { problem: 'Previous English draft' } };
+    await seedDeviceData(page, {
+      'bas.scope.demo.pack.edits': JSON.stringify({ upserts: [upsert], deleted: [], regions: [] }),
+      'bas.scope.demo.proj.fieldDrafts': JSON.stringify({ 'internal:asis': previousDraft }),
+    });
+    await page.reload();
+    await expect(page.locator('main#main')).toBeVisible();
+    const benefit = `${solution.id}:annualBenefitJpy`;
+    const cost = `${solution.id}:costJpy`;
+    const fillPrompts: string[] = [];
+    await page.route('**/relay/ai', (route) => {
+      const request = route.request().postDataJSON() as RelayRequest;
+      if (request.stage === 'fill') {
+        fillPrompts.push(request.prompt);
+        const items = fillPrompts.length === 1
+          ? [{ gapId: benefit, value: 45_000_000, basis: 'estimate', note: { ja: '試算', en: 'Estimate' } }]
+          : [];
+        return route.fulfill({ json: { text: JSON.stringify({ items }), inputTokens: 100, outputTokens: 100 } });
+      }
+      if (request.stage?.startsWith('fields-asis')) return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+      if (request.stage?.startsWith('fields-deliverable')) {
+        requests.push(request);
+        return route.fulfill({ json: { text: '### businessCase\n保存する試算', inputTokens: 100, outputTokens: 100 } });
+      }
+      return route.fallback();
+    });
+    await openBatch(page);
+    await confirmBatch(page);
+    const fillRow = page.getByTestId('dlv-batch-fill');
+    await expect(fillRow).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
+    await expect(fillRow).toContainText('補完案 2 件を保存しました（うち未取得 1 件）');
+    await expect(page.getByTestId('dlv-batch-tasks')).toHaveAttribute('data-status', 'done', { timeout: 110_000 });
+    await expect(page.getByTestId('dlv-batch-fields-asis')).toHaveAttribute('data-status', 'failed');
+    expect(fillPrompts).toHaveLength(2);
+    expect(fillPrompts[1]).toContain(`"gapId":"${cost}"`);
+    expect(fillPrompts[1]).not.toContain(`"gapId":"${benefit}"`);
+    const textRequest = requests.find((r) => r.stage === 'fields-deliverable')!;
+    expect(textRequest.prompt).toContain('"annualBenefitJpy":45000000');
+    expect(textRequest.prompt).toContain('Copilot estimate, awaiting review');
+    const saved = (await deviceSnapshot(page)).records;
+    const data = JSON.parse(saved['bas.scope.demo.proj.fieldDrafts']!.value!);
+    expect(data['internal:asis']).toMatchObject({ lang: 'en', fields: previousDraft.fields });
+    expect(data['internal:asis'].fills.map((p: { gapId: string }) => p.gapId).sort()).toEqual([benefit, cost].sort());
+    expect(data['internal:deliverable'].fields).toMatchObject({ businessCase: '保存する試算', roadmap: expect.stringContaining('BASの仮置き') });
+    expect(JSON.parse(saved['bas.scope.demo.pack.edits']!.value!).upserts).toEqual([upsert]);
+    await fillRow.getByRole('button').click();
+    await expect(page.getByTestId(`dlv-fill-proposal-${solution.id}-costJpy`)).toHaveAttribute('data-basis', 'unacquired');
+    await page.reload();
+    await page.getByTestId('dlv-screen-draft').click();
+    await expect(page.getByTestId(`dlv-fill-proposal-${solution.id}-annualBenefitJpy`)).toHaveAttribute('data-basis', 'estimate');
+    await page.getByTestId('dlv-draft-apply').click();
+    await expect(page.getByTestId('dlv-draft-dialog')).toHaveCount(0);
+    await expect.poll(async () => {
+      const records = (await deviceSnapshot(page)).records;
+      return JSON.parse(records['bas.scope.demo.proj.fieldDrafts']!.value!)['internal:asis'];
+    }).toMatchObject({ lang: 'en', fields: previousDraft.fields });
+  });
 
   for (const provider of ['foundry', 'copilotSdk'] as const) {
     test(`${provider}: saved settings consent sends drafts without per-send prompts and protects existing work`, async ({ page }) => {

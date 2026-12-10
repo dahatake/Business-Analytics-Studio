@@ -153,6 +153,7 @@ export type IssueFraming = z.infer<typeof IssueFramingSchema>;
  * Missing-data fill: a value Copilot (or a person) put into a field that the Project pack left empty, with its label.
  * - evidence: a cited source states the value (verified locally: the quote is in the source and states the value)
  * - estimate: Copilot's estimate; it counts toward the exit criteria only after a person approves it
+ * - provisional: BAS's rule-based suggestion, subject to the same review as an estimate
  * - unacquired: no value could be given; the note says where to get it
  * - human: a person typed the value while reviewing
  */
@@ -184,7 +185,7 @@ export function validFillValue(field: FillField, value: unknown): boolean {
   if (type === 'tonnes') return value > 0 && value <= FILL_MAX_TONNES;
   return type === 'lat' ? value >= -90 && value <= 90 : value >= -180 && value <= 180;
 }
-export const FILL_BASES = ['evidence', 'estimate', 'unacquired', 'human'] as const;
+export const FILL_BASES = ['evidence', 'estimate', 'provisional', 'unacquired', 'human'] as const;
 export type FillBasis = (typeof FILL_BASES)[number];
 export const FILL_STATUSES = ['pending', 'approved', 'rejected'] as const;
 export type FillStatus = (typeof FILL_STATUSES)[number];
@@ -279,7 +280,7 @@ export function activeFill(data: DeliverableData, entity: Entity, field: FillFie
 /** A Copilot estimate no person has approved yet: shown and used, but not counted as a finished exit criterion. */
 export const unreviewedEstimate = (data: DeliverableData, entity: Entity, field: FillField) => {
   const r = activeFill(data, entity, field);
-  return r?.basis === 'estimate' && r.status === 'pending';
+  return (r?.basis === 'estimate' || r?.basis === 'provisional') && r.status === 'pending';
 };
 
 export const emptyDeliverables = (): DeliverableData => ({ docs: {}, signOffs: {} });

@@ -23,9 +23,9 @@ import { AiProgress, type AiActivity, type AiStage } from '../ai/AiProgress.tsx'
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { aiRequestFits } from '../../ai/client.ts';
 import { MockBadge } from './common.tsx';
-import { draftDiff, draftEntities, draftParts, draftRequest, draftUnits, requestDeliverableDraft, type DraftMode } from './deliverableDraft.ts';
+import { draftDiff, draftEntities, draftParts, draftRequest, draftUnits, isProvisionalDraftText, requestDeliverableDraft, type DraftMode } from './deliverableDraft.ts';
 import { DraftModeChoice } from './DraftModeChoice.tsx';
-import { fillChanges, fillRequest, findGaps, mergeFills, previewFillContext, requestFill, savedProposals, type FillProposal } from './dataFill.ts';
+import { fillChanges, findGaps, mergeFills, planFill, previewFillContext, requestFill, savedProposals, withDraftFills, type FillProposal } from './dataFill.ts';
 import { FillProposalList } from './DataFillPanel.tsx';
 import {
   applyDraft, criterionMet, evaluateStep, threadOf, fieldKey, nextTodo, normalizeDeliverables, openFirst, PAYBACK_MAX_YEARS, paybackLimit, progressOf, resultKey, setSignOff, setTaskApproval, STEP_DEFS, todoKey, todoWhyKey, unresolvedApprovals,
@@ -544,13 +544,16 @@ type DraftTextMap = Record<string, string>;
 type DraftState =
   | { status: 'idle' }
   | { status: 'working'; stage: AiStage; startedAt?: number; activity?: AiActivity; phase?: { current: number; total: number }; retry?: boolean }
-  | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string }
+  | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string; draftError?: string }
   | { status: 'cancelled' }
   | { status: 'error'; message: string };
 
-function sameFieldDraft(saved: SavedFieldDraft | undefined, ready: { fields: DraftTextMap; at: string }, lang: Lang): boolean {
-  return !!saved && saved.lang === lang && saved.at === ready.at && JSON.stringify(saved.fields) === JSON.stringify(ready.fields);
+function sameFieldDraft(saved: SavedFieldDraft | undefined, ready: Pick<SavedFieldDraft, 'fields' | 'at' | 'fills'>, lang: Lang): boolean {
+  return !!saved && saved.at === ready.at && JSON.stringify(saved.lang === lang ? saved.fields : {}) === JSON.stringify(ready.fields)
+    && JSON.stringify(savedProposals(saved.fills)) === JSON.stringify(savedProposals(ready.fills));
 }
+
+const emptyDraftResponse: AiResponse = { mode: 'live', text: '', blockedReasons: [], withheldIds: [], context: '' };
 
 /** "Draft with Copilot": preview the draft, then fill the deliverable (empty fields only unless the user says so). */
 export function DraftDialog() {
@@ -569,7 +572,10 @@ export function DraftDialog() {
   const [applying, setApplying] = useState(false);
   const processOrigin = useProcessEdits((s) => effectiveWorkflow(s.value).origin);
   const [applyError, setApplyError] = useState<string | null>(null);
-  const missing = useMemo(() => findGaps(ctx, audience).length, [ctx, audience]);
+  const gaps = useMemo(() => findGaps(ctx, audience), [ctx, audience]);
+  const fill = useMemo(() => fillOn ? planFill(ctx, lang, audience, gaps, mode === 'diff' ? savedDraft?.fills : undefined) : null,
+    [ctx, lang, audience, gaps, fillOn, mode, savedDraft]);
+  const missing = gaps.length;
   const abortRef = useRef<AbortController | null>(null);
   const cancel = () => abortRef.current?.abort();
   // Closing the dialog or switching the target stops the request instead of leaving it running unseen.
@@ -582,13 +588,14 @@ export function DraftDialog() {
   useEffect(() => {
     cancel();
     const saved = step ? useFieldDrafts.getState().value[`${audience}:${step}`] : undefined;
-    setState(saved && saved.lang === lang ? {
+    const fills = savedProposals(saved?.fills);
+    setState(saved && (saved.lang === lang || fills.length) ? {
       status: 'ready',
-      response: { mode: 'live', text: '', blockedReasons: [], withheldIds: [], context: '' },
-      fields: saved.fields,
+      response: emptyDraftResponse,
+      fields: saved.lang === lang ? saved.fields : {},
       tasks: {},
       at: saved.at,
-      fills: savedProposals(saved.fills),
+      fills,
     } : { status: 'idle' });
     setOverwrite(false);
     setApplyError(null);
@@ -606,14 +613,13 @@ export function DraftDialog() {
     const originalProcess = useProcessEdits.getState().value;
     const draftsUnchanged = () => {
       const current = useFieldDrafts.getState().value[`${audience}:${step}`];
-      return (originalDraft ? sameFieldDraft(current, originalDraft, originalDraft.lang) : !current) && taskDrafts() === originalTasks;
+      return (originalDraft ? current?.lang === originalDraft.lang && sameFieldDraft(current, originalDraft, originalDraft.lang) : !current) && taskDrafts() === originalTasks;
     };
     const targetCurrent = () => useDeliverables.getState().scope === scope
       && useProjTransient.getState().draftStep === step
       && useSettings.getState().audience === audience
       && useSettings.getState().lang === lang;
-    const gaps = fillOn ? findGaps(ctx, audience) : [];
-    const fillReq = gaps.length ? fillRequest(ctx, lang, audience, gaps) : null;
+    const fillReq = fill?.request;
     const diff = mode === 'diff' ? draftDiff({ step, ctx, lang, audience }, saved) : undefined;
     const firstInput = { step, ctx, lang, audience, ...(diff ? { diff } : {}) };
     const units = diff?.units;
@@ -644,6 +650,12 @@ export function DraftDialog() {
     });
     working(phases[0]!, 0);
     const controller = new AbortController();
+    let proposals = fill?.kept ?? savedProposals(saved?.fills);
+    let fillError: string | undefined;
+    let generatedFills = false;
+    const save = (fields: DraftTextMap, at: string) => useFieldDrafts.getState().set((value) => ({
+      ...value, [`${audience}:${step}`]: { fields, lang, at, ...(proposals.length ? { fills: proposals } : {}) },
+    }));
     try {
       if (!targetCurrent()) return;
       if (!draftsUnchanged()) {
@@ -653,19 +665,15 @@ export function DraftDialog() {
       abortRef.current = controller;
       working(phases[0]!, 0);
       // Missing data first, so the deliverable text is written from the filled (and labelled) values.
-      let proposals: FillProposal[] = [];
-      let fillError: string | undefined;
-      let input = firstInput;
-      if (fillReq) {
-        try {
-          proposals = await requestFill(fillReq, gaps, ctx, audience, controller.signal);
-          input = { ...firstInput, ctx: previewFillContext(ctx, proposals, new Date().toISOString()) };
-        } catch (error) {
-          if (controller.signal.aborted) throw error;
-          proposals = [];
-          fillError = t('dlv.fill.failed', { detail: error instanceof AiLiveError ? error.reasons.map((r) => t(reasonKey(r))).join(' ') || error.message : error instanceof Error ? error.message : String(error) });
-        }
+      if (fillReq && fill) {
+        const run = await requestFill({ ...fillReq, scope }, fill.pending, ctx, audience, controller.signal);
+        proposals = [...fill.kept, ...run.proposals];
+        generatedFills = true;
+        if (run.warning) fillError = t('dlv.fill.failed', { detail: run.warning });
       }
+      const input = fillOn && proposals.length
+        ? { ...firstInput, ctx: previewFillContext(ctx, proposals, new Date().toISOString(), audience) }
+        : firstInput;
       const processIndex = phases.indexOf('process');
       if (runProcess && targetCurrent()) working('process', processIndex);
       const process = runProcess
@@ -683,6 +691,7 @@ export function DraftDialog() {
         const index = progress.retry && progress.total === 1 ? phases.length - 1 : Math.min(phases.length - 1, first + progress.current - 1);
         if (!controller.signal.aborted && targetCurrent()) working(progress.part ?? 'generate', index, progress.retry);
       });
+      controller.signal.throwIfAborted();
       if (targetCurrent()) {
         if (!draftsUnchanged()) {
           setState({ status: 'error', message: t('dlv.draft.changed') });
@@ -701,9 +710,14 @@ export function DraftDialog() {
         // D-68: a diff update adds the new sections to the draft in this language; a full update replaces it.
         const kept = diff && saved?.lang === lang ? saved : undefined;
         const fields = { ...kept?.fields, ...r.fields };
-        const fills = proposals.length ? proposals : savedProposals(kept?.fills);
-        useFieldDrafts.getState().set((value) => ({ ...value, [`${audience}:${step}`]: { fields, lang, at, ...(fills.length ? { fills } : {}) } }));
-        setState({ status: 'ready', ...r, fields, at, fills, ...(fillError ? { fillError } : {}) });
+        if (parts.length) save(fields, at);
+        else useFieldDrafts.getState().set((value) => ({
+          ...value, [`${audience}:${step}`]: withDraftFills(saved, lang, at, proposals),
+        }));
+        setState({
+          status: 'ready', ...r, fields, at, fills: proposals, ...(fillError ? { fillError } : {}),
+          ...(r.warning ? { draftError: t('dlv.draft.liveFailed', { detail: r.warning }) } : {}),
+        });
       }
     } catch (error) {
       if (controller.signal.aborted) {
@@ -714,7 +728,14 @@ export function DraftDialog() {
             ? t('dlv.draft.liveFailed', { detail: error.message })
             : error.reasons.map((r) => t(reasonKey(r))).join(' ')
           : error instanceof Error ? error.message : String(error);
-        setState({ status: 'error', message });
+        if (generatedFills && draftsUnchanged()) {
+          const fields = saved?.lang === lang ? saved.fields : {};
+          const at = new Date().toISOString();
+          useFieldDrafts.getState().set((value) => ({
+            ...value, [`${audience}:${step}`]: withDraftFills(saved, lang, at, proposals),
+          }));
+          setState({ status: 'ready', response: emptyDraftResponse, fields, tasks: {}, at, fills: proposals, draftError: message, ...(fillError ? { fillError } : {}) });
+        } else setState({ status: 'error', message });
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -735,8 +756,19 @@ export function DraftDialog() {
   const planned = mode === 'diff' ? draftDiff({ step, ctx, lang, audience }, savedDraft).units.length : draftUnits(step).length;
   const total = draftUnits(step).length;
   const processSends = audience === 'internal' && (step === 'asis' || step === 'tobe') && !(mode === 'diff' && processOrigin === 'edited');
-  const noneMissing = planned === 0 && !(fillOn && missing > 0) && !processSends;
+  const noneMissing = planned === 0 && !fill?.request && !processSends;
   const changes = simulation.filter((after, i) => after.todo.kind === 'auto' && !!before[i] && criterionMet(after) !== criterionMet(before[i]!));
+  const removeReviewedDraft = (reviewed: NonNullable<typeof ready>) => useFieldDrafts.getState().set((value) => {
+    const key = `${audience}:${step}`;
+    const saved = value[key];
+    if (!saved || !sameFieldDraft(saved, reviewed, lang)) return value;
+    const next = { ...value };
+    if (saved.lang !== lang && Object.keys(saved.fields).length) {
+      const { fills: _fills, ...textDraft } = saved;
+      next[key] = textDraft;
+    } else delete next[key];
+    return next;
+  });
 
   const apply = async () => {
     if (!ready || applying) return;
@@ -752,7 +784,7 @@ export function DraftDialog() {
       try {
         // Against the data as it is now: a field filled meanwhile is skipped, never overwritten.
         const live = { ...ctx, pack: loaded, deliverables: normalizeDeliverables(useDeliverables.getState().value) };
-        const plan = fillChanges(live, ready.fills, new Date().toISOString());
+        const plan = fillChanges(live, ready.fills, new Date().toISOString(), audience);
         await commitPackChanges(plan.changes, currentScope(), live.pack);
         useDeliverables.getState().set((v) => mergeFills(normalizeDeliverables(v), plan.fills));
         filled = Object.keys(plan.fills).length;
@@ -770,14 +802,7 @@ export function DraftDialog() {
       count = r.applied.length;
       return r.data;
     });
-    useFieldDrafts.getState().set((value) => {
-      const key = `${audience}:${step}`;
-      const saved = value[key];
-      if (!sameFieldDraft(saved, ready, lang)) return value;
-      const next = { ...value };
-      delete next[key];
-      return next;
-    });
+    removeReviewedDraft(ready);
     closeDraft({ step, count, ...(ready.fills.length ? { filled, skipped } : {}) });
   };
 
@@ -786,11 +811,7 @@ export function DraftDialog() {
       setState({ status: 'error', message: t('dlv.draft.changed') });
       return;
     }
-    useFieldDrafts.getState().set((value) => {
-      const next = { ...value };
-      delete next[`${audience}:${step}`];
-      return next;
-    });
+    removeReviewedDraft(ready);
     setState({ status: 'idle' });
   };
 
@@ -829,15 +850,22 @@ export function DraftDialog() {
             {(state.status === 'idle' || state.status === 'error' || state.status === 'cancelled') && <Button appearance="primary" disabled={noneMissing} onClick={() => void generate()} data-testid="dlv-draft-generate">{t('dlv.draft.generate')}</Button>}
             {ready && (
               <>
-                <p className="dlv-draft-note" data-testid="dlv-draft-mode" data-mode={ready.response.mode}>
-                  {ready.response.mode === 'mock' && <MockBadge />} {t(ready.response.mode === 'mock' ? 'dlv.draft.mockNote' : 'dlv.draft.liveNote')}
-                </p>
+                {(Object.keys(ready.fields).length > 0 || before.some(({ todo }) => ctx.deliverables.recommendations?.[`${audience}:${todo.id}`]?.draft)) && (
+                  <p className="dlv-draft-note" data-testid="dlv-draft-mode" data-mode={ready.response.mode}>
+                    {ready.response.mode === 'mock' && <MockBadge />} {t(ready.response.mode === 'mock' ? 'dlv.draft.mockNote' : 'dlv.draft.liveNote')}
+                  </p>
+                )}
                 {ready.response.mode === 'live' && ready.response.usage && <TokensInline usage={ready.response.usage} testId="dlv-draft-tokens" />}
                 <p className="muted">{t('dlv.draft.savedNote')}</p>
                 <p className="muted">{t('dlv.draft.savedAt', { at: ready.at })}</p>
                 {draftChanged && <p role="alert" data-testid="dlv-draft-changed">{t('dlv.draft.changed')}</p>}
                 <Button disabled={noneMissing} onClick={() => void generate()} data-testid="dlv-draft-regenerate">{t('dlv.draft.regenerate')}</Button>
                 <Caption1>{t('dlv.draft.grounding', { entities: draftEntities(ctx, audience).length })}</Caption1>
+                {(Object.values(ready.fields).some(isProvisionalDraftText)
+                  || before.some(({ todo }) => isProvisionalDraftText(ctx.deliverables.recommendations?.[`${audience}:${todo.id}`]?.draft?.text ?? ''))) && (
+                  <p role="status">{t('dlv.draft.provisionalNote')}</p>
+                )}
+                {ready.draftError && <p role="alert">{t('dlv.draft.failed')} {ready.draftError}</p>}
                 {ready.fillError && <p role="alert" data-testid="dlv-fill-failed">{ready.fillError}</p>}
                 {ready.fills.length > 0 && <FillProposalList proposals={ready.fills} />}
                 <h3>{t('dlv.task.title')}</h3>

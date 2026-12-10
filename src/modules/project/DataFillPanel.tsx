@@ -21,10 +21,11 @@ import { useDeliverables, useProjUi } from './stores.ts';
 const BASIS_ICON: Record<FillBasis, ReactElement> = {
   evidence: <DocumentCheckmark20Regular />,
   estimate: <Sparkle20Regular />,
+  provisional: <Edit20Regular />,
   unacquired: <QuestionCircle20Regular />,
   human: <PersonEdit20Regular />,
 };
-const BASIS_COLOR: Record<FillBasis, 'success' | 'warning' | 'danger' | 'brand'> = { evidence: 'success', estimate: 'warning', unacquired: 'danger', human: 'brand' };
+const BASIS_COLOR: Record<FillBasis, 'success' | 'warning' | 'danger' | 'brand'> = { evidence: 'success', estimate: 'warning', provisional: 'warning', unacquired: 'danger', human: 'brand' };
 const STATUS_COLOR: Record<FillStatus, 'informative' | 'success' | 'subtle'> = { pending: 'informative', approved: 'success', rejected: 'subtle' };
 
 /** The label of one filled value: how it was obtained (icon + text, never colour alone). */
@@ -161,6 +162,7 @@ export function DataFillPanel({ ctx }: { ctx: CheckContext }) {
         evidence: count('evidence'), estimate: count('estimate'), unacquired: count('unacquired'), human: count('human'),
         pending: rows.filter((r) => r.active && r.record.status === 'pending').length,
       })}</p>
+      {count('provisional') > 0 && <p>{t('dlv.fill.provisionalCount', { n: count('provisional') })}</p>}
       {error && <p role="alert" data-testid="dlv-fill-error">{error}</p>}
       <ul className="dlv-fill-list">
         {rows.map(({ key, record, active }) => (

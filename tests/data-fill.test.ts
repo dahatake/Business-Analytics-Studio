@@ -5,9 +5,9 @@ import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import {
   emptyDeliverables, evaluateStep, normalizeDeliverables, type CheckContext, type DeliverableData,
 } from '../src/modules/project/deliverables.ts';
-import { buildDraft, draftPrompt } from '../src/modules/project/deliverableDraft.ts';
+import { buildDraft, DRAFT_SPLIT_SECTIONS, draftPrompt } from '../src/modules/project/deliverableDraft.ts';
 import {
-  fillChanges, fillRequest, findGaps, MAX_FILL_RETRIES, mergeFills, parseFill, previewFillContext, requestFill, reviewFill, savedProposals, tonneAmounts, yenAmounts, type FillProposal,
+  fillChanges, fillRequest, findGaps, MAX_FILL_RETRIES, mergeFills, parseFill, planFill, previewFillContext, requestFill, reviewFill, savedProposals, tonneAmounts, yenAmounts, type FillProposal,
 } from '../src/modules/project/dataFill.ts';
 import { setLiveTransport, setRuntimeSettingsProvider, writeLedger } from '../src/ai/client.ts';
 import type { Entity } from '../src/data/schema.ts';
@@ -81,6 +81,8 @@ describe('missing-data fill: labels decided by the app, reviewed one by one', ()
     // The right quote with the wrong amount is not evidence either.
     const [wrong] = parseFill(answer([{ gapId: `${SOL}:costJpy`, basis: 'evidence', value: 99_000_000, quote: '導入費用は1億2000万円', sourceIds: [SRC], note }]), gaps.slice(0, 1), ctx, 'internal');
     expect(wrong).toMatchObject({ basis: 'estimate', downgraded: true });
+    const [unsent] = parseFill(answer([{ gapId: `${SOL}:costJpy`, basis: 'evidence', value: 120_000_000, quote: '導入費用は1億2000万円', sourceIds: [SRC], note }]), gaps.slice(0, 1), ctx, 'internal', new Set([SOL]));
+    expect(unsent).toMatchObject({ basis: 'estimate', downgraded: true, sourceIds: [] });
   });
 
   it('an unanswered, broken or valueless item is "unacquired", never a guess', () => {
@@ -115,13 +117,47 @@ describe('missing-data fill: labels decided by the app, reviewed one by one', ()
       writeLedger([]);
       const request = fillRequest(ctx, 'ja', 'internal', gaps);
       expect(request.prompt).toContain('Never answer "unacquired"');
-      const out = await requestFill(request, gaps, ctx, 'internal');
+      const { proposals: out, warning } = await requestFill(request, gaps, ctx, 'internal');
       expect(prompts).toHaveLength(1 + MAX_FILL_RETRIES);
       expect(prompts[1]).toContain('Retry:');
       expect(prompts[1]).not.toContain(`"gapId":"${gaps[0]!.id}"`);
       expect(prompts[1]).toContain(`"gapId":"${gaps[2]!.id}"`);
       expect(prompts[2]).not.toContain(`"gapId":"${gaps[1]!.id}"`);
       expect(out.map((p) => p.basis)).toEqual(['estimate', 'estimate', 'unacquired']);
+      expect(warning).toContain('Invalid missing-data');
+    } finally {
+      setLiveTransport(null);
+      setRuntimeSettingsProvider(() => ({ liveEnabled: false, configured: false }));
+      writeLedger([]);
+    }
+  });
+
+  it('retries malformed first responses in bounded groups and saves one reviewable proposal per gap', async () => {
+    const ctx = ctxWith();
+    const gaps = findGaps(ctx, 'internal');
+    expect(gaps.length).toBeGreaterThan(DRAFT_SPLIT_SECTIONS);
+    const plan = planFill(ctx, 'en', 'internal', gaps, undefined);
+    const asked: string[][] = [];
+    setRuntimeSettingsProvider(() => ({ liveEnabled: true, sendConsent: true, configured: true, provider: 'copilotSdk' }));
+    setLiveTransport(async (request) => {
+      const units = JSON.parse(request.prompt.split('\nGaps: ')[1]!.split('\n')[0]!) as { gapId: string }[];
+      asked.push(units.map((unit) => unit.gapId));
+      return { text: asked.length === 1 ? 'broken' : answer([]), inputTokens: 1, outputTokens: 1 };
+    });
+    try {
+      const { proposals } = await requestFill(plan.request!, plan.pending, ctx, 'internal');
+      expect(asked.length).toBeGreaterThan(2);
+      expect(asked.every((ids) => ids.length <= DRAFT_SPLIT_SECTIONS)).toBe(true);
+      expect(asked[1]).toEqual(asked[0]);
+      expect([...new Set(asked.flat())].sort()).toEqual(gaps.map((gap) => gap.id).sort());
+      expect(proposals.map((p) => p.gapId)).toEqual(gaps.map((g) => g.id));
+      expect(proposals.find((p) => p.field === 'costJpy')).toMatchObject({ basis: 'unacquired', note: { en: expect.stringContaining('quote') } });
+      expect(proposals.find((p) => p.field === 'costJpy')).not.toHaveProperty('value');
+      expect(proposals.find((p) => p.field === 'ownerRole')).toMatchObject({ basis: 'provisional', value: { en: 'Department responsible for this initiative' } });
+      const preview = previewFillContext(ctx, proposals, AT);
+      expect(code(preview, 'plan-owner')).toBe('ownersUnreviewed');
+      expect(preview.pack.byId.get(SOL)).not.toHaveProperty('costJpy');
+      expect(() => reviewFill(preview, `${SOL}:costJpy`, { kind: 'approve' }, 'Reviewer', AT)).toThrow('Enter a value');
     } finally {
       setLiveTransport(null);
       setRuntimeSettingsProvider(() => ({ liveEnabled: false, configured: false }));

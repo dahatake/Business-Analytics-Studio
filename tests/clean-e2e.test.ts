@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { decide, findGroups, mentions, removeGroup } from '../scripts/clean-e2e.ts';
+import { temporaryOutputs } from '../e2e/temp-output-reporter.ts';
 
 const temps: string[] = [];
 afterEach(() => temps.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -71,5 +72,24 @@ describe('clean:e2e', () => {
     expect(removeGroup([join(root, 'dist-x'), join(root, 'test-results-dist-x')], trash)).toBeNull();
     expect(existsSync(join(root, 'dist-x'))).toBe(false);
     expect(existsSync(join(root, 'test-results-dist-x'))).toBe(false);
+  });
+});
+
+describe('E2E temporary output reporter', () => {
+  const root = join(tmpdir(), 'bas-repo');
+  const rel = (paths: string[]) => paths.map((p) => relative(root, p).replace(/\\/g, '/'));
+  const run = { root, outDir: 'dist-e2e', outputDir: 'test-results-dist-e2e', relayDir: '.bas-local/e2e-dist-e2e' };
+
+  it('deletes the whole run after a pass but keeps failure evidence', () => {
+    expect(rel(temporaryOutputs(run, 'passed'))).toEqual(['dist-e2e', 'test-results-dist-e2e', '.bas-local/e2e-dist-e2e']);
+    expect(rel(temporaryOutputs(run, 'failed'))).toEqual(['dist-e2e']);
+    expect(rel(temporaryOutputs(run, 'interrupted'))).toEqual(['dist-e2e']);
+  });
+
+  it('never deletes the distribution build, the vault or folders outside the repository', () => {
+    expect(rel(temporaryOutputs({ root, outDir: 'dist', outputDir: 'test-results', relayDir: '.bas-local/e2e-dist' }, 'passed')))
+      .toEqual(['test-results', '.bas-local/e2e-dist']);
+    expect(temporaryOutputs({ root, outDir: '../dist-x', outputDir: '../test-results-x', relayDir: '.bas-local' }, 'passed')).toEqual([]);
+    expect(temporaryOutputs({ root, outDir: 'release', outputDir: 'reports', relayDir: 'custom/vault' }, 'passed')).toEqual([]);
   });
 });

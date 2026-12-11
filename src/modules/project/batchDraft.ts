@@ -1,4 +1,4 @@
-import { liveErrorCode, readLedger, type AiRequest } from '../../ai/client.ts';
+import { AiLiveError, liveErrorCode, readLedger, type AiRequest } from '../../ai/client.ts';
 import { PER_USE_LIMITS, STEP_DRAFT_TIMEOUT_MS, type AiUse, type Provider } from '../../ai/policy.ts';
 import { appStorage } from '../../data/deviceStorage.ts';
 import { loaded } from '../../data/pack.ts';
@@ -29,10 +29,16 @@ import { loc } from '../../state/text.ts';
 import { translate } from '../../i18n/core.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { draftAllTasks, normalizeTaskDrafts, resolutionTransport, taskDraftKey, useTaskDrafts, type TaskDraft } from './taskDrafts.ts';
-import { useAnalyses, useDeliverables, useDiscussion, useFieldDrafts, useKpiDrafts, useKpis, useObjectiveDrafts, useProjUi, useSolutionDrafts, useStrategy } from './stores.ts';
+import { useAnalyses, useDeliverables, useDiscussion, useFieldDrafts, useKpiDrafts, useKpis, useObjectiveDrafts, useProjectDataDrafts, useProjUi, useSolutionDrafts, useStrategy } from './stores.ts';
 import type { WorkflowExtension } from '../../data/extensionSchemas.ts';
 import { generateProcess, processDraftRequest } from '../process/generate.ts';
-import { effectiveWorkflow, saveWorkflow, useProcessEdits } from '../process/store.ts';
+import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
+import { WorkflowDraftError, workflowGaps } from '../process/workflowDraft.ts';
+import { useBaEdits } from '../bizanalysis/store.ts';
+import { usePlatformEdits } from '../aifirst/store.ts';
+import { catalogForScope, useCatalogImport } from '../usecases/catalog.ts';
+import { dataDraft, planProjectData, projectDataRequest, runProjectDataDraft, savedProjectDataDrafts, saveProjectDataDrafts, type DataTarget, type ProjectDataDraft } from './projectDataDrafts.ts';
+import { projectDataTargets, workflowTarget } from './projectDataTargets.ts';
 import {
   diagnosisBaseline, diagnosisContext, diagnosisRequest, diagnosisRules, requestLiveDiagnosis, useDiagnosisDrafts,
   type DiagnosisContext, type DiagnosisRules, type DiagnosisRun, type SavedDiagnosis,
@@ -48,12 +54,13 @@ type ObjectivesJob = { kind: 'objectives'; request: AiRequest };
 type KpiOkrJob = { kind: 'kpiOkr'; request: AiRequest; today: string; fresh?: boolean };
 /** FR-376: the last phase, a draft for every open task built on the data as it is when the job runs (the request is for the checks). */
 type TasksJob = { kind: 'tasks'; request: AiRequest; ctx: AppCheckContext; audience: Audience; mode?: DraftMode };
-type WorkflowJob = { kind: 'workflow'; request: AiRequest };
+type WorkflowJob = { kind: 'workflow'; request: AiRequest; target: DataTarget };
+type ProjectDataJob = { kind: 'projectData'; request: AiRequest; ctx: AppCheckContext; diff: boolean };
 type FillJob = { kind: 'fill'; request: AiRequest; ctx: AppCheckContext; audience: Audience; pending: DataGap[]; kept: FillProposal[] };
 /** FR-385: the issue diagnosis (situation, crux, each issue's question and frame), drafted for a person to approve. */
 type DiagnosisJob = { kind: 'diagnosis'; request: AiRequest; context: DiagnosisContext; rules: DiagnosisRules };
 /** D-68: a diff update sends nothing for a skipped job, because everything it writes is already entered, approved or drafted. */
-export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob | FillJob) & { skipped?: true };
+export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob | FillJob | ProjectDataJob) & { skipped?: true };
 export type BatchResult =
   | { kind: 'fields'; fields: Record<string, string>; tasks: Record<string, string>; warning?: string }
   | { kind: 'brief'; brief: GeneratedBrief }
@@ -61,7 +68,8 @@ export type BatchResult =
   | { kind: 'solution'; draft: SolutionDraft }
   | { kind: 'objectives'; collection: ObjectiveCollection }
   | { kind: 'kpiOkr'; run: KpiOkrRun }
-  | { kind: 'workflow'; workflow: WorkflowExtension }
+  | { kind: 'workflow'; workflow: WorkflowExtension | null; warning?: string }
+  | { kind: 'projectData'; drafts: ProjectDataDraft[]; warning?: string }
   | ({ kind: 'fill' } & FillRun)
   | { kind: 'diagnosis'; run: DiagnosisRun }
   | { kind: 'tasks'; drafts: TaskDraft[]; failed: { todoId: string; message: string }[] };
@@ -75,8 +83,8 @@ export interface BatchJobProgress {
 
 export function batchJobId(job: BatchJob): string {
   if (job.kind === 'solution') return `solution-${job.solutionId}`;
-  if (job.kind === 'objectives' || job.kind === 'kpiOkr' || job.kind === 'tasks' || job.kind === 'workflow' || job.kind === 'diagnosis' || job.kind === 'fill') return job.kind;
-  return job.kind === 'strategy' ? 'strategy' : `${job.kind}-${job.step}`;
+  if (!('step' in job)) return job.kind;
+  return `${job.kind}-${job.step}`;
 }
 
 // Project-wide proposals are reviewed once, in the first step's existing draft and approval flow.
@@ -103,8 +111,12 @@ export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audi
   const today = new Date().toISOString().slice(0, 10);
   const kpiOkr = kpiTarget ? kpiOkrPlanRequest(kpiTarget, ctx.pack.pack, lang, today, !diff) : null;
   if (kpiOkr) jobs.push({ kind: 'kpiOkr', request: kpiOkr, today, ...(diff ? {} : { fresh: true }) });
-  // The pack's process is source material; only the project's own edited process counts as present.
-  if (audience === 'internal') add({ kind: 'workflow', request: processDraftRequest(lang, scope) }, effectiveWorkflow(useProcessEdits.getState().value).origin === 'edited');
+  if (audience === 'internal') {
+    const target = workflowTarget(ctx, lang);
+    const { workflow, origin } = effectiveWorkflow(useProcessEdits.getState().value);
+    const pending = savedProjectDataDrafts(useProjectDataDrafts.getState().value).some((draft) => draft.id === target.id && draft.lang === lang && draft.baseline === target.baseline && draft.patch !== null);
+    add({ kind: 'workflow', target, request: processDraftRequest(lang, scope) }, pending || (origin === 'edited' && !!workflow && !workflowGaps(workflow).length));
+  }
   const briefCtx = stepBriefContext(ctx, audience);
   const briefs = useStepBriefs.getState().value;
   for (const step of IMPROVEMENT_STEPS) {
@@ -140,6 +152,7 @@ export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audi
   // FR-376: last, so each task is drafted after the deliverable drafts its sign-off records and fields come from.
   // A diff update keeps the task drafts in the current language and drafts the other open tasks on top of them.
   jobs.push({ kind: 'tasks', ctx, audience, mode, request: { use: 'deliverableDraft', lang, prompt: '[bas-proj:task:all]', scope, timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS } });
+  if (audience === 'internal') jobs.push({ kind: 'projectData', ctx, diff, request: projectDataRequest(lang, scope) });
   return jobs;
 }
 
@@ -163,7 +176,25 @@ export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress
     const run = await requestFill(request, job.pending, job.ctx, job.audience, signal);
     return { kind: 'fill', ...run, proposals: [...job.kept, ...run.proposals] };
   }
-  if (job.kind === 'workflow') return { kind: 'workflow', workflow: await generateProcess(request, signal, (activity) => onProgress?.({ activity })) };
+  if (job.kind === 'workflow') {
+    try {
+      return { kind: 'workflow', workflow: await generateProcess(request, signal, (activity) => onProgress?.({ activity })) };
+    } catch (e) {
+      signal.throwIfAborted();
+      if (!(e instanceof SyntaxError || e instanceof WorkflowDraftError || (e instanceof AiLiveError && e.reasons.includes('liveFailed')))) throw e;
+      return { kind: 'workflow', workflow: null, warning: e.message };
+    }
+  }
+  if (job.kind === 'projectData') {
+    const catalog = useCatalogImport.getState();
+    const ctx = {
+      ...job.ctx, analysis: useAnalyses.getState().value, useCases: useUseCases.getState().value,
+      deliverables: normalizeDeliverables(useDeliverables.getState().value), catalog: catalogForScope(catalog.value, catalog.scope)?.items,
+    };
+    const plan = planProjectData(ctx, request.lang, job.diff, projectDataTargets(ctx, request.lang));
+    const result = await runProjectDataDraft(request, ctx, plan, signal, (current, total) => onProgress?.({ activity: 'generate', part: { current, total } }));
+    return { kind: 'projectData', ...result };
+  }
   if (job.kind === 'diagnosis') {
     onProgress?.({ activity: 'generate' });
     return { kind: 'diagnosis', run: await requestLiveDiagnosis(job.context, job.rules, request, signal) };
@@ -248,7 +279,8 @@ export function batchSourceStamp(includePack = true): string {
     fieldDrafts: useFieldDrafts.getState().value, objectiveDrafts: useObjectiveDrafts.getState().value, kpiDrafts: useKpiDrafts.getState().value, solutionDrafts: useSolutionDrafts.getState().value, briefs: useStepBriefs.getState().value, overview: useOverview.getState().value,
     taskDrafts: useTaskDrafts.getState().value,
     diagnosisDrafts: useDiagnosisDrafts.getState().value,
-    workflow: useProcessEdits.getState().value,
+    workflow: useProcessEdits.getState().value, platform: usePlatformEdits.getState().value, businessAnalysis: useBaEdits.getState().value,
+    catalog: useCatalogImport.getState().value, projectDataDrafts: useProjectDataDrafts.getState().value,
     audience: useSettings.getState().audience, lang: useSettings.getState().lang,
     provider: ai.provider, liveEnabled: ai.liveEnabled, model: ai.copilotModel, connection: ai.relayConnection,
     relayReachable: ai.relayReachable, foundryKeySaved: ai.foundryKeySaved,
@@ -277,7 +309,14 @@ export function saveBatchResult(
   job: BatchJob, result: BatchResult, ctx: AppCheckContext, audience: Audience, provider: Provider,
 ): void {
   if (job.kind === 'workflow' && result.kind === 'workflow') {
-    saveWorkflow(result.workflow);
+    const { target, request: { lang } } = job;
+    const workflow = result.workflow;
+    const note = workflow ? loc(workflow.draftNote ?? '', lang) || translate(lang, 'dlv.dataReview.draft') : translate(lang, 'dlv.dataReview.unanswered');
+    const patch = workflow ? { workflow: Object.fromEntries(Object.entries(workflow).filter(([key]) => key !== 'measurement')) } : null;
+    saveProjectDataDrafts([dataDraft(target, lang, { id: target.id, note, patch, sourceIds: [] })],
+      (draft) => draft.id === target.id && draft.lang === lang);
+  } else if (job.kind === 'projectData' && result.kind === 'projectData') {
+    saveProjectDataDrafts(result.drafts, (draft) => draft.area !== 'process' && draft.lang === job.request.lang);
   } else if (job.kind === 'fill' && result.kind === 'fill') {
     const key = `${audience}:${BATCH_FILL_STEP}`;
     const { lang } = job.request;

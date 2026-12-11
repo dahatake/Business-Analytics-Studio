@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { Localizable } from '../../state/text.ts';
 
 /** Bilingual sample text or text typed by the user. */
 export const LocalizableSchema = z.union([z.string(), z.object({ ja: z.string(), en: z.string() })]);
@@ -160,8 +159,3 @@ export interface ProjectData {
 }
 
 export const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-
-export function textEquals(a: Localizable, b: Localizable): boolean {
-  if (typeof a === 'string' || typeof b === 'string') return a === b;
-  return a.ja === b.ja && a.en === b.en;
-}

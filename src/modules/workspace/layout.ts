@@ -351,8 +351,6 @@ export function restore(l: Layout, id: string, area: Area): Layout {
   return resolveOverlaps(next, area, [id]);
 }
 
-export const bringToFront = restore;
-
 export function minimize(l: Layout, id: string): Layout {
   if (!getWin(l, id)) return l;
   const base = getWin(l, id)!.state === 'maximized' ? releaseAllMax(l) : l;
@@ -450,9 +448,4 @@ export function buildLayout(spec: { id: string; rect: Rect; state?: WinState }[]
 /** Rectangle actually drawn: maximized fills the area; otherwise the stored ratios. */
 export function displayRect(w: Win): Rect {
   return w.state === 'maximized' ? rectOf(0, 0, 1, 1) : w.rect;
-}
-
-/** Ratio rectangle → CSS px inside the area. */
-export function toPx(r: Rect, area: Area): { left: number; top: number; width: number; height: number } {
-  return { left: r.x * area.width, top: r.y * area.height, width: r.w * area.width, height: r.h * area.height };
 }

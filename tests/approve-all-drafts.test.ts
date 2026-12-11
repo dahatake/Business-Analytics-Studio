@@ -9,10 +9,11 @@ import { diagnosisMockAnswer, DIAGNOSIS_MARK, useDiagnosisDrafts } from '../src/
 import { useOverview } from '../src/modules/project/overviewModel.ts';
 import { mockSolutionDraft } from '../src/modules/project/solutionDraft.ts';
 import { useStepBriefs } from '../src/modules/project/stepBrief.ts';
-import { useDeliverables, useFieldDrafts, useKpiDrafts, useSolutionDrafts, useStrategy } from '../src/modules/project/stores.ts';
+import { useDeliverables, useFieldDrafts, useKpiDrafts, useProjectDataDrafts, useSolutionDrafts, useStrategy } from '../src/modules/project/stores.ts';
+import { savedProjectDataDrafts } from '../src/modules/project/projectDataDrafts.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import { normalizeTaskDrafts, useTaskDrafts } from '../src/modules/project/taskDrafts.ts';
-import { useProcessEdits } from '../src/modules/process/store.ts';
+import { effectiveWorkflow, useProcessEdits } from '../src/modules/process/store.ts';
 import { workflowAnswer } from './fixtures/workflow.ts';
 
 const taskText = ['事実・根拠: 事実', '不足情報: 要確認', '仮説: 仮説', '選択肢: 比較', '推奨: 検証', '理由: 根拠', '検証: 照合', '影響: 評価'].join('\n');
@@ -49,7 +50,7 @@ afterEach(() => {
   setLiveTransport(null);
   setRuntimeSettingsProvider(() => ({ liveEnabled: false, configured: false }));
   writeLedger([]);
-  for (const store of [useDeliverables, useFieldDrafts, useSolutionDrafts, useStepBriefs, useOverview, useProcessEdits, useDiagnosisDrafts, useTaskDrafts, useKpiDrafts]) store.getState().reset();
+  for (const store of [useDeliverables, useFieldDrafts, useSolutionDrafts, useStepBriefs, useOverview, useProcessEdits, useDiagnosisDrafts, useTaskDrafts, useKpiDrafts, useProjectDataDrafts]) store.getState().reset();
 });
 
 describe('D-70: approve all drafts', () => {
@@ -62,7 +63,16 @@ describe('D-70: approve all drafts', () => {
     const plan = planApproveAll('internal', 'ja');
     const kinds = new Set(plan.items.map((i) => i.kind));
     for (const kind of ['brief', 'fields', 'recommendation', 'task', 'solution', 'diagnosis'] as const) expect(kinds).toContain(kind);
+    // FR-403: the batch's process draft is confirmed first; drafts without a value stay for review with their reason.
+    expect(kinds).toContain('projectData');
+    expect(plan.items.find((i) => i.kind === 'projectData' && i.key === 'process:workflow')).toBeDefined();
+    expect(effectiveWorkflow(useProcessEdits.getState().value).origin).not.toBe('edited');
     const result = await approveAllDrafts(plan);
+    expect(result.approved.projectData).toBeGreaterThan(0);
+    expect(effectiveWorkflow(useProcessEdits.getState().value).origin).toBe('edited');
+    const open = savedProjectDataDrafts(useProjectDataDrafts.getState().value).filter((d) => d.lang === 'ja');
+    expect(open.length).toBeGreaterThan(0);
+    for (const draft of open.filter((d) => !d.patch)) expect(result.skipped).toContainEqual(expect.objectContaining({ kind: 'projectData', key: draft.id, reason: 'review' }));
 
     expect(result.approved.fields).toBe(IMPROVEMENT_STEPS.length);
     expect(useFieldDrafts.getState().value).toEqual({});

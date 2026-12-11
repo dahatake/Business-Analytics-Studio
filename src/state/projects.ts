@@ -200,8 +200,6 @@ function mergeFields<T extends object>(base: T | undefined, patch: object): T {
   return out as T;
 }
 
-export const isSymmetricRelation = (kind: RelationKind) => kind !== 'dependsOn';
-
 /** True when adding from→to as a dependency would close a loop (to already depends on from, directly or not). */
 export function closesCycle(relations: ProjectRelation[], from: string, to: string): boolean {
   const next = new Map<string, string[]>();

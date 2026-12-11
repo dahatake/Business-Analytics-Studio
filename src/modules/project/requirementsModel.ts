@@ -119,8 +119,6 @@ export function normalizeRequirementExtras(r: Record<string, unknown>): Requirem
 /** "BR-lead-time" from "kpi-lead-time": an id that follows the thing the requirement is about, never its position. */
 export const reqId = (prefix: string, sourceId: string): string => `${prefix}-${sourceId.replace(/^(?:kpi|uc|ev|sol|issue)-/, '')}`;
 
-export const REQ_ID = /^[A-Z]{2,4}-[\w.-]+$/;
-
 /* ---------- Setters (pure) ---------- */
 
 export function setLedgerEntry<T extends RequirementExtras>(

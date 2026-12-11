@@ -105,11 +105,6 @@ export function oklchToHex(color: Oklch): string {
   return rgbToHex({ r: toGamma(Math.max(0, lin.r)), g: toGamma(Math.max(0, lin.g)), b: toGamma(Math.max(0, lin.b)) });
 }
 
-/** Move a colour's perceptual lightness (same hue and chroma) to the given OKLCH L. */
-export function withLightness(hex: string, l: number): string {
-  return oklchToHex({ ...hexToOklch(hex), l: Math.min(1, Math.max(0, l)) });
-}
-
 /**
  * Smallest lightness change that gives `fg` at least `ratio` against `bg` (FR-060 auto-correction).
  * Darkens on light backgrounds and lightens on dark ones. Returns the colour unchanged when it already passes.

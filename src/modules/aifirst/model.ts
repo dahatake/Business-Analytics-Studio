@@ -61,7 +61,6 @@ export const STAGE_GATE: Record<Stage, { checks: AiAreaCheckId[]; capabilities: 
   p3: { checks: ['dataProduct', 'grounded'], capabilities: ['dataProducts', 'grounding', 'evals'] },
   p4: { checks: ['delegated', 'hitl'], capabilities: ['agentIdentity', 'modelRouting', 'delegation'] },
 };
-export const checkStage = (id: AiAreaCheckId): Stage => STAGES.find((s) => STAGE_GATE[s].checks.includes(id))!;
 
 export const stageIndex = (s: Stage) => STAGES.indexOf(s);
 
@@ -381,8 +380,6 @@ export function buildAiFirst(platform: AiPlatformExtension, solutions: SolutionI
 }
 
 /* ---------- Pure edits ---------- */
-
-export const emptyPlatform = (): AiPlatformExtension => ({ capabilities: [], areas: [] });
 
 export function setCapability(p: AiPlatformExtension, id: AiCapabilityId, state: { level: Level; basis: AiBasis; note?: string; by?: string; at?: string } | null): AiPlatformExtension {
   const rest = p.capabilities.filter((c) => c.id !== id);

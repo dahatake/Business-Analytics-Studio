@@ -445,9 +445,11 @@ function useRoomForList(head: HTMLElement | null, list: HTMLElement | null): boo
       if (list && list.offsetHeight > 0) lastListHeight = list.offsetHeight;
       setRoom(shouldAutoExpand(head.getBoundingClientRect().bottom + window.scrollY, lastListHeight, window.innerHeight));
     };
-    measure();
     window.addEventListener('resize', measure);
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    // A ResizeObserver reports every observed element once after the next layout, so measuring here too would force
+    // an extra synchronous layout of the whole page while it is still being built.
+    if (!ro) measure();
     ro?.observe(head);
     if (list) ro?.observe(list);
     return () => { window.removeEventListener('resize', measure); ro?.disconnect(); };

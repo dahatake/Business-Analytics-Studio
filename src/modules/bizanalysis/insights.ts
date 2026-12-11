@@ -142,13 +142,6 @@ export function painCauseRows(journeys: Journey[], evidence: RequirementEvidence
 export const BARRIER_THRESHOLD = 3;
 /** A group with fewer answers is not shown: individuals could be identified. */
 export const MIN_GROUP_RESPONDENTS = 5;
-export const ADKAR_LABEL: Record<AdkarElement, Bi> = {
-  awareness: { ja: '認知（変革が必要な理由を知っている）', en: 'Awareness (of the need for change)' },
-  desire: { ja: '欲求（参加し支持したい）', en: 'Desire (to participate and support)' },
-  knowledge: { ja: '知識（どう変わればよいか知っている）', en: 'Knowledge (of how to change)' },
-  ability: { ja: '能力（新しいやり方で実際にできる）', en: 'Ability (to implement the change)' },
-  reinforcement: { ja: '定着（続ける仕組みがある）', en: 'Reinforcement (to sustain the change)' },
-};
 export const ADKAR_ACTION: Record<AdkarElement, Bi> = {
   awareness: { ja: 'スポンサーが変革の理由と、変えないことのリスクを直接伝える', en: 'The sponsor explains the reason for change and the risk of not changing, in person' },
   desire: { ja: '直属の管理職が一人ひとりの利点と懸念を話し合い、抵抗の理由を聞く', en: 'Line managers discuss each person\'s benefits and concerns and hear the reasons for resistance' },

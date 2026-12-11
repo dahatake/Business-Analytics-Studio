@@ -2,10 +2,10 @@ import { Suspense, lazy } from 'react';
 import { Spinner, Tab, TabList } from '@fluentui/react-components';
 import { Settings20Regular, KeyMultiple20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../i18n/index.ts';
-import { AiSettingsContent } from '../modules/ai/AiSettingsPanel.tsx';
 import { setSettingsTab, useSettingsDialog, type SettingsTab } from '../modules/ai/uiStore.ts';
 
 const SettingsGeneral = lazy(() => import('./SettingsGeneral.tsx').then((m) => ({ default: m.SettingsGeneral })));
+const AiSettingsContent = lazy(() => import('../modules/ai/AiSettingsPanel.tsx').then((m) => ({ default: m.AiSettingsContent })));
 
 /** D-25: general settings and AI settings in one place, as vertical tabs (一般 / AI 設定). */
 export function SettingsTabs() {
@@ -27,7 +27,7 @@ export function SettingsTabs() {
         {tab === 'ai' ? (
           <div className="ai-settings-body ai-stack">
             <p className="muted">{t('ai.settings.subtitle')}</p>
-            <AiSettingsContent />
+            <Suspense fallback={<Spinner label={t('app.loading')} />}><AiSettingsContent /></Suspense>
           </div>
         ) : (
           <Suspense fallback={<Spinner label={t('app.loading')} />}><SettingsGeneral /></Suspense>

@@ -1409,7 +1409,6 @@ export function buildCollection(pack: Pack, asOf: string, webSearched: boolean, 
 export function maxCallsFor(rounds: number): number {
   return 4 + 2 * rounds + MAX_FIX_ROUNDS + MAX_CALL_RETRIES + MAX_WORKFLOW_REPAIRS;
 }
-export const MAX_CALLS_PER_RUN = maxCallsFor(MAX_WORKIQ_ROUNDS);
 
 /** What to ask Work IQ for when an item lacks a required field (the schema's field names in its causes). */
 const FIELD_WORDS: Record<string, [ja: string, en: string]> = {

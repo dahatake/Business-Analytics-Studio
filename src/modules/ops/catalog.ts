@@ -18,7 +18,6 @@ export const INTEGRATION_TYPES = ['sdk', 'api', 'cli', 'search', 'registry', 'fi
 export const STATUSES = ['active', 'mock', 'planned', 'retired'] as const;
 export const PII_CLASSES = ['none', 'public', 'internal', 'personal'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
-export type IntegrationStatus = (typeof STATUSES)[number];
 
 /** PARAM-066: days after the last check of an active integration before a freshness warning. */
 export const FRESHNESS_DAYS = 180;

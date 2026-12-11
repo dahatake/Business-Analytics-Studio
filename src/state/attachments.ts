@@ -154,8 +154,6 @@ export async function ensureSource(item: AttachmentItem, shareable: boolean): Pr
   return entity.id;
 }
 
-export const sourceIdsOf = (ids: readonly string[]) => ids.filter((id) => hashOfSource(getEntity(id)) !== null);
-
 /** Open the stored bytes in a new tab (images and PDF render in the browser; text shows as text). */
 export function openAttachment(hash: string): boolean {
   const s = readAttachment(hash);

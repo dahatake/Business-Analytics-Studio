@@ -29,7 +29,7 @@ import {
   type MediaCredential, type MediaService, type MediaSource, type MediaUnavailable, type SavedMediaCheck,
 } from './media.ts';
 import {
-  CONNECTION_TEST_MAX_TOKENS, CONNECTION_TEST_PROMPT, CONNECTION_TEST_TIMEOUT_MS, DEFAULT_FOUNDRY_API_VERSION,
+  CONNECTION_TEST_MAX_TOKENS, CONNECTION_TEST_PROMPT, CONNECTION_TEST_TIMEOUT_MS,
   foundryChatUrl, isFoundryV1, parseFoundryConnection, type ConnectionInputError, type FoundryConnection, type FoundryError,
 } from '../src/ai/foundry.ts';
 import {
@@ -57,7 +57,6 @@ export const MAX_TIMEOUT_MS_BY_USE: Partial<Record<AiUse, number>> = {
   packBuild: PACK_BUILD_TIMEOUT_MS, deliverableDraft: DELIVERABLE_DRAFT_TIMEOUT_MS, solutionDraft: DELIVERABLE_DRAFT_TIMEOUT_MS, stepBrief: STEP_DRAFT_TIMEOUT_MS, strategyOverview: STEP_DRAFT_TIMEOUT_MS, objectiveDraft: STEP_DRAFT_TIMEOUT_MS,
   kpiOkrDraft: STEP_DRAFT_TIMEOUT_MS,
 };
-export const DEFAULT_API_VERSION = DEFAULT_FOUNDRY_API_VERSION;
 const CONNECTION_FILE = 'connection.json';
 const COPILOT_FILE = 'copilot.json';
 

@@ -1,7 +1,7 @@
 import { aiLive, liveErrorCode, type AiRequest } from '../../ai/client.ts';
 import { PER_USE_LIMITS, STEP_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { OkrExtension } from '../../data/extensionSchemas.ts';
-import { loaded, packOrigin } from '../../data/pack.ts';
+import { packOrigin } from '../../data/pack.ts';
 import type { CustomerPack } from '../../data/schema.ts';
 import type { Lang } from '../../i18n/core.ts';
 import { latestCompanyAnchor } from '../../state/companyAnchors.ts';
@@ -193,6 +193,3 @@ export async function runKpiOkrDraft(
   const fill = await fillLoop(target, pack, lang, today, signal, () => drafts, (d) => { drafts = d; }, 'kpiOkr:fill');
   return { drafts, pick, rejected, fill };
 }
-
-/** For the batch plan: the current pack when it is the scope's own Project pack. */
-export const scopePack = (scope: string): CustomerPack | null => (kpiOkrTarget(scope) ? loaded.pack : null);

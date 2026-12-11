@@ -1076,23 +1076,47 @@ async function planDraft(input: TaskDraftInput, ai: TaskAi | null): Promise<Draf
     }
     return { ops, states, rationale: tr(input.lang, 'dlv.td.planWhy'), ...(notice ? { notice } : answers.size < solutions.length && ai ? { notice: tr(input.lang, 'dlv.td.ruleFilled', { n: solutions.length - answers.size }) } : {}) };
   }
-  // plan-schedule / plan-owner: BAS's rule on the existing initiatives (dates in order after their dependencies; an owner role).
-  for (const init of inits.filter(show)) {
+  const visible = inits.filter(show);
+  if (input.todoId === 'plan-schedule') {
+    const byId = new Map(inits.map((init) => [init.id, init]));
+    const dependencies = new Map<string, string[]>();
+    const dependsOn = (id: string, target: string, seen = new Set<string>()): boolean => {
+      if (id === target) return true;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return (dependencies.get(id) ?? []).some((next) => dependsOn(next, target, seen));
+    };
+    // Keep earlier valid edges. Remove only missing edges and those that close a cycle.
+    for (const init of inits) dependencies.set(init.id, [...new Set(init.dependsOn)].filter((dep) => byId.has(dep) && !dependsOn(dep, init.id)));
+    const dates = new Map<string, { start: string; end: string }>();
+    const schedule = (init: EntityOf<'initiative'>): { start: string; end: string } => {
+      const known = dates.get(init.id);
+      if (known) return known;
+      const latest = dependencies.get(init.id)!.map((dep) => schedule(byId.get(dep)!).end).sort().at(-1);
+      const start = latest && latest >= init.start ? addDays(latest, 1) : init.start;
+      const span = Math.max(30, Math.round((Date.parse(init.end) - Date.parse(init.start)) / 86_400_000));
+      const end = start === init.start && init.start <= init.end ? init.end : addDays(start, span);
+      const value = { start, end };
+      dates.set(init.id, value);
+      return value;
+    };
+    for (const init of visible) {
+      const deps = dependencies.get(init.id)!;
+      const { start, end } = schedule(init);
+      const values = {
+        ...(deps.length !== init.dependsOn.length ? { dependsOn: deps } : {}),
+        ...(start !== init.start ? { start } : {}),
+        ...(end !== init.end ? { end } : {}),
+      };
+      if (!Object.keys(values).length) continue;
+      states[ops.length] = 'provisional';
+      ops.push({ op: 'set', entityId: init.id, values });
+    }
+  } else for (const init of visible) {
     const values: Record<string, unknown> = {};
     if (input.todoId === 'plan-owner' && !isPerson(init.ownerId) && !init.ownerRole) {
       const solution = input.ctx.pack.byId.get(init.solutionId);
       values.ownerRole = both((l) => tr(l, 'dlv.td.ruleOwnerRole', { name: solution ? solution.name[l] : init.name[l] }));
-    }
-    if (input.todoId === 'plan-schedule') {
-      const deps = init.dependsOn.map((d) => inits.find((x) => x.id === d)).filter((d): d is EntityOf<'initiative'> => !!d);
-      const after = deps.length ? addDays(deps.map((d) => d.end).sort().at(-1)!, 1) : init.start;
-      const missing = init.dependsOn.filter((d) => !inits.some((x) => x.id === d));
-      if (missing.length) values.dependsOn = init.dependsOn.filter((d) => !missing.includes(d));
-      if (init.start < after || init.start > init.end) {
-        const span = Math.max(30, (Date.parse(init.end) - Date.parse(init.start)) / 86_400_000);
-        values.start = init.start < after ? after : init.start;
-        values.end = addDays(values.start as string, span);
-      }
     }
     if (!Object.keys(values).length) continue;
     states[ops.length] = 'provisional';

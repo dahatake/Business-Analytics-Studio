@@ -6,6 +6,9 @@ import { activatePack, loadPack } from '../src/data/pack.ts';
 import { samplePack } from '../src/data/sample.ts';
 import { IMPROVEMENT_STEPS, useProjects, type ImprovementStep } from '../src/state/projects.ts';
 import { demoUseCases } from '../src/modules/usecases/seed.ts';
+import { useCatalogImport } from '../src/modules/usecases/catalog.ts';
+import { deriveDataModel } from '../src/modules/usecases/catalogModel.ts';
+import { loc } from '../src/state/text.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
 import { batchIntervalMs, batchSourceStamp, createBatchPlan, runBatchJob, saveBatchResult, waitForBatchInterval, type BatchJobProgress } from '../src/modules/project/batchDraft.ts';
 import { demoDiscussion } from '../src/modules/project/discussion.ts';
@@ -14,14 +17,17 @@ import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { overviewBaseline, stepBriefContext, useOverview } from '../src/modules/project/overviewModel.ts';
 import { buildStepBrief, useStepBriefs } from '../src/modules/project/stepBrief.ts';
 import { stepDashboard } from '../src/modules/project/stepDashboard.ts';
-import { useDeliverables, useFieldDrafts, useKpiDrafts, useSolutionDrafts, useStrategy } from '../src/modules/project/stores.ts';
+import { useAnalyses, useDeliverables, useFieldDrafts, useKpiDrafts, useProjectDataDrafts, useSolutionDrafts, useStrategy } from '../src/modules/project/stores.ts';
 import { emptyKpiFields } from '../src/modules/project/kpiAdopt.ts';
 import { emptyStrategy } from '../src/modules/project/strategy.ts';
 import { mockSolutionDraft } from '../src/modules/project/solutionDraft.ts';
 import { useTaskDrafts } from '../src/modules/project/taskDrafts.ts';
 import { workflowAnswer } from './fixtures/workflow.ts';
-import { useProcessEdits } from '../src/modules/process/store.ts';
+import { effectiveWorkflow, saveWorkflow, useProcessEdits } from '../src/modules/process/store.ts';
 import { DIAGNOSIS_MARK, diagnosisContext, diagnosisMockAnswer, useDiagnosisDrafts } from '../src/modules/project/issueDiagnosis.ts';
+import { approveProjectDataDraft, dataDraft, planProjectData, PROJECT_DATA_MARK, projectDataRequest, runProjectDataDraft, saveProjectDataDrafts } from '../src/modules/project/projectDataDrafts.ts';
+import { projectDataTargets, workflowTarget } from '../src/modules/project/projectDataTargets.ts';
+import { useSettings } from '../src/state/settings.ts';
 function context(data = samplePack): AppCheckContext {
   const pack = loadPack(data);
   return {
@@ -36,6 +42,7 @@ const taskText = [
 ].join('\n');
 
 function response(call: LiveCall, ctx: AppCheckContext): string {
+  if (call.prompt.startsWith(PROJECT_DATA_MARK)) return '{"items":[]}';
   if (call.prompt.startsWith('[bas-proj:workflowDraft]')) return JSON.stringify(workflowAnswer(call.prompt));
   if (call.prompt.startsWith(DIAGNOSIS_MARK)) return diagnosisMockAnswer(call.prompt);
   if (call.prompt.startsWith('[bas-proj:solution:')) {
@@ -70,8 +77,11 @@ afterEach(() => {
   useStepBriefs.getState().reset();
   useOverview.getState().reset();
   useProcessEdits.getState().reset();
+  useProjectDataDrafts.getState().reset();
+  useAnalyses.getState().reset();
   useDiagnosisDrafts.getState().reset();
   useTaskDrafts.getState().reset();
+  useCatalogImport.getState().reset();
 });
 
 describe('all-step drafts', () => {
@@ -108,14 +118,13 @@ describe('all-step drafts', () => {
     const ctx = context();
     const jobs = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value);
     const solutions = ctx.pack.pack.entities.filter((e) => e.kind === 'solution').map((e) => e.id);
-    expect(jobs).toHaveLength(14 + solutions.length);
+    expect(jobs).toHaveLength(15 + solutions.length);
     expect(jobs.filter((job) => job.kind === 'fields').map((job) => job.step)).toEqual(IMPROVEMENT_STEPS);
     expect(jobs.filter((job) => job.kind === 'brief').map((job) => job.step)).toEqual(IMPROVEMENT_STEPS);
     expect(jobs.at(0)?.kind).toBe('workflow');
     expect(jobs.at(11)?.kind).toBe('strategy');
-    expect(jobs.slice(12, -2).map((job) => (job.kind === 'solution' ? job.solutionId : job.kind))).toEqual(solutions);
-    expect(jobs.at(-2)?.kind).toBe('diagnosis'); // FR-385: after the drafts, before the tasks
-    expect(jobs.at(-1)?.kind).toBe('tasks'); // FR-376: last, after the drafts its sign-off records and fields come from
+    expect(jobs.slice(12, -3).map((job) => (job.kind === 'solution' ? job.solutionId : job.kind))).toEqual(solutions);
+    expect(jobs.slice(-3).map((job) => job.kind)).toEqual(['diagnosis', 'tasks', 'projectData']);
 
     setRuntimeSettingsProvider(() => ({ provider, liveEnabled: true, sendConsent: true, configured: true }));
     const calls: LiveCall[] = [];
@@ -132,7 +141,7 @@ describe('all-step drafts', () => {
 
     // D-44: asis (22 sections) is drafted as separate fields and tasks calls, so there is one call more than jobs.
     // FR-376: the task phase's calls are tagged tasks:<todo> and counted separately.
-    const before = calls.filter((call) => !call.stage?.startsWith('tasks:'));
+    const before = calls.filter((call) => !call.stage?.startsWith('tasks:') && !call.stage?.startsWith('projectData:'));
     expect(before.map((call) => call.provider)).toEqual(Array(14 + solutions.length).fill(provider));
     expect(calls.every((call) => call.provider === provider)).toBe(true);
     expect(before.filter((call) => call.use === 'deliverableDraft').map((call) => call.stage))
@@ -142,7 +151,9 @@ describe('all-step drafts', () => {
     expect(diagnosis).toMatchObject({ mock: false, lang: 'ja', placeholders: [] });
     expect(Object.keys(diagnosis!.issues).sort()).toEqual(diagnosisContext(ctx, 'ja').issues.map((i) => i.id).sort());
     expect(useDeliverables.getState().value.framings).toBeUndefined();
-    expect(useProcessEdits.getState().value?.workflow).toBeDefined();
+    expect(useProcessEdits.getState().value).toBeNull();
+    expect(useProjectDataDrafts.getState().value.find((d) => d.area === 'process')?.patch?.workflow).toBeDefined();
+    expect(useProjectDataDrafts.getState().value.filter((d) => d.area === 'analysis').length).toBeGreaterThan(0);
     expect(calls.filter((call) => call.use === 'solutionDraft')).toHaveLength(solutions.length);
     const solutionDrafts = useSolutionDrafts.getState().value;
     for (const id of solutions) expect(solutionDrafts[`internal:${id}`]).toMatchObject({ mock: false, lang: 'ja' });
@@ -183,6 +194,7 @@ describe('all-step drafts', () => {
     ctx.objectives = [{ id: 'private-objective', text: '秘密目標' }];
     ctx.deliverables = setField(ctx.deliverables, 'asis', 'problem', { text: '秘密の文章', author: 'human', updatedAt: '2026-11-09' });
     const jobs = createBatchPlan(ctx, 'ja', 'external', 'demo', { objectiveIssues: [] });
+    expect(jobs.some((job) => job.kind === 'projectData' || job.kind === 'workflow')).toBe(false);
     expect(jobs.some((job) => job.kind === 'solution' && job.solutionId === 'sol-knowledge-copilot')).toBe(false);
     const sent = jobs.map((job) => `${job.request.prompt}\n${toPromptContext(selectOutbound(job.request.entities ?? [], ctx.pack.byId), 'ja')}`).join('\n');
     for (const secret of ['秘密指標名', 'private metric name', '987654321', '非公開資料由来の指標', 'private-source metric', '876543219', '秘密目標', '秘密の文章', 'src-interview', 'cause-tacit-knowledge', 'person-suzuki-fumiko']) {
@@ -193,6 +205,110 @@ describe('all-step drafts', () => {
       const safe = stepBriefContext(ctx, 'external');
       expect(job.brief.hash).toBe(buildStepBrief(stepDashboard(job.step, safe), safe, 'ja', 'external').hash);
     }
+  });
+
+  it('retries only uncovered ids, keeps malformed and source-only items pending, and never changes source stores', async () => {
+    const ctx = { ...context(), analysis: { analyses: [], activeId: null } };
+    const targets = projectDataTargets(ctx, 'ja');
+    const [one, two, three] = targets.filter((target) => target.area === 'analysis');
+    const requiredSource = targets.find((target) => target.id === 'bizanalysis:mining:source')!;
+    const requests: string[] = [];
+    setRuntimeSettingsProvider(() => ({ provider: 'copilotSdk', liveEnabled: true, sendConsent: true, configured: true }));
+    setLiveTransport(async (call) => {
+      requests.push(call.prompt);
+      const items = requests.length === 1 ? [
+        { id: one!.id, patch: { text: '検証可能な仮説', score: 3, weight: 1 }, note: '担当者に照会', sourceIds: ['invented-source'] },
+        { id: two!.id, patch: { text: '尺度外', score: 9, weight: 1 }, note: '調査票を確認' },
+        { id: 'unexpected-id', patch: { text: '対象外', score: 3, weight: 1 }, note: '無視' },
+      ] : [{ id: two!.id, patch: { text: '修正した仮説', score: 4, weight: 1 }, note: '修正案' }];
+      return { text: JSON.stringify({ items }), inputTokens: 10, outputTokens: 10 };
+    });
+    const before = useAnalyses.getState().value;
+    const pending = [one!, two!, three!, requiredSource];
+    const result = await runProjectDataDraft(projectDataRequest('ja', 'demo'), ctx, { pending, kept: [] }, new AbortController().signal);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).not.toContain(JSON.stringify(one!.id));
+    expect(requests[1]).toContain(JSON.stringify(two!.id));
+    expect(requests.every((prompt) => !prompt.includes(JSON.stringify(requiredSource.id)))).toBe(true);
+    const people = ctx.pack.pack.entities.filter((e) => e.kind === 'person');
+    expect(people.length).toBeGreaterThan(0);
+    expect(requests.every((prompt) => people.every((person) => !prompt.includes(JSON.stringify(person.id))))).toBe(true);
+    expect(result.drafts.map((d) => [d.id, d.patch?.score ?? null])).toEqual([[one!.id, 3], [two!.id, 4], [three!.id, null], [requiredSource.id, null]]);
+    expect(result.drafts[0]?.sourceIds).toEqual([]);
+    saveProjectDataDrafts(result.drafts, () => true);
+    saveProjectDataDrafts([dataDraft(one!, 'en')], () => false);
+    const next = planProjectData(ctx, 'ja', true, targets);
+    expect(next.kept.map((d) => d.id)).toEqual([one!.id, two!.id, requiredSource.id]);
+    expect(next.pending.some((target) => target.id === three!.id)).toBe(true);
+    expect(useAnalyses.getState().value).toEqual(before);
+  });
+
+  it('checks for intervening edits and confirms an edited analysis value in the native store', async () => {
+    const pack = activatePack(samplePack);
+    useSettings.setState({ lang: 'ja', audience: 'internal' });
+    useAnalyses.getState().set({ analyses: [], activeId: null });
+    const ctx = { ...context(), pack, analysis: useAnalyses.getState().value };
+    const target = projectDataTargets(ctx, 'ja', false).find((row) => row.area === 'analysis')!;
+    const saved = dataDraft(target, 'ja');
+    saveProjectDataDrafts([saved], () => true);
+    const edit = { text: '担当者が確認した観察', score: 2, weight: 1 };
+    await expect(approveProjectDataDraft(saved, { ...target, baseline: 'newer value' }, 'demo', pack, edit)).rejects.toThrow();
+    await expect(approveProjectDataDraft(saved, target, 'demo', pack, { ...edit, score: -1 })).rejects.toThrow();
+    expect(useAnalyses.getState().value.analyses).toHaveLength(0);
+    await approveProjectDataDraft(saved, target, 'demo', pack, edit);
+    expect(useAnalyses.getState().value.analyses[0]?.items).toEqual([expect.objectContaining({ ...edit, author: 'human' })]);
+    expect(useProjectDataDrafts.getState().value).toEqual([]);
+  });
+
+  it('keeps the Copilot label on an analysis value approved without editing', async () => {
+    const pack = activatePack(samplePack);
+    useSettings.setState({ lang: 'ja', audience: 'internal' });
+    useAnalyses.getState().set({ analyses: [], activeId: null });
+    const ctx = { ...context(), pack, analysis: useAnalyses.getState().value };
+    const target = projectDataTargets(ctx, 'ja', false).find((row) => row.area === 'analysis')!;
+    const proposal = { text: 'Copilotの仮説', score: 3, weight: 1 };
+    const saved = dataDraft(target, 'ja', { id: target.id, note: '担当者に照会', patch: proposal, sourceIds: [] });
+    saveProjectDataDrafts([saved], () => true);
+    await approveProjectDataDraft(saved, target, 'demo', pack);
+    expect(useAnalyses.getState().value.analyses[0]?.items).toEqual([expect.objectContaining({ ...proposal, author: 'ai' })]);
+  });
+
+  it('keeps recorded workflow measurements when confirming a structural draft', async () => {
+    const pack = activatePack(samplePack);
+    useSettings.setState({ lang: 'ja', audience: 'internal' });
+    const workflow = workflowAnswer('\n\n{"existing":null,"lang":"ja"}').workflow;
+    const measurement = {
+      worker: 'Fixture reviewer', periodStart: '2026-11-01', periodEnd: '2026-11-09', fetchedAt: '2026-11-09',
+      timeZone: 'Asia/Tokyo', coverage: 'partial' as const, warnings: ['Incomplete period'], records: [], sources: [],
+      categories: [{ name: 'Intake', description: 'Verified work log', stageId: 'stage-test', measuredMinutes: 18, estimatedMinutes: 0, calendarMinutes: 0, emailCount: 0, chatCount: 0, sharePct: 100 }],
+    };
+    saveWorkflow({ ...workflow, measurement });
+    const target = workflowTarget({ ...context(), pack }, 'ja');
+    const proposal = { ...workflow, title: '工程案', measurement: { ...measurement, categories: [] } };
+    const draft = dataDraft(target, 'ja', { id: target.id, note: '確認済み', patch: { workflow: proposal }, sourceIds: [] });
+    saveProjectDataDrafts([draft], () => true);
+    await approveProjectDataDraft(draft, target, 'demo', pack);
+    expect(effectiveWorkflow(useProcessEdits.getState().value).workflow).toMatchObject({ title: '工程案', measurement });
+  });
+
+  it('keeps a catalog conflict open until it is resolved without discarding unrelated metadata edits', async () => {
+    const pack = activatePack(samplePack);
+    useSettings.setState({ lang: 'ja', audience: 'internal' });
+    const ctx = { ...context(), pack };
+    const entity = deriveDataModel(ctx.useCases, pack).entities.find((e) => e.id === 'de-customer')!;
+    const catalog = { fileName: 'verified-schema.json', importedAt: '2026-11-09T00:00:00Z', items: [{ id: entity.id, name: '旧顧客台帳', columns: ['legacy'] }] };
+    useCatalogImport.getState().set(catalog);
+    const getTarget = () => projectDataTargets(ctx, 'ja', false).find((row) => row.id === `catalog:difference:${entity.id}`);
+    const draft = dataDraft(getTarget()!, 'ja');
+    saveProjectDataDrafts([draft], () => true);
+    useCatalogImport.getState().set({ ...catalog, items: [{ ...catalog.items[0]!, owner: 'データ管理部' }] });
+    const name = loc(entity.name, 'ja');
+    await expect(approveProjectDataDraft(draft, getTarget(), 'demo', pack, { name, columns: [] })).rejects.toThrow('不一致が残っています');
+    await expect(approveProjectDataDraft(draft, getTarget(), 'demo', pack, { name, columns: ['still-wrong'] })).rejects.toThrow('不一致が残っています');
+    expect(useProjectDataDrafts.getState().value).toHaveLength(1);
+    await approveProjectDataDraft(draft, getTarget(), 'demo', pack, { name, columns: entity.columns.filter((c) => c.source === 'pack').map((c) => c.name) });
+    expect(getTarget()).toBeUndefined();
+    expect(useCatalogImport.getState().value?.items[0]).toMatchObject({ name, owner: 'データ管理部' });
   });
 
   it('D-68: a diff update sends only the missing sections and keeps every existing input, approval and draft', async () => {
@@ -291,7 +407,7 @@ describe('all-step drafts', () => {
     ctx.kpi = { kpis: [], okrs: [] };
     ctx.objectives = [];
     expect(createBatchPlan(ctx, 'ja', 'internal', 'demo', { objectiveIssues: [] }).map((job) => job.kind))
-      .toEqual(['workflow', ...Array(5).fill(['fields', 'brief']).flat(), 'tasks']);
+      .toEqual(['workflow', ...Array(5).fill(['fields', 'brief']).flat(), 'tasks', 'projectData']);
   });
 
   it('surfaces failures and incomplete live results without saving a mock', async () => {

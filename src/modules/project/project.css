@@ -459,6 +459,7 @@
 .dlv-field-approval { margin: 0; font-size: var(--fontSizeBase200); }
 
 .dlv-batch-surface.dlv-batch-surface { width: min(1120px, calc(100vw - 32px)); max-width: min(1120px, calc(100vw - 32px)); }
+.dlv-data-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .dlv-batch-surface .ai-token-table { table-layout: fixed; font-size: var(--fontSizeBase200); }
   .dlv-batch-surface .ai-token-table th:first-child { width: 40%; }

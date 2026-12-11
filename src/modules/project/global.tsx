@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Button, Menu, MenuButton, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuItemRadio, MenuList, MenuPopover, MenuTrigger,
 } from '@fluentui/react-components';
@@ -9,17 +9,16 @@ import {
 } from '@fluentui/react-icons';
 import { useLaunch } from '../../state/launch.ts';
 import { useI18n } from '../../i18n/index.ts';
+import { useSettings } from '../../state/settings.ts';
 import { IMPROVEMENT_STEPS, useActiveProject, useProjects } from '../../state/projects.ts';
 import { navigate, hrefFor } from '../../state/router.ts';
-import { ExportDialog } from './ExportDialog.tsx';
 import { DraftDialog, StepTodoBand, useDeferredCheckContext } from './deliverablesUi.tsx';
-import { evaluateStep, progressOf } from './deliverables.ts';
 import { handoffViews } from './handoff.ts';
 import { importedPackMeta } from '../../data/packStore.ts';
 import { loaded } from '../../data/pack.ts';
 import { CompanyLogo } from './CompanyLogo.tsx';
 import { useTargetLogo } from './common.tsx';
-import { useProjTransient, useProjUi } from './stores.ts';
+import { useProjectDataDrafts, useProjTransient, useProjUi } from './stores.ts';
 import './project.css';
 
 export { StepTodoBand as StepBand };
@@ -28,7 +27,9 @@ const BatchDraftDialog = lazy(() => import('./BatchDraftDialog.tsx').then((m) =>
 const TaskResolutionDialog = lazy(() => import('./TaskResolutionDialog.tsx').then((m) => ({ default: m.TaskResolutionDialog })));
 const TaskDraftDialog = lazy(() => import('./TaskDraftDialogs.tsx').then((m) => ({ default: m.TaskDraftDialog })));
 const TaskReviewDialog = lazy(() => import('./TaskDraftDialogs.tsx').then((m) => ({ default: m.TaskReviewDialog })));
+const ExportDialog = lazy(() => import('./ExportDialog.tsx').then((m) => ({ default: m.ExportDialog })));
 const ApproveAllDialog = lazy(() => import('./ApproveAllDialog.tsx').then((m) => ({ default: m.ApproveAllDialog })));
+const ProjectDataReviewDialog = lazy(() => import('./ProjectDataReviewDialog.tsx').then((m) => ({ default: m.ProjectDataReviewDialog })));
 
 /** FR-148 / FR-176: the work-target menu (demo or company → project) at the top of every screen. */
 function WorkTargetMenu() {
@@ -111,7 +112,8 @@ export function Stepper() {
       <ol role="list">
         {IMPROVEMENT_STEPS.map((s, i) => {
           const isCurrent = i === current;
-          const complete = progressOf(evaluateStep(s, ctx)).complete;
+          // handoffViews already judged every step's to-dos on this ctx; reuse it instead of evaluating each step again.
+          const complete = handoffs[i]!.todos.complete;
           const Icon = STEP_ICONS[s][isCurrent ? 'filled' : 'regular'];
           return (
             <li key={s}>
@@ -157,9 +159,14 @@ function ExportButton() {
 }
 
 export function TopBarSlot({ restricted = false }: { restricted?: boolean }) {
+  const { t, lang } = useI18n();
+  const internal = useSettings((s) => s.audience === 'internal');
+  const pending = useProjectDataDrafts((s) => Array.isArray(s.value) && s.value.some((draft) => draft?.lang === lang));
+  const openReview = useProjTransient((s) => s.openDataDraftReview);
   return (
     <div className="proj-topbar">
       <WorkTargetMenu />
+      {!restricted && internal && pending && <Button appearance="subtle" onClick={openReview} data-testid="dlv-data-review-open">{t('dlv.dataReview.title')}</Button>}
       {!restricted && <ExportButton />}
     </div>
   );
@@ -172,6 +179,7 @@ export function Overlay() {
   const taskDraftTodoId = useProjTransient((s) => s.taskDraftTodoId);
   const taskReviewOpen = useProjTransient((s) => s.taskReviewOpen);
   const approveAllOpen = useProjTransient((s) => s.approveAllOpen);
+  const dataDraftReviewOpen = useProjTransient((s) => s.dataDraftReviewOpen);
   const target = useProjects((s) => s.target);
   const queued = useProjUi((s) => s.autoDraftProjects);
   const openBatchDraft = useProjTransient((s) => s.openBatchDraft);
@@ -194,14 +202,19 @@ export function Overlay() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [openExport]);
+  const exportOpen = useProjTransient((s) => s.exportOpen);
+  // Loaded on first use, then kept mounted so the dialog keeps its closing transition.
+  const [exportUsed, setExportUsed] = useState(false);
+  if (exportOpen && !exportUsed) setExportUsed(true);
   return (
     <>
-      <ExportDialog />
+      {exportUsed && <Suspense fallback={null}><ExportDialog /></Suspense>}
       <DraftDialog />
       {batchOpen && <Suspense fallback={null}><BatchDraftDialog /></Suspense>}
       {resolutionTodoId && <Suspense fallback={null}><TaskResolutionDialog key={resolutionTodoId} todoId={resolutionTodoId} /></Suspense>}
       {taskReviewOpen && <Suspense fallback={null}><TaskReviewDialog /></Suspense>}
       {approveAllOpen && <Suspense fallback={null}><ApproveAllDialog /></Suspense>}
+      {dataDraftReviewOpen && <Suspense fallback={null}><ProjectDataReviewDialog /></Suspense>}
       {taskDraftTodoId && <Suspense fallback={null}><TaskDraftDialog key={taskDraftTodoId} todoId={taskDraftTodoId} /></Suspense>}
     </>
   );

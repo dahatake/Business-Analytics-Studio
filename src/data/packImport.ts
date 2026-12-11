@@ -129,7 +129,7 @@ export interface ImportAnalysis {
 
 /* ---------- 1. Extract JSON from files or a pasted answer ---------- */
 
-export { extractJson, type ExtractResult } from './jsonExtract.ts';
+export { extractJson } from './jsonExtract.ts';
 
 /* ---------- 2. Classify and merge parts ---------- */
 

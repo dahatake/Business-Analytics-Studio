@@ -417,5 +417,3 @@ export async function fetchSitePages(rawUrl: string, deps: SiteDeps = {}, purpos
   }
   return { pages, failed };
 }
-
-export { tierOf as factTier };

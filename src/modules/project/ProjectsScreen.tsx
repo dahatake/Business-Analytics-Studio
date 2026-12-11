@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { reloadAfterDeviceSave } from '../../data/deviceStorage.ts';
 import { Badge, Button, Field, Input, MessageBar, MessageBarBody, Textarea } from '@fluentui/react-components';
 import { Add20Regular, ArrowDownload20Regular, ArrowUpload20Regular, BotSparkle20Regular, Delete20Regular, Edit20Regular, Open20Regular, Settings20Regular } from '@fluentui/react-icons';
@@ -8,7 +8,7 @@ import { MAX_PROJECTS_PER_COMPANY, useProjects, type AddProjectResult, type Comp
 import { hrefFor, navigate } from '../../state/router.ts';
 import { openAiSettings } from '../ai/uiStore.ts';
 import { BackToHome, ScrollRegion } from './common.tsx';
-import { generatePrefillFor, PackGenerateDialog, type PackGenTarget } from './PackGenerateDialog.tsx';
+import type { PackGenTarget } from './PackGenerateDialog.tsx';
 import type { PackGenInput } from './packGenerate.ts';
 import { importedPacks, type ImportedPackMeta } from '../../data/packStore.ts';
 import { CompanyEditDialog, ProjectEditDialog } from './ProjectEditDialogs.tsx';
@@ -22,6 +22,9 @@ import type { CompanyMergePolicy } from '../../data/packLayers.ts';
 import { downloadProjectFile } from './ProjectMergeDialog.tsx';
 import { useProjectManagement } from './useProjectManagement.tsx';
 import './project.css';
+
+const PackGenerateDialog = lazy(() => import('./PackGenerateDialog.tsx').then((m) => ({ default: m.PackGenerateDialog })));
+const generatePrefillFor = async (projectId: string) => (await import('./PackGenerateDialog.tsx')).generatePrefillFor(projectId);
 
 /** FR-137〜FR-139, FR-342: register companies, manage up to PARAM-031 projects each, export/import a Project pack with its ids. */
 export function ProjectsScreen() {
@@ -153,18 +156,20 @@ export function ProjectsScreen() {
       <CompanyEditDialog company={editCompany} onClose={() => setEditCompany(null)} />
       <ProjectEditDialog project={editProject} onClose={() => setEditProject(null)} />
       {gen && (
-        <PackGenerateDialog
-          open
-          target={gen.target}
-          prefill={gen.prefill}
-          onClose={() => setGen(null)}
-          onOpenProject={(projectId) => {
-            navigate(hrefFor('/'));
-            setTarget({ kind: 'project', projectId });
-            // A pack saved for the project that is already active needs an explicit restart to be loaded (main.tsx).
-            reloadAfterDeviceSave();
-          }}
-        />
+        <Suspense fallback={null}>
+          <PackGenerateDialog
+            open
+            target={gen.target}
+            prefill={gen.prefill}
+            onClose={() => setGen(null)}
+            onOpenProject={(projectId) => {
+              navigate(hrefFor('/'));
+              setTarget({ kind: 'project', projectId });
+              // A pack saved for the project that is already active needs an explicit restart to be loaded (main.tsx).
+              reloadAfterDeviceSave();
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -377,6 +377,25 @@ describe('individual task resolution drafts', () => {
 });
 
 describe('FR-376: drafts that resolve every open task', () => {
+  it('repairs a schedule cycle and propagates dates along the preserved chain', async () => {
+    const first = 'init-dp-pilot';
+    const second = 'init-dp-rollout';
+    const third = 'init-vi-pilot';
+    const dates = { start: '2026-07-01', end: '2026-07-31' };
+    const deps: Record<string, string> = { [first]: second, [second]: third, [third]: first };
+    const ctx = { ...demo(), pack: loadPack({
+      ...samplePack,
+      entities: samplePack.entities.map((e) => e.kind === 'initiative' && deps[e.id] ? { ...e, ...dates, dependsOn: [deps[e.id]!] } : e),
+    }) };
+    const draft = await draftTask({ ctx, step: 'deliverable', todoId: 'plan-schedule', lang: 'ja', audience: 'internal', editor: '' }, null);
+    expect(draft).not.toBeNull();
+    const after = applyTaskOps(ctx, draft!.ops).ctx;
+    expect(after.pack.byId.get(third)).toMatchObject({ ...dates, dependsOn: [] });
+    expect(after.pack.byId.get(second)).toMatchObject({ start: '2026-08-01', end: '2026-08-31', dependsOn: [third] });
+    expect(after.pack.byId.get(first)).toMatchObject({ start: '2026-09-01', dependsOn: [second] });
+    expect(doneIds(allResults(after)).has('plan-schedule')).toBe(true);
+  });
+
   it('without Copilot, BAS rules draft every draftable task and the checks confirm that approving completes it', async () => {
     const ctx = demo();
     const { drafts, failed } = await draftAllTasks({ ctx, lang: 'ja', audience: 'internal', editor: '' }, { recommendation: () => undefined, fieldDraft: () => undefined }, null);

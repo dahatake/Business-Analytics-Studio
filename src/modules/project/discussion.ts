@@ -4,7 +4,7 @@ import { loc, type Localizable } from '../../state/text.ts';
 import type { Lang } from '../../i18n/core.ts';
 import { LocalizableSchema, newId, type Classification, type DiscussionData, type DiscussionRecord, type RecordKind, type Theme } from './model.ts';
 import { GlossaryEntrySchema } from '../../data/extensionSchemas.ts';
-export { GlossaryEntrySchema, GlossarySchema } from '../../data/extensionSchemas.ts';
+export { GlossaryEntrySchema } from '../../data/extensionSchemas.ts';
 
 /** PARAM-063: decisions and next actions per discussed theme (each), G-001. */
 export const MIN_PER_THEME = 1;

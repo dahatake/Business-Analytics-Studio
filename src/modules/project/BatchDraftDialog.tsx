@@ -32,6 +32,7 @@ export function BatchDraftDialog() {
   const close = useProjTransient((s) => s.closeBatchDraft);
   const openDraft = useProjTransient((s) => s.openDraft);
   const openTaskReview = useProjTransient((s) => s.openTaskReview);
+  const openDataDraftReview = useProjTransient((s) => s.openDataDraftReview);
   const [scope] = useState(currentScope);
   const [provider] = useState(() => useAiSettings.getState().provider);
   // D-68: a diff update by default; the mode can be changed until the first job has run.
@@ -51,6 +52,7 @@ export function BatchDraftDialog() {
   const [fillNotice, setFillNotice] = useState<{ n: number; unacquired: number; warning?: string } | null>(null);
   const [fieldWarnings, setFieldWarnings] = useState<Record<string, string>>({});
   const [taskSummary, setTaskSummary] = useState<{ drafts: number; failed: string[] } | null>(null);
+  const [dataSummary, setDataSummary] = useState<{ n: number; open: number; warning?: string } | null>(null);
   const completed = useRef(new Set<string>());
   const attempts = useRef(new Map<AiUse, number>());
   const [startedAt] = useState(() => new Date().toISOString());
@@ -75,6 +77,7 @@ export function BatchDraftDialog() {
     if (job.kind === 'kpiOkr') return t('dlv.batch.kpiOkr');
     if (job.kind === 'solution') return t('dlv.batch.solution', { name: job.name });
     if (job.kind === 'tasks') return t('dlv.batch.tasks');
+    if (job.kind === 'projectData') return t('dlv.dataReview.title');
     return t(job.kind === 'fields' ? 'dlv.batch.fields' : 'dlv.batch.brief', { step: t(`proj.step.${job.step}`) });
   };
   const tokenNameOf = (line: TokenLine): string => {
@@ -202,11 +205,12 @@ export function BatchDraftDialog() {
           unacquired: result.proposals.filter((p) => p.basis === 'unacquired').length,
           ...(result.warning ? { warning: result.warning } : {}),
         });
-        if (result.kind === 'fields' && result.warning) {
+        if ((result.kind === 'fields' || result.kind === 'workflow') && result.warning) {
           const detail = result.warning;
           setFieldWarnings((current) => ({ ...current, [batchJobId(job)]: detail }));
         }
         if (result.kind === 'tasks') setTaskSummary({ drafts: result.drafts.length, failed: result.failed.map((f) => `${t(todoKey(f.todoId), { max: PAYBACK_MAX_YEARS })}: ${f.message}`) });
+        if (result.kind === 'projectData') setDataSummary({ n: result.drafts.length, open: result.drafts.filter((draft) => draft.patch === null).length, warning: result.warning });
         completed.current.add(batchJobId(job));
         setStatus(job, 'done');
         setActiveProgress(null);
@@ -294,7 +298,13 @@ export function BatchDraftDialog() {
                       {fieldWarnings[id] && <p role="alert">{t('dlv.batch.liveFailed', { detail: fieldWarnings[id] })}</p>}
                       {!busy && ready && (job.kind === 'fields' || job.kind === 'fill') && <Button size="small" onClick={() => review(job)}>{t('dlv.batch.review')}</Button>}
                       {!busy && ready && job.kind === 'brief' && <a href={hrefFor('/step', { step: job.step })} onClick={close}>{t('dlv.batch.briefLink')}</a>}
-                      {!busy && ready && job.kind === 'workflow' && <a href={hrefFor('/process')} onClick={close}>{t('bp.title')}</a>}
+                      {!busy && ready && (job.kind === 'workflow' || job.kind === 'projectData') && <Button size="small" onClick={() => { close(); openDataDraftReview(); }} data-testid={`dlv-batch-review-${job.kind}`}>{t('dlv.dataReview.title')}</Button>}
+                      {job.kind === 'projectData' && dataSummary && (
+                        <>
+                          <p role="status">{t('dlv.dataReview.summary', dataSummary)}</p>
+                          {dataSummary.warning && <p role="alert">{t('dlv.batch.liveFailed', { detail: dataSummary.warning })}</p>}
+                        </>
+                      )}
                       {!busy && ready && job.kind === 'diagnosis' && <a href={hrefFor('/step', { step: 'asis', view: 'details', target: 'step-diagnosis' })} onClick={close}>{t('dlv.batch.diagnosisLink')}</a>}
                       {!busy && ready && job.kind === 'strategy' && <a href={hrefFor('/', { draft: 'shared' })} onClick={close}>{t('dlv.batch.strategyLink')}</a>}
                       {!busy && ready && job.kind === 'objectives' && <a href={hrefFor('/')} onClick={close}>{t('dlv.batch.objectivesLink')}</a>}

@@ -378,9 +378,7 @@ const AiJudgement = {
   by: z.string().optional(),
 };
 export const AiCapabilityStateSchema = z.object({ id: z.enum(AI_CAPABILITIES), level: z.number().int().min(0).max(3), ...AiJudgement }).passthrough();
-export type AiCapabilityState = z.infer<typeof AiCapabilityStateSchema>;
 export const AiAreaCheckSchema = z.object({ id: z.enum(AI_AREA_CHECKS), met: z.boolean(), ...AiJudgement }).passthrough();
-export type AiAreaCheck = z.infer<typeof AiAreaCheckSchema>;
 /** One turn of the loop: an evaluation against the area's own rubric (0–100, higher is better). */
 export const AiEvaluationSchema = z.object({
   date: z.iso.date(),
@@ -579,12 +577,10 @@ export type ImportDraftsExtension = z.infer<typeof ImportDraftsExtension>;
  *   from a process mining report in the material or computed in the app from an imported log. Never raw events.
  */
 export const RISK_CATEGORIES = ['strategic', 'operational', 'financial', 'legal', 'safety', 'privacy', 'security', 'ai'] as const;
-export type RiskCategory = (typeof RISK_CATEGORIES)[number];
 export const CONTROL_TYPES = ['preventive', 'detective', 'corrective'] as const;
 export const CAPABILITY_ROLES = ['differentiating', 'standard'] as const;
 /** The report's order of options: remove the work, consolidate, standardise, automate with rules, AI, source out. */
 export const TRANSFORM_OPTIONS = ['eliminate', 'consolidate', 'standardize', 'automate', 'ai', 'outsource'] as const;
-export type TransformOption = (typeof TRANSFORM_OPTIONS)[number];
 export const CONFIDENCE_LEVELS = ['high', 'medium', 'low'] as const;
 export const DECISION_STATUSES = ['open', 'decided'] as const;
 /** Prosci ADKAR, in the order a person goes through it. */

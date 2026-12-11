@@ -22,6 +22,9 @@ import { approveGeneratedBrief, buildStepBrief, useStepBriefs, type StepBrief } 
 import { stepDashboard } from './stepDashboard.ts';
 import { kpisForScope, useDeliverables, useFieldDrafts, useKpiDrafts, useKpis, useObjectiveDrafts, useProjUi, useSolutionDrafts, useStrategy } from './stores.ts';
 import { normalizeStrategy } from './strategy.ts';
+import { approveProjectDataDraft, savedProjectDataDrafts, validateDataPatch } from './projectDataDrafts.ts';
+import { projectDataTargets, workflowTarget } from './projectDataTargets.ts';
+import { useProjectDataDrafts } from './stores.ts';
 import { appendObjective } from './strategyPortal.ts';
 import { approveTaskDrafts, TaskApprovalError } from './taskDraftCommit.ts';
 import { allResults, approvalOrder, doneIds, normalizeTaskDrafts, taskDraftKey, taskStatuses, useTaskDrafts } from './taskDrafts.ts';
@@ -29,7 +32,7 @@ import { allResults, approvalOrder, doneIds, normalizeTaskDrafts, taskDraftKey, 
 type Audience = 'internal' | 'external';
 
 /** Every kind of draft BAS saves, in the order they are approved (see approveAllDrafts). */
-export const DRAFT_KINDS = ['brief', 'overview', 'diagnosis', 'solution', 'objective', 'kpiOkr', 'fields', 'recommendation', 'useCase', 'task'] as const;
+export const DRAFT_KINDS = ['brief', 'overview', 'diagnosis', 'solution', 'objective', 'kpiOkr', 'fields', 'recommendation', 'useCase', 'projectData', 'task'] as const;
 export type DraftKind = (typeof DRAFT_KINDS)[number];
 
 /** Why a draft is left as a draft. Each reason names what the person does instead. */
@@ -190,6 +193,22 @@ export function planApproveAll(audience: Audience, lang: Lang): ApprovalPlan {
     if (uc.status !== 'draft' || !useCaseVisible(uc, audience, loaded.byId)) continue;
     if (useCaseGaps(uc, lang)) skip('useCase', uc.id, 'incomplete');
     else plan('useCase', uc.id, uc);
+  }
+
+  if (internal) {
+    const targets = new Map([...projectDataTargets(ctx, lang, false), workflowTarget(ctx, lang)].map((target) => [target.id, target]));
+    for (const draft of savedProjectDataDrafts(useProjectDataDrafts.getState().value)) {
+      const target = targets.get(draft.id);
+      if (draft.lang !== lang) skip('projectData', draft.id, 'lang');
+      else if (!draft.patch) skip('projectData', draft.id, 'review', draft.label);
+      else if (!target || target.baseline !== draft.baseline) skip('projectData', draft.id, 'stale', draft.label);
+      else {
+        try {
+          validateDataPatch(target, draft.patch);
+          plan('projectData', draft.id, draft);
+        } catch (e) { skip('projectData', draft.id, 'invalid', errorText(e)); }
+      }
+    }
   }
 
   const drafts = normalizeTaskDrafts(useTaskDrafts.getState().value);
@@ -405,6 +424,21 @@ export async function approveAllDrafts(plan: ApprovalPlan): Promise<ApprovalResu
       useUseCases.getState().set(list.map((u) => (u.id === uc.id ? confirmed : u)));
     }
     approved.useCase += 1;
+  }
+
+  const projectData = planned('projectData');
+  for (const item of [...projectData.filter((i) => i.key === 'process:workflow'), ...projectData.filter((i) => i.key !== 'process:workflow')]) {
+    const draft = savedProjectDataDrafts(useProjectDataDrafts.getState().value).find((d) => d.id === item.key && d.lang === lang);
+    if (!unchanged(item, draft) || !draft) continue;
+    const ctx = liveCheckContext();
+    const target = draft.area === 'process' ? workflowTarget(ctx, lang) : projectDataTargets(ctx, lang, false).find((candidate) => candidate.id === draft.id);
+    try {
+      await approveProjectDataDraft(draft, target, scope, ctx.pack);
+      approved.projectData += 1;
+    } catch (e) {
+      if (!sameTarget()) throw new ApproveAllError('target');
+      failed(item, e);
+    }
   }
 
   const taskIds = planned('task').map((i) => i.key);

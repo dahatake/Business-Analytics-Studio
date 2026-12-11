@@ -46,7 +46,6 @@ export const WORDS = {
 } as const satisfies Record<string, Bi>;
 
 export const label = (lang: 'ja' | 'en', e: Evidence) => (lang === 'ja' ? `【${EVIDENCE_LABEL[e].ja}】` : `[${EVIDENCE_LABEL[e].en}]`);
-export const cellText = (c: Cell) => (typeof c === 'string' ? c : c.text);
 const mdEscape = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
 function mdCell(pkg: AnalysisPackage, c: Cell): string {

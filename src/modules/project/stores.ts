@@ -16,6 +16,7 @@ import { demoValue, emptyValue, type ValueData } from './valueModel.ts';
 import type { DecisionInputs } from './decisionSupport.ts';
 import type { SavedSolutionDraft } from './solutionDraft.ts';
 import type { ObjectiveDraft } from './objectiveDraft.ts';
+import type { ProjectDataDraft } from './projectDataDrafts.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
 import type { Lang } from '../../i18n/core.ts';
 import { useUseCases, type UseCase } from '../usecases/store.ts';
@@ -43,6 +44,7 @@ export const useAnalyses = createScopedStore<AnalysisData>('proj.analysis', (sco
 export const useKpiDrafts = createScopedStore<KpiDrafts>('proj.kpiDrafts', () => emptyDrafts());
 /** FR-367: business objectives Copilot could not confirm word for word (unclear) or built from related data (drafted). */
 export const useObjectiveDrafts = createScopedStore<ObjectiveDraft[]>('proj.objectiveDrafts', () => []);
+export const useProjectDataDrafts = createScopedStore<ProjectDataDraft[]>('proj.projectDataDrafts', () => []);
 /** Save generated analysis results to their project even when the user has not opened that project yet. */
 export function saveAnalysisForProject(projectId: string, value: AnalysisData) {
   const store = useAnalyses.getState();
@@ -135,6 +137,7 @@ interface ProjTransient {
   taskDraftTodoId: string | null;
   taskReviewOpen: boolean;
   approveAllOpen: boolean;
+  dataDraftReviewOpen: boolean;
   /** Last applied draft, announced by the to-do band. */
   draftApplied: DraftApplied | null;
   openExport: (themeId?: string | null) => void;
@@ -152,6 +155,8 @@ interface ProjTransient {
   closeTaskReview: () => void;
   openApproveAll: () => void;
   closeApproveAll: () => void;
+  openDataDraftReview: () => void;
+  closeDataDraftReview: () => void;
 }
 
 export const useProjTransient = create<ProjTransient>()((set) => ({
@@ -165,6 +170,7 @@ export const useProjTransient = create<ProjTransient>()((set) => ({
   taskDraftTodoId: null,
   taskReviewOpen: false,
   approveAllOpen: false,
+  dataDraftReviewOpen: false,
   draftApplied: null,
   openExport: (themeId = null) => set({ exportOpen: true, exportThemeId: themeId }),
   closeExport: () => set({ exportOpen: false }),
@@ -181,6 +187,8 @@ export const useProjTransient = create<ProjTransient>()((set) => ({
   closeTaskReview: () => set({ taskReviewOpen: false }),
   openApproveAll: () => set({ approveAllOpen: true }),
   closeApproveAll: () => set({ approveAllOpen: false }),
+  openDataDraftReview: () => set({ dataDraftReviewOpen: true }),
+  closeDataDraftReview: () => set({ dataDraftReviewOpen: false }),
 }));
 
 /** One editor (undo stack + history) per scope; rebuilt when the work target changes so projects never share undo. */

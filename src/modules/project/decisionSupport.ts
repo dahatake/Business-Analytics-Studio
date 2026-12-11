@@ -358,7 +358,6 @@ export function riskMatrix(r: DecisionReport, inputs: DecisionInputs): { cells: 
 export const AUTO_CHECKS = ['alternatives', 'evidence', 'falsifiers', 'mitigations', 'questions', 'robust'] as const;
 export type AutoCheck = (typeof AUTO_CHECKS)[number];
 export const MANUAL_CHECKS = ['premortem', 'baseRate', 'dissent', 'sunkCost', 'owner'] as const;
-export type ManualCheck = (typeof MANUAL_CHECKS)[number];
 
 export interface CheckResult { id: AutoCheck; ok: boolean; value: number; total: number }
 

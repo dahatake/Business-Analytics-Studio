@@ -13,8 +13,6 @@ export interface WorkIqFinding {
   invalidCitations?: number;
 }
 
-export type WorkIqSearchError = { code: string };
-
 /**
  * Searches Work IQ for the material a requirements definition needs (rules, current systems, user voices). It reads
  * only; nothing is saved until a person adopts a finding as evidence.

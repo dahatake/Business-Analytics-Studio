@@ -1,4 +1,4 @@
-import { BA_LISTS, BusinessAnalysisExtension, RequirementEvidenceExtension, sanitizeBusinessAnalysis, type BaList, type ProcessMining } from '../../data/extensionSchemas.ts';
+import { BusinessAnalysisExtension, RequirementEvidenceExtension, sanitizeBusinessAnalysis, type BaList, type ProcessMining } from '../../data/extensionSchemas.ts';
 import { loaded } from '../../data/pack.ts';
 import { createScopedStore } from '../../state/projects.ts';
 import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
@@ -90,5 +90,3 @@ export function freeId(data: Ba, list: BaList, prefix: string): string {
   while (used.has(`${prefix}-${n}`)) n++;
   return `${prefix}-${n}`;
 }
-
-export const countItems = (data: Ba) => BA_LISTS.reduce((n, k) => n + ((data[k] ?? []) as unknown[]).length, 0) + (data.processMining ? 1 : 0);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { reloadAfterDeviceSave } from '../../data/deviceStorage.ts';
 import { Badge, Button, Checkbox, Field, Input, MessageBar, MessageBarBody } from '@fluentui/react-components';
 import { Add20Regular, BotSparkle20Regular, Delete20Regular, Edit20Regular, Open20Regular, Settings20Regular, Sparkle20Regular } from '@fluentui/react-icons';
@@ -12,11 +12,15 @@ import { LanguageToggle } from '../../ui/LanguageToggle.tsx';
 import { openSettings } from '../ai/uiStore.ts';
 import { parseBrand, type LogoUsage } from '../ops/brand.ts';
 import { CompanyLogo } from './CompanyLogo.tsx';
-import { generatePrefillFor, PackGenerateDialog, type PackGenTarget } from './PackGenerateDialog.tsx';
+import type { PackGenTarget } from './PackGenerateDialog.tsx';
 import type { PackGenInput } from './packGenerate.ts';
 import { useProjectManagement } from './useProjectManagement.tsx';
 import { AUTO_GENERATE_KEY } from './packAutoGenerate.ts';
 import './project.css';
+
+// The generator (and its Work IQ / Copilot pipeline) loads only when a person opens it, not with the start-up screen.
+const PackGenerateDialog = lazy(() => import('./PackGenerateDialog.tsx').then((m) => ({ default: m.PackGenerateDialog })));
+const generatePrefillFor = async (projectId: string) => (await import('./PackGenerateDialog.tsx')).generatePrefillFor(projectId);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -211,17 +215,19 @@ export function LaunchScreen() {
 
         {management.dialogs}
         {gen && (
-          <PackGenerateDialog
-            open
-            target={gen.target}
-            prefill={gen.prefill}
-            onClose={() => setGen(null)}
-            onOpenProject={(projectId) => {
-              open({ kind: 'project', projectId });
-              // A pack saved for the project that is already active needs an explicit restart to be loaded (main.tsx).
-              reloadAfterDeviceSave();
-            }}
-          />
+          <Suspense fallback={null}>
+            <PackGenerateDialog
+              open
+              target={gen.target}
+              prefill={gen.prefill}
+              onClose={() => setGen(null)}
+              onOpenProject={(projectId) => {
+                open({ kind: 'project', projectId });
+                // A pack saved for the project that is already active needs an explicit restart to be loaded (main.tsx).
+                reloadAfterDeviceSave();
+              }}
+            />
+          </Suspense>
         )}
         <section className="launch-section" aria-labelledby="launch-new">
           <h2 id="launch-new" className="proj-h2">{t('proj.launch.newTitle')}</h2>

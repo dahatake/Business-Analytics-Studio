@@ -34,10 +34,6 @@ export function layoutOf(d: WorkspaceData, persona: WsPersona = sane(d).persona)
   return defaults.get(persona)!;
 }
 
-export function currentPersona(): WsPersona {
-  return sane(useWorkspace.getState().value).persona;
-}
-
 export function setLayout(update: (l: Layout) => Layout) {
   useWorkspace.getState().set((prev) => {
     const d = sane(prev);

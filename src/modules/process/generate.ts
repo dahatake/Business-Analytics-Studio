@@ -9,7 +9,7 @@ import { askWorkIqSections, RelayError, type WorkIqProvider, type WorkIqSectionI
 import { useAiSettings, workIqReady } from '../ai/settingsStore.ts';
 import { objectiveTarget } from '../project/objectiveDraft.ts';
 import { effectiveWorkflow, useProcessEdits } from './store.ts';
-import { completeWorkflowWithRepair, workflowPrompt, type WorkflowEvidence } from './workflowDraft.ts';
+import { completeWorkflowWithRepair, workflowPrompt, WorkflowDraftError, type WorkflowEvidence } from './workflowDraft.ts';
 
 export function processContext(lang: Lang): { purpose: string; evidence: WorkflowEvidence[] } {
   const target = objectiveTarget();
@@ -61,7 +61,7 @@ export async function generateProcess(request: AiRequest, signal: AbortSignal, p
   progress?.('generate');
   const response = await aiLive({ ...request, prompt: workflowPrompt(workflow, purpose, request.lang, evidence) }, signal);
   const parsed: unknown = parseModelJson(response.text);
-  if (!parsed || typeof parsed !== 'object' || !('workflow' in parsed)) throw new Error('Missing workflow in AI response');
+  if (!parsed || typeof parsed !== 'object' || !('workflow' in parsed)) throw new WorkflowDraftError('Missing workflow in AI response');
   const completed = await completeWorkflowWithRepair(workflow, parsed.workflow, request.lang, evidence, async (prompt, round) => {
     const correction = await aiLive({ ...request, prompt, stage: `workflow-repair-${round}` }, signal);
     try {

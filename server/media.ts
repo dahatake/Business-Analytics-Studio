@@ -3,7 +3,7 @@ import { deflateSync } from 'node:zlib';
 import { MEDIA_TEST_TIMEOUT_MS, mediaTestUrl, type MediaService } from '../src/ai/mediaConnection.ts';
 
 export {
-  MEDIA_SERVICES, MEDIA_TEST_TIMEOUT_MS, VISION_API_VERSION, foundryMediaEndpoint, foundrySubdomain, isMediaService, mediaTestUrl,
+  MEDIA_SERVICES, MEDIA_TEST_TIMEOUT_MS, foundryMediaEndpoint, foundrySubdomain, isMediaService, mediaTestUrl,
 } from '../src/ai/mediaConnection.ts';
 export type { MediaService, MediaUnavailable } from '../src/ai/mediaConnection.ts';
 

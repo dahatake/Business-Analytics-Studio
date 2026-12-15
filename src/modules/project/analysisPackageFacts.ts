@@ -64,7 +64,7 @@ export function scopeMethod(k: Kit): PkgSection[] {
     [{ ja: '課題の優先順位', en: 'Issue priority' }, { ja: '影響度 × 実現性（重み 60:40）', en: 'Impact × feasibility (weights 60:40)' }, k.issues.length > 0],
     [{ ja: '根本原因', en: 'Root causes' }, { ja: 'パレート分析・因果の連鎖', en: 'Pareto analysis, causal chain' }, k.causes.length > 0],
     [{ ja: '施策の選択肢', en: 'Options' }, { ja: '選ぶ順序（業務をなくす → 簡素化 → 仕組み → 既製品 → ローコード・AI → 開発 → 外部）', en: 'Selection order (eliminate → simplify → mechanism → buy → low-code/AI → build → external)' }, k.solutions.some((s) => !!s.rung)],
-    [{ ja: '効果の見込み', en: 'Benefit outlook' }, { ja: 'モンテカルロ（P10–P90）', en: 'Monte Carlo (P10–P90)' }, contributions > 0],
+    [{ ja: '効果の見込み', en: 'Benefit outlook' }, { ja: '何度も試す計算（10 回に 8 回の範囲）', en: 'Monte Carlo (P10–P90)' }, contributions > 0],
     [{ ja: '遅延のコスト', en: 'Cost of delay' }, { ja: 'Cost of Delay', en: 'Cost of Delay' }, k.delay.size > 0],
     [{ ja: '戦略分析', en: 'Strategy analysis' }, { ja: 'SWOT・ファイブフォース・バリューチェーン・3C・BSC', en: 'SWOT, Five Forces, value chain, 3C, BSC' }, k.ctx.analysis.analyses.length > 0],
     [{ ja: 'リスクと統制', en: 'Risk and control' }, { ja: 'ISO 31000・Risk and Control Matrix', en: 'ISO 31000, risk and control matrix' }, !!k.ba?.risks?.length],
@@ -193,9 +193,9 @@ export function asIsPerformance(k: Kit): PkgSection[] {
     id: 'totals', title: L({ ja: '全体の指標（As-Is）', en: 'Totals (as-is)' }),
     blocks: [{
       kind: 'stats', items: [
-        { label: L({ ja: 'リードタイム（最長経路）', en: 'Lead time (longest path)' }), value: hours(k, t.leadHours), evidence: ev },
-        { label: L({ ja: '自社のリードタイム', en: 'Own lead time' }), value: hours(k, t.ownLeadHours), evidence: ev },
-        { label: L({ ja: 'プロセス効率（作業 ÷ 自社リードタイム）', en: 'Process efficiency (touch ÷ own lead)' }), value: pct(k, t.efficiency), evidence: ev },
+        { label: L({ ja: 'かかる時間（最長の経路）', en: 'Lead time (longest path)' }), value: hours(k, t.leadHours), evidence: ev },
+        { label: L({ ja: '自社でかかる時間', en: 'Own lead time' }), value: hours(k, t.ownLeadHours), evidence: ev },
+        { label: L({ ja: 'プロセス効率（作業時間 ÷ 自社でかかる時間）', en: 'Process efficiency (touch ÷ own lead)' }), value: pct(k, t.efficiency), evidence: ev },
         { label: L({ ja: '月間工数', en: 'Effort per month' }), value: hours(k, t.effortHours), evidence: ev },
         { label: 'FTE', value: num(k, t.fte), evidence: ev },
         { label: L({ ja: '月間人件費（TDABC）', en: 'Labour cost per month (TDABC)' }), value: yen(k, t.costJpy), evidence: ev },
@@ -208,7 +208,7 @@ export function asIsPerformance(k: Kit): PkgSection[] {
   if (t.leadHours === null || t.effortHours === null) totalsSec.blocks.push(k.gap(D, 'totals', { ja: '最長経路の作業時間・待ち時間と、工程ごとの件数', en: 'Touch and waiting times on the longest path, and volumes per step' }, 'eventLog', WHERE.process, '/process', 'asis'));
   const hot = waitHotspots(v, 'asIs');
   const bottlenecks: PkgSection = {
-    id: 'bottlenecks', title: L({ ja: 'ボトルネック（待ちの長い自社の工程）', en: 'Bottlenecks (own steps with the longest waits)' }),
+    id: 'bottlenecks', title: L({ ja: '詰まっている工程（ボトルネック。待ちの長い自社の工程）', en: 'Bottlenecks (own steps with the longest waits)' }),
     blocks: hot.length ? [
       { kind: 'bars', title: L({ ja: '待ち時間', en: 'Waiting time' }), unit: L({ ja: '時間', en: 'h' }), items: hot.map((h) => ({ label: `${k.ids.get('PRC', h.stepId)} ${k.text(v.byId.get(h.stepId)?.name)}`, value: h.waitH })) },
       { kind: 'table', head: ['ID', L({ ja: '工程', en: 'Step' }), L({ ja: '待ち', en: 'Wait' }), L({ ja: '自社の待ちに占める割合', en: 'Share of own waiting' }), L({ ja: '仕掛り（推定）', en: 'WIP (estimate)' })], rows: hot.map((h) => [k.ids.get('PRC', h.stepId) ?? '—', k.text(v.byId.get(h.stepId)?.name), hours(k, h.waitH), { text: pct(k, h.share), evidence: 'calc' }, { text: num(k, h.wip), evidence: h.wip === null ? undefined : 'estimate' }]) },
@@ -308,16 +308,16 @@ export function issuesRootCauses(k: Kit): PkgSection[] {
   if (crux) cruxSec.blocks.unshift({ kind: 'para', text: L({ ja: `${crux.name} — 理由: ${crux.reason}／乗り越えられる理由: ${crux.addressable}（対象: ${k.ids.list('ISS', crux.issueIds)}）`, en: `${crux.name} — why: ${crux.reason} / why it can be overcome: ${crux.addressable} (issues: ${k.ids.list('ISS', crux.issueIds)})` }), evidence: crux.origin === 'human' ? 'fact' : 'hypothesis' });
   const unframed = k.pursued.filter((i) => !k.ctx.deliverables.framings?.[i.id]);
   const framing: PkgSection = {
-    id: 'framing', title: L({ ja: '論点（問い・決める役割・仮説・反証条件）', en: 'Framing (question, decider, hypothesis, falsifier)' }),
+    id: 'framing', title: L({ ja: '論点（問い・決める役割・仮説・間違いと分かる条件）', en: 'Framing (question, decider, hypothesis, falsifier)' }),
     blocks: [{
-      kind: 'table', head: ['ID', L({ ja: '問い', en: 'Question' }), L({ ja: '決める役割', en: 'Decided by' }), L({ ja: '仮説', en: 'Hypothesis' }), L({ ja: '反証条件', en: 'Falsifier' })],
+      kind: 'table', head: ['ID', L({ ja: '問い', en: 'Question' }), L({ ja: '決める役割', en: 'Decided by' }), L({ ja: '仮説', en: 'Hypothesis' }), L({ ja: '間違いと分かる条件', en: 'Falsifier' })],
       rows: k.pursued.flatMap((i) => {
         const f = k.ctx.deliverables.framings?.[i.id];
         return f ? [[k.ids.get('ISS', i.id) ?? '—', f.question, f.owner, { text: f.hypothesis, evidence: 'hypothesis' as const }, f.falsifier]] : [];
       }),
     }],
   };
-  if (unframed.length) framing.blocks.push(k.gap(D, 'framing', { ja: `問い・決める役割・仮説・反証条件（${unframed.map((i) => k.ids.get('ISS', i.id)).join(', ')}）`, en: `Question, deciding role, hypothesis and falsifier (${unframed.map((i) => k.ids.get('ISS', i.id)).join(', ')})` }, 'steering', WHERE.qualify, stepRoute('asis'), 'asis'));
+  if (unframed.length) framing.blocks.push(k.gap(D, 'framing', { ja: `問い・決める役割・仮説・間違いと分かる条件（${unframed.map((i) => k.ids.get('ISS', i.id)).join(', ')}）`, en: `Question, deciding role, hypothesis and falsifier (${unframed.map((i) => k.ids.get('ISS', i.id)).join(', ')})` }, 'steering', WHERE.qualify, stepRoute('asis'), 'asis'));
   const delayRows = [...k.delay].map(([issueId, d]) => [k.ids.get('ISS', issueId) ?? '—', k.name(issueId), { text: yen(k, d.value), evidence: d.value === undefined ? undefined : d.by === 'human' ? 'estimate' as const : 'fact' as const }, num(k, d.duration), num(k, d.impact), d.by === 'human' ? L({ ja: '人の見積り', en: 'Person\'s estimate' }) : L({ ja: '資料', en: 'Document' })]);
   const delay: PkgSection = {
     id: 'delay', title: L({ ja: '解決しないことのコスト（Cost of Delay）', en: 'Cost of delay' }),

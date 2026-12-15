@@ -23,15 +23,15 @@ const jsonText = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003
 
 const LABELS = {
   ja: {
-    lead: '施策ポートフォリオの価値（正味現在価値）を、Business Analytics Studio と同じ計算で再計算します。値は Project で人が入力した見積もりと前提で、効果を保証するものではありません。',
-    portfolio: '施策（チェックを外すとポートフォリオから除く）', rate: '割引率', horizon: '効果を数える年数', years: '年',
-    result: '結果', p50: 'NPV（中央値 P50）', range: 'P10〜P90', positive: 'NPV がプラスになる確率', payback: '割引回収期間', never: '期間内に回収しない',
-    stress: 'ブラックスワンの試算（最大の施策の費用 +400%・効果 37.5%）', drivers: '価値の内訳（最頻値）', driver: '価値の源泉', pv: '現在価値',
-    solutions: '単独の価値と、ポートフォリオでの限界価値', solution: '施策', standalone: '単独', marginal: '限界', tornado: '結果を最も動かす前提（トルネード）',
-    input: '前提', low: '下限のとき', high: '上限のとき', hist: 'NPV の分布', bin: '区間', count: '回数', disabled: '前提の施策が外れているため効果なし',
-    kind: { amount: '金額', conversion: '現金化の割合', cost: '費用', rate: '割引率' },
-    lever: { investment: '投資', revenue: '売上・粗利', cost: 'コスト削減', capital: '資本（運転資本・設備）', risk: 'リスク低減', option: '将来の選択肢', unclassified: '未分解の年間効果', disbenefit: '負の効果（運用費など）' },
-    total: 'NPV', created: '作成日', runs: '試行回数', irr: 'NPV が 0 になる割引率（IRR）',
+    lead: '施策の組み合わせで、いくらもうかるか（正味のもうけ。NPV）を、Business Analytics Studio と同じ計算で計算し直します。値は Project で人が入力した見積もりと前提で、効果を保証するものではありません。',
+    portfolio: '施策（チェックを外すと組み合わせから除く）', rate: '求める利回り（割引率）', horizon: '効果を数える年数', years: '年',
+    result: '結果', p50: '正味のもうけ（真ん中の見込み）', range: '8 割がこの範囲（低め〜高め）', positive: 'もうけが出る確率', payback: '元が取れるまでの年数', never: '期間内に元が取れない',
+    stress: 'めったにない大失敗のとき（最大の施策の費用が 5 倍・効果 37.5%）', drivers: '価値の内訳（いちばんありそうな場合）', driver: '価値の源', pv: '今の価値',
+    solutions: '単独の価値と、組み合わせに加えると増える価値', solution: '施策', standalone: '単独', marginal: '加えると増える', tornado: '結果を最も動かす前提',
+    input: '前提', low: '少なめのとき', high: '多めのとき', hist: '正味のもうけのばらつき', bin: '区間', count: '回数', disabled: '前提の施策が外れているため効果なし',
+    kind: { amount: '金額', conversion: '現金になる割合', cost: '費用', rate: '求める利回り' },
+    lever: { investment: '投資', revenue: '売上・粗利', cost: 'コスト削減', capital: '資本（運転資本・設備）', risk: 'リスク低減', option: '将来の選択肢', unclassified: '内訳のない年間効果', disbenefit: 'マイナスの効果（運用費など）' },
+    total: '正味のもうけ（NPV）', created: '作成日', runs: '試す回数', irr: 'もうけが 0 になる利回り（IRR）',
   },
   en: {
     lead: 'Recomputes the net present value of the solution portfolio with the same calculation as Business Analytics Studio. The values are estimates and assumptions people entered in the project, not a guarantee of results.',

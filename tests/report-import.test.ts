@@ -166,7 +166,7 @@ describe('requirements definition drafted from the report alone (FR-321)', () =>
     expect(draft.requirements[0]!.text.startsWith('見積プロセス: ')).toBe(true);
     const body = Object.fromEntries(draft.sections.map((s) => [s.id, s.body])) as Record<(typeof REQ_SECTIONS)[number], string>;
     expect(body.issues).toContain(`（L${report.issues[0]!.line}）`);
-    expect(body.issues).toContain('反証条件: 【推定】 案件の記録を数えて「顧客情報が分散している」');
+    expect(body.issues).toContain('間違いと分かる条件: 【推定】 案件の記録を数えて「顧客情報が分散している」');
     expect(body.solution.startsWith('【推定】 A. ')).toBe(true);
     expect(body.acceptance).toContain('試行の合格基準: 20%');
     expect(body.acceptance).toContain('【要記入】 基準値（測り方: 【推定】 試行前の期間に新たに測る）');

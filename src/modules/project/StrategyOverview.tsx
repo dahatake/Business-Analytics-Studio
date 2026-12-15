@@ -11,7 +11,7 @@ import { loc } from '../../state/text.ts';
 import { commitPackChanges } from '../../state/packEdits.ts';
 import { currentScope, IMPROVEMENT_STEPS, useActiveProject, useCurrentScope, type ImprovementStep } from '../../state/projects.ts';
 import { setPortalReturn } from '../../state/portalReturn.ts';
-import { hrefFor, revisitRouteTarget, useRoute } from '../../state/router.ts';
+import { hrefFor, useRoute } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import { Panel } from '../../ui/Panel.tsx';
@@ -21,7 +21,7 @@ import { useAiSettings } from '../ai/settingsStore.ts';
 import { openAiSettings } from '../ai/uiStore.ts';
 import { ScrollRegion } from './common.tsx';
 import type { AppCheckContext as CheckContext } from './deliverables.ts';
-import { todayIn, todoHref, todoLabel, usePaybackLimit } from './deliverablesUi.tsx';
+import { todayIn } from './deliverablesUi.tsx';
 import { collectObjectives, objectiveDraftInput, storeObjectives, type ObjectiveProgress, type ObjectiveSearch } from './objectiveDraft.ts';
 import {
   availableAxes, checkOverviewDraft, itemNames, overviewBaseline, overviewContext, overviewPrompt, overviewProposalForDisplay, PATCHED_FIELDS, proposalEntities, recommendedAxis, requestLiveOverview, strategyMap,
@@ -312,7 +312,6 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
       <Button icon={<Dismiss20Regular />} disabled={busy} onClick={discard} data-testid={`strategy-discard${suffix}`}>{t('stg.discard')}</Button>
     </div>
   );
-  const d = useMemo(() => stepDashboard(step, ctx), [step, ctx]);
   const [objectiveBusy, setObjectiveBusy] = useState(false);
   const [objectiveProgress, setObjectiveProgress] = useState<{ stage: AiStage; activity: ObjectiveProgress; startedAt: number } | null>(null);
   const [objectiveSearch, setObjectiveSearch] = useState<ObjectiveSearch | null>(null);
@@ -342,7 +341,6 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
     } finally { if (alive.current) { setObjectiveBusy(false); setObjectiveProgress(null); } }
   };
   const briefs = useMemo(() => (analysis ? IMPROVEMENT_STEPS.map((s) => buildStepBrief(stepDashboard(s, ctx), ctx, lang, audience)) : []), [analysis, ctx, lang, audience]);
-  const limit = usePaybackLimit();
   const linked = new Set(map.links.flatMap((l) => [l.source, l.target]));
   const confirmed = map.nodes.filter((n) => n.draft !== 'new');
   const draftCount = map.nodes.length - confirmed.length;
@@ -355,10 +353,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   </>;
   return (
     <>
-      {/* The step screens already show the next task in their to-do band. */}
-      {analysis && <Panel title={t('stg.next')} testId="strategy-next" className="span-full strategy-next">
-        {d.next ? <a href={todoHref(d.next)} onClick={revisitRouteTarget}>{todoLabel(t, d.next.todo.id, limit)}</a> : <p>{t('stg.complete')}</p>}
-      </Panel>}
+      {/* The next task is shown once, in the to-do band above every screen (D-77). */}
       <Panel title={t('stg.map')} rationale="stg.mapWhy" testId="strategy-panel" className="span-full">
         <div className="strategy-controls">
           <label>{t('stg.axis')}<Select aria-label={t('stg.axis')} data-testid="strategy-axis" value={axis} onChange={(_, data) => set((v) => ({ ...v, axis: data.value as OverviewAxis }))}>

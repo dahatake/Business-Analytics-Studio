@@ -12,6 +12,7 @@ import {
 import { duration, hoursMonth, loopShort, loopText, signedPercent } from './format.ts';
 import { HoverCard, type HoverTarget } from './HoverCard.tsx';
 import { FitText } from './FitText.tsx';
+import { HowTo } from '../../ui/HowTo.tsx';
 
 export type ZoomLevel = 'overview' | 'steps' | 'detail';
 export const ZOOM_LEVELS: ZoomLevel[] = ['overview', 'steps', 'detail'];
@@ -295,6 +296,7 @@ export function ProcessMap({ view, state, compare, level: requested, onLevel, se
 
   return (
     <div className="bp-map" data-testid="bp-map" data-level={level} data-fit={String(fitted)} data-state={compare ? 'compare' : state}>
+      <div className="bp-map-head">
       <div className="bp-map-toolbar" role="toolbar" aria-label={t('bp.zoom.toolbar')}>
         <div className="bp-levels" role="radiogroup" aria-label={t('bp.zoom.levels')}>
           {ZOOM_LEVELS.map((lv) => (
@@ -308,7 +310,8 @@ export function ProcessMap({ view, state, compare, level: requested, onLevel, se
         <Tooltip content={t('bp.zoom.fit')} relationship="label"><Button size="small" icon={<ArrowMaximize20Regular />} aria-pressed={fitted} appearance={fitted ? 'primary' : undefined} onClick={() => chooseLevel(null)} data-testid="bp-zoom-fit" /></Tooltip>
         <span className="muted bp-zoom-value" aria-live="polite">{t('bp.zoom.value', { value: fmt.percent(k) })}</span>
       </div>
-      <p id={helpId} className="muted bp-map-help">{t('bp.zoom.help')}</p>
+      <HowTo id={helpId} className="bp-map-help">{t('bp.zoom.help')}</HowTo>
+      </div>
       <div
         ref={wrapRef}
         className="bp-canvas"

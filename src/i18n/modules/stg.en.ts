@@ -31,8 +31,6 @@ export const stgEn: Record<keyof typeof stgJa, string> = {
   'stg.links': 'Registered connections',
   'stg.noLinks': 'Disconnected',
   'stg.gaps': '{n} disconnected items. Relationships do not prove causality.',
-  'stg.next': 'Next task',
-  'stg.complete': 'The current step meets its exit criteria. Continue to the next step and verify outcomes.',
   'stg.optimize': 'Optimize with Copilot',
   'stg.liveHint': 'Uses the configured Foundry / GitHub Copilot connection to create a strategy and concrete tactics for the current step. Drafts are saved automatically; original data is unchanged until approval.',
   'stg.aiNotes': 'About AI and fetching business objectives',

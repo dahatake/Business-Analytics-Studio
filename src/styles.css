@@ -45,6 +45,9 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
 
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .muted { color: var(--colorNeutralForeground3); }
+.howto { margin: 0 0 6px; font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }
+.howto > summary { cursor: pointer; min-height: 24px; display: inline-flex; align-items: center; }
+.howto-body { max-width: 120ch; padding-top: 4px; }
 
 /* ---------- Top bar ---------- */
 .chrome { position: sticky; top: 0; z-index: 20; }

@@ -38,7 +38,7 @@ test.describe('FR-401 business analysis decision package', () => {
     const [html, md, prompt] = await saved(page);
     expect(html!.name).toMatch(/業務分析ドキュメント-\d{4}-\d{2}-\d{2}\.html$/);
     expect(html!.text).toMatch(/^<!doctype html>/);
-    expect(html!.text).toContain('施策ポートフォリオとビジネスケース');
+    expect(html!.text).toContain('施策の組み合わせと投資判断の資料（ビジネスケース）');
     expect(md!.text).toContain('## 付録 A 追跡マトリクス');
     expect(prompt!.text).toContain('# 未記入項目');
 

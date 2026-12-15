@@ -29,6 +29,7 @@ import { defaultPlacement, isPoppedOut, popoutRoute } from './popout.ts';
 import { bringBack, hasWindowManagement, openPopout, usePopoutHost, usePopouts } from './popoutRuntime.ts';
 import { PopoutScreen, ScreenPicker, type PopoutOutcome } from './PopoutScreen.tsx';
 import './workspace.css';
+import { HowTo } from '../../ui/HowTo.tsx';
 
 const STATE_KEY: Record<WinState | 'expanded' | 'popped', MessageKey> = {
   normal: 'ws.state.normal',
@@ -432,7 +433,7 @@ function WorkspaceMain() {
         )}
       </div>
 
-      <p id="ws-help" className="ws-help">{t('ws.help')}</p>
+      <HowTo id="ws-help" className="ws-help">{t('ws.help')}</HowTo>
       {notice && <p className="ws-notice" data-testid="ws-notice">{notice}</p>}
       <ScreenPicker
         id={picker}

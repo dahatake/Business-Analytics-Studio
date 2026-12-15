@@ -22,15 +22,15 @@ const evOf = (x: { sourceIds?: string[]; by?: string | undefined }) => (x.source
 export function capabilitySection(k: Kit, D: DocId): PkgSection {
   const L = k.L;
   const caps = k.ba?.capabilities ?? [];
-  const title = L({ ja: 'ケイパビリティ・ヒートマップ（どの能力が戦略を阻害しているか）', en: 'Capability heatmap (which capabilities hold the strategy back)' });
+  const title = L({ ja: '組織の能力の強み・弱み（どの能力が戦略の妨げか）', en: 'Capability heatmap (which capabilities hold the strategy back)' });
   if (!caps.length) {
-    return { id: 'capabilities', title, blocks: [k.gap(D, 'capabilities', { ja: '企業能力（ケイパビリティ）の一覧と、現在・目標の成熟度、重要度、差別化か標準か', en: 'Business capabilities with current and target maturity, importance, and whether each differentiates' }, 'org', WHERE.ba, '/bizanalysis?tab=capabilities', 'asis')] };
+    return { id: 'capabilities', title, blocks: [k.gap(D, 'capabilities', { ja: '組織の能力（ケイパビリティ）の一覧と、現在・目標の成熟度、重要度、差別化か標準か', en: 'Business capabilities with current and target maturity, importance, and whether each differentiates' }, 'org', WHERE.ba, '/bizanalysis?tab=capabilities', 'asis')] };
   }
   const rows = capabilityHeat(caps, k.solutions, k.lang);
   const rated = rows.filter((r) => r.priority !== null);
   const blocks: Block[] = [{
     kind: 'table',
-    head: ['ID', L({ ja: 'ケイパビリティ', en: 'Capability' }), L({ ja: '位置付け', en: 'Role' }), L({ ja: '成熟度（現在 → 目標）', en: 'Maturity (now → target)' }), L({ ja: '重要度', en: 'Importance' }), L({ ja: '優先度（重要度 × 差）', en: 'Priority (importance × gap)' }), L({ ja: '打ち手', en: 'Action' }), L({ ja: '課題', en: 'Issues' }), L({ ja: '施策', en: 'Initiatives' })],
+    head: ['ID', L({ ja: '組織の能力', en: 'Capability' }), L({ ja: '位置付け', en: 'Role' }), L({ ja: '成熟度（現在 → 目標）', en: 'Maturity (now → target)' }), L({ ja: '重要度', en: 'Importance' }), L({ ja: '優先度（重要度 × 差）', en: 'Priority (importance × gap)' }), L({ ja: '打ち手', en: 'Action' }), L({ ja: '課題', en: 'Issues' }), L({ ja: '施策', en: 'Initiatives' })],
     rows: rows.map((r): Cell[] => {
       const c = caps.find((x) => x.id === r.id)!;
       return [
@@ -108,16 +108,16 @@ export function miningSection(k: Kit, D: DocId): PkgSection {
       kind: 'stats', items: [
         { label: L({ ja: 'ケース', en: 'Cases' }), value: k.fmt.integer(m.cases), evidence: ev },
         { label: L({ ja: 'イベント', en: 'Events' }), value: k.fmt.integer(m.events), evidence: ev },
-        { label: L({ ja: '処理時間の中央値', en: 'Median throughput' }), value: h(k, m.throughputMedianHours), evidence: ev },
+        { label: L({ ja: '処理時間（真ん中の値）', en: 'Median throughput' }), value: h(k, m.throughputMedianHours), evidence: ev },
         { label: L({ ja: '処理時間の P90', en: 'P90 throughput' }), value: h(k, m.throughputP90Hours), evidence: ev },
         { label: L({ ja: 'モデルとの適合度', en: 'Conformance' }), value: pct(k, m.conformancePct), evidence: ev },
         { label: L({ ja: '手戻りのあるケース', en: 'Cases with rework' }), value: pct(k, m.reworkPct), evidence: ev },
       ],
     },
   ];
-  if (m.variants.length) blocks.push({ kind: 'table', head: ['#', L({ ja: '経路（バリアント）', en: 'Path (variant)' }), L({ ja: 'ケース', en: 'Cases' }), L({ ja: '割合', en: 'Share' }), L({ ja: '中央値', en: 'Median' })], rows: m.variants.slice(0, 8).map((v, i): Cell[] => [String(i + 1), v.activities.join(' → '), String(v.cases), { text: m.cases ? `${k.fmt.number(Math.round((v.cases / m.cases) * 1000) / 10)}%` : '—', evidence: 'calc' }, h(k, v.medianHours)]) });
+  if (m.variants.length) blocks.push({ kind: 'table', head: ['#', L({ ja: '経路（バリアント）', en: 'Path (variant)' }), L({ ja: 'ケース', en: 'Cases' }), L({ ja: '割合', en: 'Share' }), L({ ja: '真ん中の値', en: 'Median' })], rows: m.variants.slice(0, 8).map((v, i): Cell[] => [String(i + 1), v.activities.join(' → '), String(v.cases), { text: m.cases ? `${k.fmt.number(Math.round((v.cases / m.cases) * 1000) / 10)}%` : '—', evidence: 'calc' }, h(k, v.medianHours)]) });
   const waits = [...(m.transitions ?? [])].sort((a, b) => (b.medianHours ?? 0) - (a.medianHours ?? 0)).slice(0, 5);
-  if (waits.length) blocks.push({ kind: 'bars', title: L({ ja: '待ち時間の長い移動（中央値）', en: 'Moves with the longest waits (median)' }), unit: L({ ja: '時間', en: 'h' }), items: waits.map((w) => ({ label: `${w.from} → ${w.to}`, value: w.medianHours ?? 0 })) });
+  if (waits.length) blocks.push({ kind: 'bars', title: L({ ja: '待ち時間の長い移動（真ん中の値）', en: 'Moves with the longest waits (median)' }), unit: L({ ja: '時間', en: 'h' }), items: waits.map((w) => ({ label: `${w.from} → ${w.to}`, value: w.medianHours ?? 0 })) });
   if ((m.deviations ?? []).length) blocks.push({ kind: 'list', items: (m.deviations ?? []).map((d) => ({ text: L({ ja: `モデルにない移動: ${stage(d.from)} → ${stage(d.to)}（${d.cases} ケース）`, en: `Move not in the model: ${stage(d.from)} → ${stage(d.to)} (${d.cases} cases)` }), evidence: ev })) });
   const recon = k.process ? reconcileMining(m, k.process, k.lang) : [];
   if (recon.length) {
@@ -164,6 +164,6 @@ export function adkarSection(k: Kit, D: DocId): PkgSection | null {
   }];
   const affected = list.filter((s) => (s.impact ?? 0) >= 4).reduce((n, s) => n + (s.size ?? 0), 0);
   blocks.unshift({ kind: 'para', text: L({ ja: `影響度 4 以上のグループの人数: ${affected} 人。阻害点は Prosci の規則（認知 → 欲求 → 知識 → 能力 → 定着の順に、最初に 3 以下になった要素）。`, en: `People in groups with impact 4 or more: ${affected}. Barrier point by Prosci's rule (in the order awareness → desire → knowledge → ability → reinforcement, the first element at 3 or below).` }), evidence: 'calc' });
-  if (views.some((v) => v.barrier === 'unknown' && !v.suppressed)) blocks.push(k.gap(D, 'change', { ja: '変革準備度の調査（ADKAR）の回答', en: 'Answers to the change readiness survey (ADKAR)' }, 'org', WHERE.ba, '/bizanalysis?tab=change', 'deliverable'));
-  return { id: 'change', title: L({ ja: '変革の定着（Prosci ADKAR）', en: 'Change adoption (Prosci ADKAR)' }), blocks };
+  if (views.some((v) => v.barrier === 'unknown' && !v.suppressed)) blocks.push(k.gap(D, 'change', { ja: '変革の定着度の調査（ADKAR）の回答', en: 'Answers to the change readiness survey (ADKAR)' }, 'org', WHERE.ba, '/bizanalysis?tab=change', 'deliverable'));
+  return { id: 'change', title: L({ ja: '変革の定着（5 段階。Prosci ADKAR）', en: 'Change adoption (Prosci ADKAR)' }), blocks };
 }

@@ -1,6 +1,7 @@
 import { solutionMoney, type Entity, type EntityOf } from '../../data/schema.ts';
 import { isRuleKind, isVoiceKind, type EvidenceKind } from '../../data/extensionSchemas.ts';
 import { makeFormatters, translate, type Lang, type MessageKey } from '../../i18n/core.ts';
+import { glossaryMarkdown } from '../../i18n/plainTerms.ts';
 import { personaLabel } from '../../state/personas.ts';
 import { loc, type Localizable } from '../../state/text.ts';
 import type { CatalogItem } from '../usecases/catalogSchema.ts';
@@ -364,7 +365,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
     const r = sim(k.id);
     const src = (k.sourceIds ?? []).map(get).filter((e): e is EntityOf<'source'> => e?.kind === 'source').map(name);
     const forecast = r
-      ? L({ ja: `期限時点の予測 P10 ${num(r.p10)} / P50 ${num(r.p50)} / P90 ${num(r.p90)} ${unit(k)}、達成確率 ${pct(r.probability)}`, en: `forecast at deadline P10 ${num(r.p10)} / P50 ${num(r.p50)} / P90 ${num(r.p90)} ${unit(k)}, probability ${pct(r.probability)}` })
+      ? L({ ja: `期限時点の見込み 真ん中 ${num(r.p50)}（8 割の確率で ${num(r.p10)}〜${num(r.p90)}）${unit(k)}、達成確率 ${pct(r.probability)}`, en: `forecast at deadline P10 ${num(r.p10)} / P50 ${num(r.p50)} / P90 ${num(r.p90)} ${unit(k)}, probability ${pct(r.probability)}` })
       : L({ ja: '効果の見積りなし', en: 'no contribution estimate' });
     return L({
       ja: `${kpiName(k)}: ${num(k.current)} → ${num(k.target)} ${unit(k)}（期限 ${k.deadline}）。${forecast}。測定元: ${src.join(sep) || TO_FILL.ja}`,
@@ -389,7 +390,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
   const frId = (u: { id: string }) => reqId('FR', u.id);
   const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9\u3040-\u30ff\u3400-\u9fff]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
 
-  const rtmHead = L({ ja: '| 会社目標 | OKR | KPI（目標） | 要求 ID | 予測 P50 | ユースケース・施策 | 本書の節 |', en: '| Company objective | OKR | KPI (target) | Requirement IDs | Forecast P50 | Use case / initiative | Section |' });
+  const rtmHead = L({ ja: '| 会社目標 | OKR | KPI（目標） | 要求 ID | 見込み（真ん中） | ユースケース・施策 | 本書の節 |', en: '| Company objective | OKR | KPI (target) | Requirement IDs | Forecast P50 | Use case / initiative | Section |' });
   const rtmRows = kpis.flatMap((k) => {
     const okrs = okrsOf(k.id);
     const r = sim(k.id);
@@ -398,7 +399,7 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
     const section = translate(lang, sectionKey(system ? 'businessReq' : 'benefits'));
     return (okrs.length ? okrs : [{ id: '', objectiveIds: [] as string[] }]).map((o) => `| ${o.objectiveIds.map(objText).join(sep) || '—'} | ${o.id ? okrText(o.id) : '—'} | ${kpiName(k)} (${num(k.target)} ${unit(k)}) | ${ids} | ${r ? num(r.p50) : '—'} | ${linked} | ${section} |`);
   });
-  const rtm = rtmRows.length ? [rtmHead, '|---|---|---|---|---|---|---|', ...rtmRows].join('\n') : fill({ ja: 'KPI につなぐとトレーサビリティ表ができる', en: 'link a KPI to build the traceability matrix' });
+  const rtm = rtmRows.length ? [rtmHead, '|---|---|---|---|---|---|---|', ...rtmRows].join('\n') : fill({ ja: 'KPI につなぐと、目標から要求までたどれる表ができる', en: 'link a KPI to build the traceability matrix' });
 
   const people = [...new Set(inits.map((i) => (i.ownerId ? role(i.ownerId) : i.ownerRole ? loc(i.ownerRole, lang) : '')).filter(Boolean))];
   const kpiOwners = [...new Set(kpis.map((k) => {
@@ -656,11 +657,12 @@ export function buildSolutionDoc(s: EntityOf<'solution'>, ts: ThreadSolution, th
 export function solutionDocMarkdown(d: SolutionDoc, title: string, lang: Lang): string {
   const need = translate(lang, `sol.need.${NEED_OF_KIND[d.kind]}` as MessageKey);
   const where = d.copilotSurface ? translate(lang, 'sol.need.docSurface', { surface: translate(lang, `sol.surface.${d.copilotSurface.surface}` as MessageKey) }) : '';
-  return [
+  const body = [
     `# ${title}`,
     '',
     `> ${translate(lang, 'sol.need.doc', { label: need })}${where}`,
     '',
     ...d.sections.flatMap((s, i) => [`## ${i + 1}. ${translate(lang, sectionKey(s.id))}`, '', s.text, '']),
   ].join('\n');
+  return body + glossaryMarkdown(body, lang);
 }

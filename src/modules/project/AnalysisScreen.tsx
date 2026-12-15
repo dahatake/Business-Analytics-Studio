@@ -27,6 +27,7 @@ import { categoryKey, describeInsight, fmtScore, methodDescKey, methodKey } from
 import { AnalysisViewer, type LinkView, type Viewer } from './AnalysisViewer.tsx';
 import { AuthorBadge, BackToHome, MockBadge, ScrollRegion } from './common.tsx';
 import { KpiOkrPanel } from './KpiOkrPanel.tsx';
+import { ReflectionPanel } from './ReflectionPanel.tsx';
 import { EngagementsPanel } from './EngagementsPanel.tsx';
 import { requestAnalysisDraft } from './mocks.ts';
 import { METHODS, newId, type Analysis, type AnalysisData, type AnalysisItem, type MethodId } from './model.ts';
@@ -354,6 +355,7 @@ function AnalysisTile({ method, analysis, options, current, link, relatedCount, 
         ? (
           <>
             <p className="proj-insight" data-testid="proj-insight">{describeInsight(result, t)}</p>
+            <ReflectionPanel analysis={analysis} result={result} />
             {result.overall !== null && <p className="proj-overall" data-testid="proj-overall">{t('proj.an.overall', { score: fmtScore(result.overall) })}</p>}
             <Toolbar
               size="small"

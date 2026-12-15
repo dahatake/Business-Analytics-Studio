@@ -33,7 +33,11 @@
 .bp-map-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .bp-levels { display: flex; gap: 2px; padding: 2px; border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground3); margin-right: 8px; }
 .bp-zoom-value { margin-left: 8px; font-size: var(--fontSizeBase200); }
-.bp-map-help { font-size: var(--fontSizeBase200); margin: 0 0 6px; }
+/* The how-to sits beside the toolbar while closed, so it costs no height; opened, it takes its own line. */
+.bp-map-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; margin-bottom: 4px; }
+.bp-map-head .bp-map-toolbar { margin-bottom: 0; }
+.bp-map-help { font-size: var(--fontSizeBase200); margin: 0; }
+.bp-map-help[open] { flex-basis: 100%; }
 
 .bp-canvas {
   position: relative; overflow: hidden; height: 560px; border-radius: var(--borderRadiusLarge);

@@ -185,11 +185,11 @@ describe('FR-402 business analysis data in the decision package', () => {
   it('adds the capability heatmap, the journey with its blueprint and the ADKAR table, ranked as the data says', () => {
     const pkg = withBa();
     const md = packageMarkdown(pkg);
-    expect(md).toContain('ケイパビリティ・ヒートマップ');
+    expect(md).toContain('組織の能力の強み・弱み');
     expect(md).toMatch(/CAP-02 需要予測 — 投資して強化する（差別化）（優先度 10）/);
     expect(md).toContain('最初に直す段階: 回答を待つ');
     expect(md).toContain('顧客課題・業務原因対応表');
-    expect(md).toContain('変革の定着（Prosci ADKAR）');
+    expect(md).toContain('変革の定着（5 段階。Prosci ADKAR）');
     expect(md).toContain('回答 5 人未満のため非表示');
     const html = packageHtml(pkg);
     expect(html).toMatch(/<svg[^>]+aria-label="顧客の感情/);

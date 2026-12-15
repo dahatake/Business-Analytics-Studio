@@ -1,4 +1,5 @@
 import { appendAiPromptSuffix } from '../../ai/promptSuffix.ts';
+import { glossaryMarkdown } from '../../i18n/plainTerms.ts';
 import {
   DOC_DEFS, EVIDENCE, EVIDENCE_LABEL, EVIDENCE_NOTE, LAYER_LABEL, QUALITY_GROUP_LABEL, QUALITY_GROUPS, SELECTION_LABEL, TO_FILL_MARK, TRACE_LABEL,
   type AnalysisPackage, type Bi, type Block, type Cell, type Evidence,
@@ -106,7 +107,9 @@ export function packageMarkdown(pkg: AnalysisPackage): string {
   out.push(`## ${L(WORDS.appendixGaps)}`, '', ...mdTable(pkg, ['#', L(WORDS.doc), L(WORDS.item), L(WORDS.raw), L(WORDS.where)], pkg.gaps.map((g, i) => [String(i + 1), `${pkg.docs.find((d) => d.id === g.docId)?.no}. ${L(DOC_DEFS[g.docId].title)}`, g.what, g.raw, g.where])), '');
   out.push(`## ${L(WORDS.appendixIds)}`, '', ...mdTable(pkg, ['ID', L(WORDS.kind), L(WORDS.name)], pkg.trace.entries.map((e) => [e.traceId, L(TRACE_LABEL[e.kind]), e.name])), '');
   out.push('---', '', `_${L(WORDS.footer)}_`, '');
-  return out.join('\n');
+  const body = out.join('\n');
+  const glossary = glossaryMarkdown(body, pkg.lang);
+  return glossary ? `${body}\n${glossary}` : body;
 }
 
 /**

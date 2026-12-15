@@ -356,7 +356,7 @@ describe('FR-400: one answer to "does it need software?" and Copilot Chat or Cow
     const doc = buildSolutionDoc(s, promptThread(after), threadOf(after), after, 'ja');
     expect(doc.copilotSurface).toEqual({ surface: 'cowork', source: 'copilot' });
     expect(doc.sections.find((x) => x.id === 'copilotSurface')).toMatchObject({ open: false });
-    expect(solutionDocMarkdown(doc, '技能伝承', 'ja')).toContain('> ソフトウェアの要否: Copilot にプロンプトだけ（開発なし）。実行場所: Copilot Cowork');
+    expect(solutionDocMarkdown(doc, '技能伝承', 'ja')).toContain('> ソフトウェアの要否: Copilot で足りる（開発なし）。実行場所: Copilot Cowork');
     const readme = String(instructionFiles(doc, '技能伝承', [], 'ja')[0]!.content);
     expect(readme).toContain('上部の切り替えで Cowork を選ぶ');
     expect(readme).toContain('Copilot Chat にしない理由');

@@ -35,6 +35,7 @@ import { buildBoardMarkdown, buildPdf, buildSummaryPack, boardPngDataUri, downlo
 import { recognizeHandwriting } from './handwriting.ts';
 import { FacilitationPanel } from './Facilitation.tsx';
 import './ink.css';
+import { HowTo } from '../../ui/HowTo.tsx';
 
 type DialogKind = null | 'rename' | 'delete' | 'export' | 'picker' | 'connect' | 'recognize';
 type SaveState = 'saved' | 'dirty';
@@ -733,7 +734,7 @@ export function BoardScreen() {
           <Text size={200} data-testid="ink-count">{t('ink.status.count', { strokes: content.strokes.length, notes: content.notes.length, cards: content.cards.length })}</Text>
           <Text size={200} role="status" className="ink-message">{message}</Text>
         </div>
-        <p id="ink-help" className="ink-help">{t('ink.canvas.help')}</p>
+        <HowTo id="ink-help" className="ink-help">{t('ink.canvas.help')}</HowTo>
       </section>
 
       <Panel title={t('ink.items.title')} rationale="ink.items.rationale" className="ink-items-panel">

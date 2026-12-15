@@ -156,9 +156,9 @@ export function pocBenefits(k: Kit): PkgSection[] {
   const D: DocId = 'pocBenefits';
   const noFalsifier: string[] = [];
   const poc: PkgSection = {
-    id: 'poc', title: L({ ja: 'PoC の設計（仮説・反証条件・評価指標・判定基準）', en: 'PoC design (hypothesis, falsifier, metric, criteria)' }),
+    id: 'poc', title: L({ ja: 'PoC の設計（仮説・間違いと分かる条件・評価指標・判定基準）', en: 'PoC design (hypothesis, falsifier, metric, criteria)' }),
     blocks: [{
-      kind: 'table', head: ['ID', L({ ja: '仮説', en: 'Hypothesis' }), L({ ja: '反証条件（中止の条件）', en: 'Falsifier (stop condition)' }), L({ ja: '評価指標', en: 'Metric' }), L({ ja: '基準値 → 目標', en: 'Baseline → target' }), L({ ja: '判定の基準（仕様書）', en: 'Criteria (specification)' })],
+      kind: 'table', head: ['ID', L({ ja: '仮説', en: 'Hypothesis' }), L({ ja: '間違いと分かる条件（中止の条件）', en: 'Falsifier (stop condition)' }), L({ ja: '評価指標', en: 'Metric' }), L({ ja: '基準値 → 目標', en: 'Baseline → target' }), L({ ja: '判定の基準（仕様書）', en: 'Criteria (specification)' })],
       rows: k.aiSolutions.map((s): Cell[] => {
         const f = s.issueIds.map((id) => k.ctx.deliverables.framings?.[id]).find((x) => !!x);
         if (!f) noFalsifier.push(k.ids.get('AI', s.id) ?? s.id);
@@ -177,7 +177,7 @@ export function pocBenefits(k: Kit): PkgSection[] {
       }),
     }],
   };
-  if (noFalsifier.length) poc.blocks.push(k.gap(D, 'poc', { ja: `仮説と反証条件（${noFalsifier.join(', ')} の課題の論点）`, en: `Hypothesis and falsifier (framing of the issues of ${noFalsifier.join(', ')})` }, 'steering', WHERE.qualify, stepRoute('asis'), 'solution'));
+  if (noFalsifier.length) poc.blocks.push(k.gap(D, 'poc', { ja: `仮説と、間違いと分かる条件（${noFalsifier.join(', ')} の課題の論点）`, en: `Hypothesis and falsifier (framing of the issues of ${noFalsifier.join(', ')})` }, 'steering', WHERE.qualify, stepRoute('asis'), 'solution'));
   const evaluations = (k.aiPlatform?.areas ?? []).flatMap((a) => a.evaluations.map((e) => [k.text(a.name), e.date, { text: String(e.score), evidence: 'fact' as const }, k.text(e.metric)] as Cell[]));
   const evalSec: PkgSection = {
     id: 'evaluations', title: L({ ja: '評価の記録（精度・処理時間・見逃し率・再作業率）', en: 'Evaluation records (accuracy, time, misses, rework)' }),

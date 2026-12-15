@@ -214,7 +214,7 @@ const asis: Builder<'asis'> = (d, x, lang) => {
     const tracked = x.f('trackedIssues', { ja: 'Project の KPI/OKR で追う課題', en: 'Issues tracked by a project KPI/OKR' }, trackedN, 'count');
     const kpiText = kName ? q(lang, kName) : L(lang, { ja: 'その KPI', en: 'its KPI' });
     findings.push(L(lang, {
-      ja: `KPI/OKR とのギャップ: ${q(lang, gapIssue.name)}は ${kpiText}が現在 ${cur}・目標 ${tgt} で、差の ${rem} が未達です。基準値より悪化した KPI は ${regressed} 個、Project の KPI/OKR で追う課題は ${nText} 件中 ${tracked} 件です。`,
+      ja: `目標との差（KPI/OKR とのギャップ）: ${q(lang, gapIssue.name)}の${kpiText}は現在 ${cur}、目標 ${tgt}。差の ${rem} が残っています。悪化した KPI ${regressed} 個、KPI/OKR で追う課題 ${tracked}/${nText} 件。`,
       en: `Gap to KPI/OKR: for ${q(lang, gapIssue.name)}, ${kpiText} is ${cur} against a target of ${tgt}, with ${rem} of the gap still open. ${regressed} KPIs are worse than baseline; ${tracked} of ${nText} issues are tracked by a project KPI/OKR.`,
     }));
     findingFacts.push(['topGap', 'gapCurrent', 'gapTarget', 'regressed', 'trackedIssues', 'issues']);
@@ -237,11 +237,12 @@ const asis: Builder<'asis'> = (d, x, lang) => {
   if (!d.causes.length) caveats.push(L(lang, { ja: '原因が登録されていないため、集中すべき原因を特定できません。', en: 'No causes are recorded, so the vital few causes cannot be identified.' }));
   if (!gapIssue) caveats.push(L(lang, { ja: '目標値のある KPI が課題に紐づいていないため、KPI/OKR とのギャップを測れません。', en: 'No issue has a KPI with a target, so the gap to the KPIs/OKRs cannot be measured.' }));
   if (!d.checkedValues) caveats.push(L(lang, { ja: '課題の記述に KPI と照合できる数値がありません。', en: 'Issue texts state no values that can be checked against the KPIs.' }));
-  const head = top ? L(lang, { ja: `最優先課題は${q(lang, top.name)}（スコア ${score}）です。`, en: `The top issue is ${q(lang, top.name)} (score ${score}). ` }) : '';
+  const head = top ? L(lang, { ja: `いちばん影響が大きい課題は${q(lang, top.name)}（スコア ${score}）です。`, en: `The top issue is ${q(lang, top.name)} (score ${score}). ` }) : '';
   return {
+    // D-76: the summary offers a starting point to check, not a verdict.
     answer: head + (firstCause
-      ? L(lang, { ja: `上位 ${vText} 件の原因が影響の ${sText} を占めるため、まず${q(lang, firstCause)}に資源を集中すべきです。`, en: `The top ${vText} causes drive ${sText} of the impact: focus first on ${q(lang, firstCause)}.` })
-      : L(lang, { ja: '原因が特定されていないため、まず上位課題の真因分析から始めるべきです。', en: 'No cause is identified yet: start with a root-cause analysis of the top issues.' })),
+      ? L(lang, { ja: `上位 ${vText} 件の原因で影響の ${sText} を占めます。まず${q(lang, firstCause)}から手を付けるのがよいか、確かめてください。`, en: `The top ${vText} causes drive ${sText} of the impact: focus first on ${q(lang, firstCause)}.` })
+      : L(lang, { ja: '原因がまだ分かっていません。まず上位の課題の本当の原因（真因）を探すところから始めるのがよいか、確かめてください。', en: 'No cause is identified yet: start with a root-cause analysis of the top issues.' })),
     situation: L(lang, {
       ja: `${nText} 件の課題を、明示した評価軸（影響度 ${wImp}・実現性 ${wFea} の重み）で順位付けしました。`,
       en: `${nText} issues are ranked on an explicit axis (impact weighted ${wImp}, feasibility ${wFea}).`,
@@ -324,7 +325,7 @@ const tobe: Builder<'tobe'> = (d, x, lang) => {
           ? { ja: `上位課題の解決後の姿は${q(lang, showcase)}などで描けています。実現の前提を添えて経営層の合意を取るべきです。`, en: `The solved state of the top issues is described (e.g. ${q(lang, showcase)}): seek executive agreement with what would have to be true.` }
           : { ja: '上位課題の解決後の姿は描けています。実現の前提を添えて経営層の合意を取るべきです。', en: 'The solved state of the top issues is described: seek executive agreement with what would have to be true.' }),
     situation: lead
-      ? L(lang, { ja: `現状分析の最優先課題は${q(lang, lead.name!)}です。あるべき姿は、上位 ${topText} 件の課題が解決した状態として描きます。`, en: `The top issue of the as-is analysis is ${q(lang, lead.name!)}. The to-be state describes the top ${topText} issues solved.` })
+      ? L(lang, { ja: `現状分析でいちばん影響が大きい課題は${q(lang, lead.name!)}です。あるべき姿は、上位 ${topText} 件の課題が解決した状態として描きます。`, en: `The top issue of the as-is analysis is ${q(lang, lead.name!)}. The to-be state describes the top ${topText} issues solved.` })
       : L(lang, { ja: 'あるべき姿は、優先順位の高い課題が解決した状態として描きます。', en: 'The to-be state describes the top-priority issues solved.' }),
     complication: !ucN
       ? L(lang, { ja: 'ただし、解決後に誰の仕事がどう変わるかがまだ描かれておらず、経営層は投資を判断できません。', en: 'But who works differently after the change is not yet described, so executives cannot judge the investment.' })
@@ -414,7 +415,7 @@ const solution: Builder<'solution'> = (d, x, lang) => {
   const benefit = x.f('benefit', { ja: '年間効果の合計', en: 'Total annual benefit' }, benefitV, 'yen');
   const sims = d.sims.map((s) => ({ ...s, label: x.label(s.name) }));
   const closedN = d.coverage.filter((r) => r.coverage !== undefined && (r.coverage === null || r.coverage >= 1)).length;
-  const closed = x.f('closed', { ja: 'P50 で目標に届く KPI', en: 'KPIs reaching target at P50' }, closedN, 'count');
+  const closed = x.f('closed', { ja: '真ん中の見込みで目標に届く KPI', en: 'KPIs reaching target at P50' }, closedN, 'count');
   const kpis = x.f('kpis', { ja: 'Project の KPI', en: 'Project KPIs' }, d.coverage.length, 'count');
   const low = [...sims].sort((a, b) => a.probability - b.probability)[0];
   const findings: string[] = [];
@@ -436,18 +437,18 @@ const solution: Builder<'solution'> = (d, x, lang) => {
   let lowProb = '';
   if (low) {
     lowProb = x.f('lowProbability', { ja: '最も低い達成確率', en: 'Lowest probability of reaching target' }, low.probability, 'percent');
-    const p10 = x.f('lowP10', { ja: '同 KPI の P10', en: 'P10 of that KPI' }, low.p10, 'number', low.unit);
+    const p10 = x.f('lowP10', { ja: '同 KPI の低めの見込み', en: 'P10 of that KPI' }, low.p10, 'number', low.unit);
     const p90 = x.f('lowP90', { ja: '同 KPI の P90', en: 'P90 of that KPI' }, low.p90, 'number', low.unit);
     const tgt = x.f('lowTarget', { ja: '同 KPI の目標値', en: 'Target of that KPI' }, low.target, 'number', low.unit);
     const lead = low.bridge.map((b) => ({ ...b, name: x.name(b.solutionId) })).find((b) => b.name !== null);
     const v = lead ? x.f('leadContribution', { ja: '最大寄与の施策の期待効果', en: 'Expected effect of the largest contributor' }, lead.expected, 'number', low.unit) : '';
     findings.push(L(lang, {
-      ja: `KPI/OKR シミュレーション: ${q(lang, low.label)}は期限時点で P10 ${p10}〜P90 ${p90} の見込みで、目標 ${tgt} に届く確率は ${lowProb} です。${lead ? `最大の寄与は${q(lang, lead.name!)}（期待効果 ${v}）です。` : ''}`,
+      ja: `KPI/OKR シミュレーション: ${q(lang, low.label)}は期限時点で 8 割の確率で ${p10}〜${p90} の見込みで、目標 ${tgt} に届く確率は ${lowProb} です。${lead ? `最大の寄与は${q(lang, lead.name!)}（期待効果 ${v}）です。` : ''}`,
       en: `KPI/OKR simulation: ${q(lang, low.label)} is expected between ${p10} (P10) and ${p90} (P90) at its deadline; the chance of reaching ${tgt} is ${lowProb}.${lead ? ` The largest contributor is ${q(lang, lead.name!)} (expected ${v}).` : ''}`,
     }));
     findingFacts.push(['lowP10', 'lowP90', 'lowTarget', 'lowProbability', ...(lead ? ['leadContribution'] : [])]);
   }
-  const payback = benefitV > 0 ? x.f('portfolioPayback', { ja: '施策全体の単純回収期間', en: 'Simple payback of all solutions' }, costV / benefitV, 'years') : null;
+  const payback = benefitV > 0 ? x.f('portfolioPayback', { ja: '施策全体で元が取れるまでの年数（割引なし）', en: 'Simple payback of all solutions' }, costV / benefitV, 'years') : null;
   findings.push(L(lang, {
     ja: `投資対効果: 施策 ${n} 件の投資総額は ${cost}、年間効果は ${benefit}${payback ? `（単純回収 ${payback}）` : ''} です。`,
     en: `Return: the ${n} solutions cost ${cost} in total for ${benefit} a year${payback ? ` (simple payback ${payback})` : ''}.`,
@@ -461,10 +462,10 @@ const solution: Builder<'solution'> = (d, x, lang) => {
       : !sims.length
       ? L(lang, { ja: '効果の見積りがないため、施策で目標に届くかを判断できません。', en: 'Without effect estimates, it cannot be judged whether the solutions reach the targets.' })
       : closedN === d.coverage.length
-        ? L(lang, { ja: '現在の施策で全 KPI が P50 で目標に届く見込みです。次は前提の検証を優先すべきです。', en: 'The solutions reach every target at P50: validate the assumptions next.' })
+        ? L(lang, { ja: '現在の施策で全 KPI が真ん中の見込みで目標に届きます。次は前提の検証を優先すべきです。', en: 'The solutions reach every target at P50: validate the assumptions next.' })
         : L(lang, { ja: `${q(lang, low!.label)}は達成確率 ${lowProb} で、施策の追加か目標の見直しが必要です。`, en: `${q(lang, low!.label)} has only a ${lowProb} chance: add solutions or revisit the target.` }),
     situation: L(lang, { ja: `施策 ${n} 件のうち ${est} 件に KPI への効果見積りがあります。`, en: `${est} of ${n} solutions have an effect estimate on the KPIs.` }),
-    complication: L(lang, { ja: `P50 で目標に届く KPI は ${kpis} 個中 ${closed} 個です。`, en: `${closed} of ${kpis} KPIs reach their target at P50.` }),
+    complication: L(lang, { ja: `真ん中の見込みで目標に届く KPI は ${kpis} 個中 ${closed} 個です。`, en: `${closed} of ${kpis} KPIs reach their target at P50.` }),
     question: L(lang, { ja: 'この施策の組み合わせで目標ギャップを閉じられるか。足りない分をどう補うか。', en: 'Does this portfolio close the gaps, and how is any shortfall covered?' }),
     findings: findings.slice(0, 3),
     findingFacts: findingFacts.slice(0, 3),
@@ -476,7 +477,7 @@ const solution: Builder<'solution'> = (d, x, lang) => {
       L(lang, { ja: '実行計画に落とし込む', en: 'Turn the solutions into a plan' }),
     ].slice(0, 3),
     caveats: [
-      L(lang, { ja: '見積りは三角分布のモンテカルロで、入力レンジの楽観に引きずられます（計画の誤謬）。類似事例の実績（参照クラス）と比べてください。', en: 'The estimate is a Monte Carlo over triangular ranges and inherits their optimism (planning fallacy); compare with the outcomes of similar cases (reference class).' }),
+      L(lang, { ja: '見積もりは、入力した少なめ・いちばんありそう・多めの幅から何度も試す計算（モンテカルロ）で、入力の楽観に引きずられます（計画の誤謬）。類似事例の実績（参照クラス）と比べてください。', en: 'The estimate is a Monte Carlo over triangular ranges and inherits their optimism (planning fallacy); compare with the outcomes of similar cases (reference class).' }),
       ...(overclaim ? [L(lang, { ja: '一部の KPI はギャップを大きく超える効果を見込んでおり、重複計上の可能性があります。', en: 'Some KPIs expect far more than their gap, which suggests double counting.' })] : []),
       ...(sims.length ? [] : [L(lang, { ja: '施策の効果見積りがありません。', en: 'No effect estimates.' })]),
     ],
@@ -487,7 +488,7 @@ const deliverable: Builder<'deliverable'> = (d, x, lang) => {
   const rows = d.initiatives;
   const nN = rows.length;
   const n = x.f('initiatives', { ja: '実行施策', en: 'Initiatives' }, nN, 'count');
-  const limit = x.f('paybackLimit', { ja: '回収期間の基準', en: 'Payback hurdle' }, d.paybackLimit, 'years');
+  const limit = x.f('paybackLimit', { ja: '元が取れるまでの年数の基準', en: 'Payback hurdle' }, d.paybackLimit, 'years');
   if (!nN) {
     return {
       answer: L(lang, { ja: '実行計画がまだないため、実行可能性を判断できません。', en: 'There is no plan yet, so feasibility cannot be judged.' }),
@@ -513,17 +514,17 @@ const deliverable: Builder<'deliverable'> = (d, x, lang) => {
   const issues: string[] = [];
   if (nN - ownedN) issues.push(L(lang, { ja: `担当者のいない実行施策 ${unowned} 件`, en: `${unowned} initiatives without an owner` }));
   if (conflictN) issues.push(L(lang, { ja: `日程の矛盾 ${conflicts} 件`, en: `${conflicts} schedule conflicts` }));
-  if (d.solutions.length - okN) issues.push(L(lang, { ja: `回収期間が基準 ${limit} を超える施策`, en: `solutions beyond the ${limit} payback hurdle` }));
+  if (d.solutions.length - okN) issues.push(L(lang, { ja: `元が取れるまでの年数が基準 ${limit} を超える施策`, en: `solutions beyond the ${limit} payback hurdle` }));
   if (d.gaps) issues.push(L(lang, { ja: `つながりの切れ目 ${breaks} 件`, en: `${breaks} breaks in the strategy chain` }));
   const traceN = d.trace.filter((t) => t.complete).length;
   const traced = x.f('traced', { ja: '課題から責任者まで追跡できる解決策', en: 'Solutions traceable from issue to owner' }, traceN, 'count');
   const findings = [
     L(lang, {
-      ja: `トレーサビリティ: 解決策 ${sols} 件のうち、課題→KPI→（デジタルはユースケース）→施策→責任者まで追跡できるのは ${traced} 件で、経営目標までのつながりの切れ目は ${breaks} 件です。`,
+      ja: `たどれるか（トレーサビリティ）: 解決策 ${sols} 件のうち、課題から責任者までたどれるのは ${traced} 件。経営目標までの切れ目は ${breaks} 件です。`,
       en: `Traceability: ${traced} of ${sols} solutions trace from issue to KPI, use case (digital only), initiative and owner; the chain up to the company objectives has ${breaks} breaks.`,
     }),
     L(lang, {
-      ja: `投資回収: 施策 ${sols} 件のうち ${ok} 件が回収期間の基準 ${limit} 以内です。${slow ? `最も長いのは${q(lang, slow.name!)}です。` : ''}`,
+      ja: `投資回収: 施策 ${sols} 件のうち ${ok} 件が、元が取れるまでの年数の基準 ${limit} 以内です。${slow ? `最も長いのは${q(lang, slow.name!)}です。` : ''}`,
       en: `Payback: ${ok} of ${sols} solutions pay back within the ${limit} hurdle.${slow ? ` The slowest is ${q(lang, slow.name!)}.` : ''}`,
     }),
     L(lang, { ja: `実行体制: 実行施策 ${n} 件の平均進捗は ${avg}。担当者のいないものは ${unowned} 件、日程の矛盾は ${conflicts} 件です。`, en: `Execution: ${n} initiatives average ${avg} progress; ${unowned} have no owner and ${conflicts} have a schedule conflict.` }),
@@ -547,7 +548,7 @@ const deliverable: Builder<'deliverable'> = (d, x, lang) => {
       L(lang, { ja: '計画の承認を議論で決定として記録する', en: 'Record the plan approval as a decision' }),
     ].slice(0, 3),
     caveats: [
-      L(lang, { ja: '回収期間は割引なしの単純計算で、効果は最後の実行施策の終了後に始まると仮定しています。', en: 'Payback is undiscounted and assumes benefits start after the last initiative ends.' }),
+      L(lang, { ja: '元が取れるまでの年数（回収期間）は割引なしの単純計算で、効果は最後の実行施策の終了後に始まると仮定しています。', en: 'Payback is undiscounted and assumes benefits start after the last initiative ends.' }),
       L(lang, { ja: '承認の前に「この計画が失敗したとしたら、なぜか」を関係者で洗い出し（プレモーテム）、日程と費用は類似案件の実績（参照クラス）と比べてください。', en: 'Before approval, ask the team why this plan would have failed (premortem), and compare the dates and costs with the outcomes of similar projects (reference class).' }),
     ],
   };
@@ -566,12 +567,14 @@ function addLinkScope(draft: Draft, step: ImprovementStep, x: Ledger, lang: Lang
   if (linksEmpty(all)) return;
   const here = linksForStep(all, step);
   const unscoped = unscopedLinks(all);
-  const joined = (names: string[]) => names.map((n) => q(lang, x.label(n))).join(lang === 'ja' ? '、' : ', ');
+  const joined = (names: string[]) => lang === 'ja' && names.length > 3
+    ? `${names.slice(0, 3).map((n) => q(lang, x.label(n))).join('、')} など`
+    : names.map((n) => q(lang, x.label(n))).join(lang === 'ja' ? '、' : ', ');
   if (!linksEmpty(here)) {
     const p = x.f('linkPartners', { ja: 'この Step に影響する他の企業・他の部署', en: 'Companies and departments this step affects' }, here.partners.length, 'count');
     const r = x.f('linkResources', { ja: 'この Step に影響する外部の API・データ', en: 'External APIs and data this step affects' }, here.resources.length, 'count');
     draft.caveats.push(L(lang, {
-      ja: `影響範囲（外部連携）: 他の企業・他の部署 ${p} 件${here.partners.length ? `（${joined(here.partners.map((i) => loc(i.name, lang)))}）` : ''}、外部の API・データ ${r} 件${here.resources.length ? `（${joined(here.resources.map((i) => loc(i.name, lang)))}）` : ''}。この Step の結論が変わると、これらとの調整が必要です。`,
+      ja: `影響する相手（外部連携）: 他社・他部署 ${p} 件${here.partners.length ? `（${joined(here.partners.map((i) => loc(i.name, lang)))}）` : ''}、外部のデータ ${r} 件${here.resources.length ? `（${joined(here.resources.map((i) => loc(i.name, lang)))}）` : ''}。結論が変わったら、相手との調整が要ります。`,
       en: `Scope of impact (external links): companies or departments: ${p}${here.partners.length ? ` (${joined(here.partners.map((i) => loc(i.name, lang)))})` : ''}; external APIs or data sets: ${r}${here.resources.length ? ` (${joined(here.resources.map((i) => loc(i.name, lang)))})` : ''}. If this step's conclusion changes, coordinate with them.`,
     }));
   } else {

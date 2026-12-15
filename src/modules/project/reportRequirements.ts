@@ -7,6 +7,7 @@
  */
 import type { DecisionReport } from '../../data/extensionSchemas.ts';
 import type { Lang } from '../../i18n/core.ts';
+import { glossaryMarkdown } from '../../i18n/plainTerms.ts';
 import {
   emptyDecisionInputs, GATE_PLACEHOLDER, rankAcceptability, rankIssues, rankOptions, rankQuestions, reportGate, simulateGate,
   type DecisionInputs, type GateInputs,
@@ -83,7 +84,7 @@ export function buildReportRequirements(r: DecisionReport, inputs: DecisionInput
     return [
       `${issueName(i.id)}: ${i.title}${at(i.line)} — ${L({ ja: 'スコア', en: 'score' })} ${row.score.toFixed(1)}`,
       `  - ${L({ ja: '根本原因', en: 'Root cause' })}: ${i.rootCause ?? fill({ ja: '根本原因', en: 'root cause' })}`,
-      `  - ${L({ ja: '反証条件', en: 'Falsifier' })}: ${i.falsifier ?? use(`falsifier:${i.id}`)?.marked ?? fill({ ja: '反証条件（何が分かればこの課題でないと言えるか）', en: 'falsifier (what would show this is not the problem)' })}`,
+      `  - ${L({ ja: '間違いと分かる条件', en: 'Falsifier' })}: ${i.falsifier ?? use(`falsifier:${i.id}`)?.marked ?? fill({ ja: '間違いと分かる条件（何が分かればこの課題でないと言えるか）', en: 'falsifier (what would show this is not the problem)' })}`,
     ].join('\n');
   });
 
@@ -217,6 +218,8 @@ export function buildReportRequirements(r: DecisionReport, inputs: DecisionInput
   };
 }
 
-export function reportRequirementsMarkdown(d: ReqDraft): string {
-  return [`# ${d.title}`, ...d.sections.map((s, i) => `## ${i + 1}. ${s.title}\n\n${s.body}`)].join('\n\n') + '\n';
+export function reportRequirementsMarkdown(d: ReqDraft, lang: Lang = /[\u3040-\u30ff]/.test(d.title) ? 'ja' : 'en'): string {
+  const body = [`# ${d.title}`, ...d.sections.map((s, i) => `## ${i + 1}. ${s.title}\n\n${s.body}`)].join('\n\n') + '\n';
+  const glossary = glossaryMarkdown(body, lang);
+  return glossary ? `${body}\n${glossary}` : body;
 }

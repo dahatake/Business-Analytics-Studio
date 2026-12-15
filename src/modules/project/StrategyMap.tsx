@@ -6,6 +6,7 @@ import { useReducedMotion } from '../../state/motion.ts';
 import { createScopedStore } from '../../state/projects.ts';
 import { wrap } from '../../ui/textWrap.ts';
 import type { StrategyMap, StrategyNode } from './overviewModel.ts';
+import { HowTo } from '../../ui/HowTo.tsx';
 import {
   COL_WIDTH, LANES, laneBundles, laneSummaries, layoutStrategy, lineage, MAP_LEVELS, MAP_WIDTH, NODE_WIDTH, OVERVIEW_THRESHOLD, TOP,
   type MapLevel, type NodeBox, type StrategyLayout,
@@ -398,8 +399,10 @@ export function StrategyMapView({ map, portal, details }: { map: StrategyMap; po
           <Button size="small" appearance="subtle" onClick={() => setAll(false)} data-testid="strategy-close-all">{t('stg.detail.closeAll')}</Button>
         </>}
       </div>
-      <p id={helpId} className="muted strategy-zoom-help">{t('stg.zoom.help')}</p>
-      <p className="muted strategy-zoom-help" data-testid="strategy-motion-help">{t(reduced ? 'stg.motion.reduced' : 'stg.motion.help')}</p>
+      <HowTo id={helpId} className="strategy-zoom-help">
+        <p>{t('stg.zoom.help')}</p>
+        <p data-testid="strategy-motion-help">{t(reduced ? 'stg.motion.reduced' : 'stg.motion.help')}</p>
+      </HowTo>
       <div ref={canvasRef} className="strategy-canvas" tabIndex={0} role="region" aria-label={t('stg.map')} aria-describedby={helpId}
         onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
         data-testid="strategy-canvas">

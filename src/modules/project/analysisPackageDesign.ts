@@ -36,7 +36,7 @@ export function toBeTom(k: Kit): PkgSection[] {
   const changes: PkgSection = {
     id: 'changes', title: L({ ja: '工程ごとの変更（ECRS）', en: 'Changes per step (ECRS)' }),
     blocks: changed.length ? [{
-      kind: 'table', head: ['ID', L({ ja: '工程', en: 'Step' }), L({ ja: '変更', en: 'Change' }), L({ ja: '内容', en: 'What' }), L({ ja: 'リードタイムの変化', en: 'Lead-time change' }), L({ ja: '工数の変化', en: 'Effort change' })],
+      kind: 'table', head: ['ID', L({ ja: '工程', en: 'Step' }), L({ ja: '変更', en: 'Change' }), L({ ja: '内容', en: 'What' }), L({ ja: 'かかる日数の変化', en: 'Lead-time change' }), L({ ja: '工数の変化', en: 'Effort change' })],
       rows: changed.map((s) => {
         const d = stepDelta(s);
         const ev = s.toBeHypothesis ? 'hypothesis' as const : 'fact' as const;
@@ -51,7 +51,7 @@ export function toBeTom(k: Kit): PkgSection[] {
       kind: 'table', head: [L({ ja: '指標', en: 'Measure' }), 'As-Is', 'To-Be'],
       rows: [
         [L({ ja: '工程数', en: 'Steps' }), String(a.steps), String(b.steps)],
-        [L({ ja: 'リードタイム', en: 'Lead time' }), hours(k, a.leadHours), { text: hours(k, b.leadHours), evidence: b.estimates ? 'hypothesis' : 'calc' }],
+        [L({ ja: 'かかる時間', en: 'Lead time' }), hours(k, a.leadHours), { text: hours(k, b.leadHours), evidence: b.estimates ? 'hypothesis' : 'calc' }],
         [L({ ja: '月間工数', en: 'Effort/month' }), hours(k, a.effortHours), { text: hours(k, b.effortHours), evidence: b.estimates ? 'hypothesis' : 'calc' }],
         ['FTE', num(k, a.fte), num(k, b.fte)],
         [L({ ja: '月間人件費', en: 'Labour cost/month' }), yen(k, a.costJpy), yen(k, b.costJpy)],
@@ -100,7 +100,7 @@ export function portfolioBusinessCase(k: Kit): PkgSection[] {
   const D: DocId = 'portfolioBusinessCase';
   const limit = paybackLimit(k.ctx.deliverables);
   const portfolio: PkgSection = {
-    id: 'portfolio', title: L({ ja: '施策ポートフォリオ', en: 'Initiative portfolio' }),
+    id: 'portfolio', title: L({ ja: '施策の組み合わせ', en: 'Initiative portfolio' }),
     blocks: k.solutions.length ? [{
       kind: 'table',
       head: ['ID', L({ ja: '施策', en: 'Initiative' }), L({ ja: '種類', en: 'Type' }), L({ ja: '選ぶ順序', en: 'Selection order' }), L({ ja: '課題', en: 'Issues' }), 'KPI', L({ ja: '実現性', en: 'Feasibility' }), L({ ja: '投資額', en: 'Investment' }), L({ ja: '年間効果', en: 'Annual benefit' }), L({ ja: '回収年数', en: 'Payback (years)' }), L({ ja: `判定（上限 ${limit} 年）`, en: `Verdict (limit ${limit} y)` })],
@@ -131,9 +131,9 @@ export function portfolioBusinessCase(k: Kit): PkgSection[] {
   };
   const sims = k.thread.sims.filter((s) => k.kpis.some((x) => x.id === s.kpiId));
   const kpiSim: PkgSection = {
-    id: 'kpiSim', title: L({ ja: 'KPI への効果の見込み（P10–P90）', en: 'Expected effect on the KPIs (P10–P90)' }),
+    id: 'kpiSim', title: L({ ja: 'KPI への効果の見込み（10 回に 8 回はこの範囲）', en: 'Expected effect on the KPIs (P10–P90)' }),
     blocks: sims.length ? [{
-      kind: 'table', head: ['KPI', L({ ja: '目標', en: 'Target' }), 'P10', 'P50', 'P90', L({ ja: '達成確率', en: 'Probability' }), L({ ja: '施策', en: 'Initiatives' })],
+      kind: 'table', head: ['KPI', L({ ja: '目標', en: 'Target' }), L({ ja: '低め', en: 'P10' }), L({ ja: '真ん中', en: 'P50' }), L({ ja: '高め', en: 'P90' }), L({ ja: '達成確率', en: 'Probability' }), L({ ja: '施策', en: 'Initiatives' })],
       rows: sims.map((s) => {
         const def = k.kpis.find((x) => x.id === s.kpiId)!;
         return [`${k.ids.get('KPI', s.kpiId)} ${k.text(def.name)}`, num(k, def.target), { text: num(k, s.p10), evidence: 'calc' }, { text: num(k, s.p50), evidence: 'calc' }, { text: num(k, s.p90), evidence: 'calc' }, { text: pct(k, s.probability), evidence: 'calc' }, k.ids.list('SOL', s.solutions)];
@@ -168,7 +168,7 @@ export function portfolioBusinessCase(k: Kit): PkgSection[] {
         ],
       },
       fieldBlock(k, D, 'financials', 'deliverable', 'businessCase', 'budget'),
-      k.gap(D, 'financials', { ja: '割引率・評価期間・感度分析の前提（NPV・IRR を計算するため）', en: 'Discount rate, horizon and sensitivity assumptions (to compute NPV and IRR)' }, 'budget', FINANCE, stepRoute('deliverable'), 'deliverable'),
+      k.gap(D, 'financials', { ja: '求める利回り（割引率）・評価期間・前提を動かす幅（正味のもうけ＝NPV と、もうけが 0 になる利回り＝IRR を計算するため）', en: 'Discount rate, horizon and sensitivity assumptions (to compute NPV and IRR)' }, 'budget', FINANCE, stepRoute('deliverable'), 'deliverable'),
     ],
   };
   return [portfolio, alternatives, kpiSim, nonInvest, financials];
@@ -235,7 +235,7 @@ export function roadmapKpiGovernance(k: Kit): PkgSection[] {
   const change: PkgSection = {
     id: 'change', title: L({ ja: '変革の定着（Change management）', en: 'Change management' }),
     blocks: peopleSolutions.length ? [{ kind: 'list', items: peopleSolutions.map((s) => ({ text: `${k.ids.get('SOL', s.id)} ${k.text(s.name)} — ${L({ ja: '成果物: 変革計画（ステップ 5）', en: 'deliverable: change plan (step 5)' })}`, evidence: k.ev(s) })) }]
-      : [k.gap(D, 'change', { ja: '定着の施策（利害関係者・ADKAR・教育・抵抗への対応）。人・組織の種類の施策として登録', en: 'Adoption initiatives (stakeholders, ADKAR, training, resistance), registered as a people/organisation initiative' }, 'org', WHERE.solution, stepRoute('solution'), 'deliverable')],
+      : [k.gap(D, 'change', { ja: '定着の施策（利害関係者・定着の 5 段階（ADKAR）・教育・抵抗への対応）。人・組織の種類の施策として登録', en: 'Adoption initiatives (stakeholders, ADKAR, training, resistance), registered as a people/organisation initiative' }, 'org', WHERE.solution, stepRoute('solution'), 'deliverable')],
   };
   return [roadmap, kpis, kpiDefs, governance, riskSec, adkarSection(k, D) ?? change];
 }

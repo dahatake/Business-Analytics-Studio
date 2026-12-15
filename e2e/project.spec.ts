@@ -165,7 +165,9 @@ test.describe('project module', () => {
     await nav(page, '/home');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contoso-Alpha');
     await expect(page.getByTestId('strategy-panel')).toBeVisible();
-    await expect(page.getByTestId('strategy-next')).toBeVisible();
+    // The next task is shown once, in the task band, not repeated on the main screen.
+    await expect(page.getByTestId('strategy-next')).toHaveCount(0);
+    await expect(page.getByTestId('dlv-next')).toBeVisible();
     await expect(page.getByTestId('executive-summary')).toBeVisible();
     await expect(page.getByRole('heading', { name: '企業を登録する' })).toHaveCount(0);
     await chooseTarget(page, /^デモ/);
@@ -235,7 +237,8 @@ test.describe('project module', () => {
       [...chrome.querySelectorAll('[data-testid="news-feed"], [data-testid="business-outcomes"], [data-testid="dlv-band"]')]
         .map((element) => element.getAttribute('data-testid')),
     );
-    expect(topSections).toEqual(['news-feed', 'business-outcomes', 'dlv-band']);
+    // The fictional sample has no news row.
+    expect(topSections).toEqual(['business-outcomes', 'dlv-band']);
     const labelStyles = await page.locator('.chrome').evaluate((chrome) =>
       ['.live-feed .chrome-section-label', '.business-outcomes-title', '.dlv-band-title .chrome-section-label']
         .map((selector) => {
@@ -245,7 +248,6 @@ test.describe('project module', () => {
           return [style.fontSize, style.lineHeight, style.fontWeight];
         }),
     );
-    expect(labelStyles[0]).toEqual(labelStyles[1]);
     expect(labelStyles[1]).toEqual(labelStyles[2]);
     const iconSizes = await page.locator('.live-feed .fui-Button__icon svg:not(.collapse-toggle-icon), .business-outcomes-bar .fui-Button__icon svg:not(.collapse-toggle-icon), .dlv-band-actions .fui-Button__icon svg:not(.collapse-toggle-icon)').evaluateAll((icons) =>
       icons.map((icon) => getComputedStyle(icon).width),
@@ -329,6 +331,32 @@ test.describe('project module', () => {
     await nav(page, '/analysis');
     await page.getByTestId('back-to-home').click();
     await expect(page).toHaveURL(/#\/home/);
+  });
+
+  test('analysis: each result asks executives, improvement staff and IT their own questions, answered by hand (FR-405)', async ({ page }) => {
+    await go(page, '/analysis');
+    const swot = page.getByTestId('proj-tile-swot');
+    await expect(swot.getByTestId('proj-insight')).toContainText('かもしれません');
+    const panel = swot.getByTestId('proj-refl');
+    await panel.locator('summary').click();
+    await expect(panel.getByTestId('proj-refl-count')).toHaveText('問い 7 件・未回答 7 件');
+    await expect(panel.getByRole('tab', { name: '経営者 (3)' })).toHaveAttribute('aria-selected', 'true');
+    await expect(panel.locator('.proj-refl-item')).toHaveCount(3);
+    await expect(panel.getByRole('link', { name: /企業の根源的な強みの探り方/ }).first()).toHaveAttribute('href', 'https://www.runs.co.jp/post/strogpoints');
+    await panel.getByTestId('proj-refl-answer-swot.root').fill('強みは製品より、設計の 2 人のノウハウ。まだ手順になっていない');
+    await expect(panel.getByTestId('proj-refl-count')).toHaveText('問い 7 件・未回答 6 件');
+    await panel.getByRole('tab', { name: /開発・IT部門/ }).click();
+    await expect(panel.locator('.proj-refl-item')).toHaveCount(2);
+    await panel.getByTestId('proj-refl-add').click();
+    await panel.getByTestId('proj-refl-custom-question').fill('受注の記録は誰が持っている？');
+    await expect(panel.getByTestId('proj-refl-count')).toHaveText('問い 8 件・未回答 7 件');
+    await panel.locator('.proj-refl-sources a').first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    expect(await scan(page, '[data-testid="proj-refl"]')).toEqual([]);
+    await expect(page.getByTestId('device-save-status')).toHaveAttribute('data-status', 'saved');
+    await page.reload();
+    await swot.getByTestId('proj-refl').locator('summary').click();
+    await expect(swot.getByTestId('proj-refl-count')).toHaveText('問い 8 件・未回答 7 件');
+    await expect(swot.getByTestId('proj-refl-answer-swot.root')).toHaveValue('強みは製品より、設計の 2 人のノウハウ。まだ手順になっていない');
   });
 
   test('@perf analysis: changing a parameter updates the result within 2 s (FR-134, PARAM-032) and viewers switch (FR-135)', async ({ page }) => {

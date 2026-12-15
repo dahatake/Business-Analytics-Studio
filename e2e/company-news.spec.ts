@@ -65,6 +65,7 @@ test('fictional sample never fetches real news', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => { if (request.url().endsWith('/relay/news')) requests.push(request.url()); });
   await open(page, '/', { lang: 'en' });
-  await expect(page.getByRole('region', { name: 'Company news' })).toContainText('No external news search for the fictional sample');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Company news' })).toHaveCount(0);
   expect(requests).toEqual([]);
 });

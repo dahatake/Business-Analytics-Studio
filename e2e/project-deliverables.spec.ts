@@ -1212,13 +1212,13 @@ test.describe('step deliverables and to-do band', () => {
     await expect(page.getByTestId('proj-method-panel')).toBeVisible();
   });
 
-  test('news, business outcomes, and tasks appear in order and list the current step\'s exit criteria', async ({ page }) => {
+  test('business outcomes and tasks appear in order and list the current step\'s exit criteria', async ({ page }) => {
     await go(page, '/home');
     const band = page.getByTestId('dlv-band');
     const outcomesRegion = page.getByRole('region', { name: '期待されるビジネスの効果', exact: true });
     const newsRegion = page.getByRole('region', { name: '企業ニュース', exact: true });
     await expect(outcomesRegion).toBeVisible();
-    await expect(newsRegion).toBeVisible();
+    await expect(newsRegion).toHaveCount(0);
     await expect(band).toBeVisible();
     const outcomeToggle = outcomesRegion.getByTestId('outcomes-expand');
     const todoToggle = band.getByTestId('dlv-band-toggle');
@@ -1244,9 +1244,7 @@ test.describe('step deliverables and to-do band', () => {
     await expect(outcomeToggle).toBeVisible();
     await expect(todoToggle).toBeVisible();
     const outcomes = await outcomesRegion.boundingBox();
-    const news = await newsRegion.boundingBox();
     const box = await band.boundingBox();
-    expect(outcomes!.y).toBeGreaterThanOrEqual(news!.y + news!.height - 1);
     expect(box!.y).toBeGreaterThanOrEqual(outcomes!.y + outcomes!.height - 1);
     expect(box!.width).toBeGreaterThan(1000); // full width
     await expect(band.getByText('タスク（次にやること）')).toBeVisible();

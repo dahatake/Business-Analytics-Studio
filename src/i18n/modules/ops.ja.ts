@@ -23,7 +23,7 @@ export const opsJa = {
   'ops.logo.clearSpace': '周りの余白: ロゴの高さの {ratio} 倍',
   'ops.logo.backgrounds': '置ける背景: {list}',
   'ops.logo.noDistort': '縦横比を変えない・色を変えない',
-  'ops.logo.none': 'Projectパックにロゴがないため、頭文字のプレースホルダーを表示しています（public/brand/ に置いて extensions.brand.logo で指定）。',
+  'ops.logo.none': 'ロゴがないため、頭文字を表示しています（public/brand/ に置き、extensions.brand.logo で指定）。',
 
   'ops.int.subtitleDemo': 'デモの企業が連携する他の企業・他の部署と、外部の API・外部のデータです。',
   'ops.int.subtitleProject': 'Project「{project}」でビジネス観点で連携する他の企業・他の部署と、外部の API・外部のデータです。',

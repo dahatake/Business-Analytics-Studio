@@ -113,15 +113,11 @@ function CompanyNews({ company }: { company: string }) {
 }
 
 export function NewsFeedBar() {
-  const { lang, t } = useI18n();
+  const { lang } = useI18n();
   const { project, company } = useActiveProject();
   // A registered project is authoritative, even if its data still uses the sample pack.
   const name = (project ? company?.name : loaded.pack.isSample ? null : loaded.pack.company.name[lang])?.trim();
-  if (!name) return (
-    <div className="live-feed company-news" role="region" aria-label={t('news.region')} data-testid="news-feed">
-      <Badge appearance="outline" color="informative" className="chrome-section-label">{t('news.label')}</Badge>
-      <span>{t('news.sample')}</span>
-    </div>
-  );
+  // The fictional sample has no news to show; an explanatory row there only adds noise above every screen.
+  if (!name) return null;
   return <CompanyNews key={JSON.stringify([name, lang])} company={name} />;
 }

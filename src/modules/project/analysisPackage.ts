@@ -197,7 +197,7 @@ function qualityChecks(k: Kit): QualityCheck[] {
   const baselined = k.kpis.filter((x) => x.baseline !== x.target && !!x.deadline).length;
   add('verifiability', 'baseline', k.kpis.length > 0 && baselined === k.kpis.length, { ja: 'ベースラインと目標値がある', en: 'Baselines and targets exist' }, L({ ja: `基準値≠目標で期限のある KPI: ${ratio(baselined, k.kpis.length)}`, en: `KPIs with baseline ≠ target and a deadline: ${ratio(baselined, k.kpis.length)}` }));
   const falsified = k.pursued.filter((i) => k.ctx.deliverables.framings?.[i.id]?.falsifier).length;
-  add('verifiability', 'falsifiers', k.pursued.length > 0 && falsified === k.pursued.length, { ja: '中止・修正・拡張の判定条件がある', en: 'Stop, change and scale conditions exist' }, L({ ja: `反証条件のある課題: ${ratio(falsified, k.pursued.length)}`, en: `Issues with a falsifier: ${ratio(falsified, k.pursued.length)}` }));
+  add('verifiability', 'falsifiers', k.pursued.length > 0 && falsified === k.pursued.length, { ja: '中止・修正・拡張の判定条件がある', en: 'Stop, change and scale conditions exist' }, L({ ja: `間違いと分かる条件のある課題: ${ratio(falsified, k.pursued.length)}`, en: `Issues with a falsifier: ${ratio(falsified, k.pursued.length)}` }));
   const evaluated = k.aiSolutions.length
     ? k.aiSolutions.filter((s) => k.ctx.strategy.sections[s.id]?.promptEval || k.ctx.strategy.sections[s.id]?.evaluation || (k.aiPlatform?.areas ?? []).some((a) => a.solutionIds.includes(s.id) && a.evaluations.length)).length
     : k.solutions.length - k.thread.gaps.solutionsWithoutContribution.filter((id) => !!k.get(id)).length;
@@ -221,13 +221,13 @@ function selectionTable(k: Kit, aiIncluded: boolean): SelectionRow[] {
   const mining = k.ba?.processMining;
   const adkarScored = adkarViews(k.ba?.stakeholders ?? [], k.lang).filter((v) => !v.suppressed && v.barrier !== 'unknown').length;
   return [
-    row('where', { ja: 'どこを変えるべきか', en: 'Where should we change' }, { ja: '経営課題整理、Capability Map', en: 'Business issues, capability map' }, { ja: 'Heatmap、変革ポートフォリオ', en: 'Heatmap, transformation portfolio' },
+    row('where', { ja: 'どこを変えるべきか', en: 'Where should we change' }, { ja: '経営課題整理、組織の能力の一覧', en: 'Business issues, capability map' }, { ja: '強み・弱みの図、変革する施策の組み合わせ', en: 'Heatmap, transformation portfolio' },
       ratedCaps && k.ctx.objectives.length ? 'covered' : ratedCaps || k.ctx.objectives.length || k.issues.length ? 'partial' : 'missing', ['issuesRootCauses', 'portfolioBusinessCase'],
-      ratedCaps ? { ja: `評価済みのケイパビリティ ${ratedCaps} 件をヒートマップに記載（文書 5）`, en: `${ratedCaps} rated capabilities in the heatmap (document 5)` } : raw({ ja: '中期経営計画・組織図（ケイパビリティと成熟度の評価）', en: 'Mid-term plan, organisation chart (capabilities and maturity ratings)' })),
+      ratedCaps ? { ja: `評価済みの組織の能力 ${ratedCaps} 件を強み・弱みの図に記載（文書 5）`, en: `${ratedCaps} rated capabilities in the heatmap (document 5)` } : raw({ ja: '中期経営計画・組織図（組織の能力と成熟度の評価）', en: 'Mid-term plan, organisation chart (capabilities and maturity ratings)' })),
     row('what', { ja: 'どんな業務があるか', en: 'What work exists' }, { ja: '業務体系図、Process Inventory', en: 'Process hierarchy, process inventory' }, { ja: '業務量調査、成熟度評価', en: 'Volume survey, maturity assessment' },
       v && metrics === v.steps.length ? 'covered' : v ? 'partial' : 'missing', ['processInventory'], v ? { ja: `工程 ${v.steps.length}（数値あり ${metrics}）`, en: `${v.steps.length} steps (${metrics} with figures)` } : raw({ ja: '業務規程・手順書・組織図', en: 'Rules, procedures, organisation chart' })),
     row('why', { ja: 'なぜ遅い・高いのか', en: 'Why is it slow or costly' }, { ja: 'As-Is、工数分析', en: 'As-is, effort analysis' }, { ja: '根本原因分析、改善案', en: 'Root-cause analysis, improvements' },
-      metrics && k.causes.length ? 'covered' : metrics || k.causes.length ? 'partial' : 'missing', ['asIsPerformance', 'issuesRootCauses'], metrics ? { ja: 'ボトルネック・工数・パレートを記載', en: 'Bottlenecks, effort and Pareto included' } : raw({ ja: '処理件数・工数・待ち時間の記録', en: 'Volume, effort and waiting records' })),
+      metrics && k.causes.length ? 'covered' : metrics || k.causes.length ? 'partial' : 'missing', ['asIsPerformance', 'issuesRootCauses'], metrics ? { ja: '詰まっている工程・工数・件数の多い順の内訳を記載', en: 'Bottlenecks, effort and Pareto included' } : raw({ ja: '処理件数・工数・待ち時間の記録', en: 'Volume, effort and waiting records' })),
     row('actual', { ja: '実際にはどう処理されているか', en: 'How is work actually processed' }, { ja: 'Event Log Assessment', en: 'Event log assessment' }, { ja: 'Process Mining Report', en: 'Process mining report' },
       mining && logReadiness(mining).ok ? 'covered' : mining || k.input.workflow?.measurement ? 'partial' : 'missing', ['asIsPerformance'],
       mining ? { ja: `イベントログ ${mining.cases} ケースを分析（適合度 ${mining.conformancePct ?? '—'}%）`, en: `${mining.cases} cases mined (conformance ${mining.conformancePct ?? '—'}%)` } : k.input.workflow?.measurement ? { ja: '作業記録（一部）で計測。プロセスマイニングは未実施', en: 'Measured from partial work records; no process mining yet' } : raw({ ja: 'ERP・CRM・ワークフローのイベントログ（Case ID・Activity・Timestamp・Resource）', en: 'ERP/CRM/workflow event logs (case id, activity, timestamp, resource)' })),
@@ -247,7 +247,7 @@ function selectionTable(k: Kit, aiIncluded: boolean): SelectionRow[] {
       k.field('tobe', 'gap') && k.inits.length ? 'covered' : k.field('tobe', 'gap') || k.inits.length ? 'partial' : 'missing', ['toBeTom', 'roadmapKpiGovernance'], { ja: 'ギャップとロードマップを記載', en: 'Gap and roadmap included' }),
     row('adoption', { ja: '現場に定着するか', en: 'Will it stick' }, { ja: 'Change Impact Assessment', en: 'Change impact assessment' }, { ja: 'Adoption、Training、Sustainment', en: 'Adoption, training, sustainment' },
       adkarScored ? 'covered' : types.has('people') || (k.ba?.stakeholders ?? []).length ? 'partial' : 'missing', ['roadmapKpiGovernance'],
-      adkarScored ? { ja: `ADKAR を評価したグループ ${adkarScored}（文書 8）`, en: `${adkarScored} groups with ADKAR scores (document 8)` } : raw({ ja: '影響を受ける部門と人数、変革準備度の調査（ADKAR）の回答', en: 'Affected groups and headcount, answers to the change readiness survey (ADKAR)' })),
+      adkarScored ? { ja: `変革の定着度を評価したグループ ${adkarScored}（文書 8）`, en: `${adkarScored} groups with ADKAR scores (document 8)` } : raw({ ja: '影響を受ける部門と人数、変革の定着度の調査（ADKAR）の回答', en: 'Affected groups and headcount, answers to the change readiness survey (ADKAR)' })),
   ];
 }
 

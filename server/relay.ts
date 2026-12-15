@@ -576,7 +576,13 @@ const INTERNAL_REWRITE = {
   en: 'Do the four-point review and prompt rewrite requested at the end of the request internally; never output them (no expert review, rewritten prompt, their headings or process commentary). Output only the result of executing the rewritten prompt, in the requested format.',
 } as const;
 
-const systemPromptFor = (use: AiUse, lang: 'ja' | 'en') => `${baseSystemPromptFor(use, lang)}\n\n${INTERNAL_REWRITE[lang]}`;
+/** Readers are business staff and executives, not analysts: plain words first, the specialist term only as a parenthetical supplement. */
+const PLAIN_WRITING = {
+  ja: '読み手は業務担当者・経営層・開発チームで、分析の専門家ではありません。断定せず、根拠となる事実と「〜かもしれない」という可能性を分けて書き、判断は人に委ね、確かめるための問いを添えてください。文章は短く、誰でも分かる言葉を主にし、専門用語は括弧で補ってください（例: 「ここを超えないと商売にならない点（損益分岐点）」「正味のもうけ（NPV）」「10 回に 8 回はこの範囲（P10〜P90）」）。ID、出典からの引用・抜粋、数値、固有名詞、JSON のキーと列挙値は変えないでください。',
+  en: 'Readers are business staff, executives and development teams, not analysts. Do not hand down verdicts: separate the facts from what they may suggest, leave the decision to people, and add questions that would confirm it. Write short sentences in everyday words and add the specialist term only in parentheses (e.g. "the point you must pass to make money (break-even point)"). Never change ids, quotes or excerpts from sources, numbers, proper names, or JSON keys and enum values.',
+} as const;
+
+const systemPromptFor = (use: AiUse, lang: 'ja' | 'en') => `${baseSystemPromptFor(use, lang)}\n\n${PLAIN_WRITING[lang]}\n\n${INTERNAL_REWRITE[lang]}`;
 
 const baseSystemPromptFor = (use: AiUse, lang: 'ja' | 'en') =>
   use === 'strategyOverview'

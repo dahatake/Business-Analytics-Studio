@@ -4,6 +4,7 @@ import { ArrowDownload20Regular, Checkmark16Regular, Sparkle20Regular } from '@f
 import { PARAMS } from '../../config/params.ts';
 import { loadPack } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
+import { glossaryMarkdown } from '../../i18n/plainTerms.ts';
 import { IMPROVEMENT_STEPS, useActiveProject, type ImprovementStep } from '../../state/projects.ts';
 import { replaceQuery, revisitRouteTarget, useRoute } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
@@ -242,7 +243,8 @@ export function DeliverablesScreen() {
       '',
       ...def.fields.flatMap((f) => [`## ${t(fieldKey(step, f.id))}`, '', doc[f.id]?.text.trim() || `_${t('dlv.screen.empty')}_`, '']),
     ];
-    downloadText(`${names.company}-${names.project}-${t(deliverableNameKey(step))}.md`.replace(/[\\/:*?"<>|]/g, '_'), lines.join('\n'), 'text/markdown');
+    const body = lines.join('\n');
+    downloadText(`${names.company}-${names.project}-${t(deliverableNameKey(step))}.md`.replace(/[\\/:*?"<>|]/g, '_'), body + glossaryMarkdown(body, lang), 'text/markdown');
   };
 
   return (

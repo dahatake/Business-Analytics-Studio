@@ -424,7 +424,7 @@ test('company analysis, alignment, independent evaluation and generation preview
     await dialog.getByLabel('Project の KPI').fill('Delay rate');
     await dialog.getByLabel('寄与の道筋・因果関係').fill('Fewer delays improve delivery.');
     await dialog.getByRole('checkbox', { name: /S1: Meeting notes/ }).check();
-    await dialog.getByText('AI に整合案と反証を作らせる').click();
+    await dialog.getByText('AI に整合案と、間違いと分かる条件を作らせる').click();
     await expect(dialog.getByTestId('alignment-ai-preview')).toContainText('Reduce delivery delays');
     await expect(dialog.getByTestId('alignment-ai-preview')).not.toContainText('Not for generation');
     await expect(dialog.getByTestId('alignment-ai-run')).toBeDisabled();

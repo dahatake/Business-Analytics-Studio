@@ -191,7 +191,7 @@ export function buildDrafts(r: DecisionReport, inputs: DecisionInputs, lang: Lan
             ? L({ ja: '根拠が仮説・要確認なので、まず起きていること自体を記録で確かめるのが最も安価です。', en: 'Its evidence is a hypothesis, so first confirming it occurs at all is cheapest.' })
             : L({ ja: '起きていることは事実として書かれているので、成果に効いているかを確かめます。', en: 'The report states it occurs as a fact, so test whether it affects outcomes.' }),
         ],
-        flip: L({ ja: '根本原因が分かったら、原因を条件にした反証条件に置き換える。', en: 'Once a root cause is known, replace this with a cause-based falsifier.' }),
+        flip: L({ ja: '根本原因が分かったら、原因を条件にした「間違いと分かる条件」に置き換える。', en: 'Once a root cause is known, replace this with a cause-based falsifier.' }),
       });
       continue;
     }
@@ -210,7 +210,7 @@ export function buildDrafts(r: DecisionReport, inputs: DecisionInputs, lang: Lan
         intervene
           ? L({ ja: `この課題は優先順位 1 位（スコア ${row.score.toFixed(1)}）で、根拠が仮説・要確認です。最大の投資を左右するため、相関ではなく因果を確かめる試行が見合います。`, en: `This issue ranks first (score ${row.score.toFixed(1)}) and rests on a hypothesis; it drives the largest commitment, so a causal trial is worth its cost.` })
           : L({ ja: '既存の案件記録だけで判定でき、最も安く早く確かめられます。', en: 'It can be checked with existing case records — the cheapest and fastest test.' }),
-        ...(stated ? [L({ ja: 'レポート自身の反証条件と同じ文型です。', en: 'It follows the wording of the falsifier the report itself states.' })] : []),
+        ...(stated ? [L({ ja: 'レポート自身の「間違いと分かる条件」と同じ文型です。', en: 'It follows the wording of the falsifier the report itself states.' })] : []),
       ],
       flip: L(intervene
         ? { ja: '試行の費用が大きい、または既存記録で原因の有無が判別できるなら「条件で否定する」を選ぶ。', en: 'If a trial is costly or records already show whether the cause is present, choose "refute by condition".' }
@@ -254,7 +254,7 @@ export function buildDrafts(r: DecisionReport, inputs: DecisionInputs, lang: Lan
       en: `${x.row.label}: P(first) ${pct(x.first)}, issue coverage ${pct(x.coverage)} (${x.ids.map(issueName).join(', ') || 'no linked issue'}), ease and affordability ${x.lightness.toFixed(1)}`,
     }));
     if (!close) {
-      reasons.push(L({ ja: `${lead!.row.label} は重みと評価を揺らしても ${pct(lead!.first)} の確率で 1 位で、頑健です（SMAA）。`, en: `${lead!.row.label} ranks first in ${pct(lead!.first)} of perturbed weightings — a robust choice (SMAA).` }));
+      reasons.push(L({ ja: `${lead!.row.label} は重みと評価を揺らしても ${pct(lead!.first)} の確率で 1 位になり、選択は揺らぎにくいです（1 位になる確率。SMAA）。`, en: `${lead!.row.label} ranks first in ${pct(lead!.first)} of perturbed weightings — a robust choice (SMAA).` }));
     } else if (complementary) {
       const [first, then] = [lead!, next!].sort((a, b) => b.lightness - a.lightness || b.coverage - a.coverage) as [typeof lead, typeof lead];
       const lighter = first!.lightness > then!.lightness;

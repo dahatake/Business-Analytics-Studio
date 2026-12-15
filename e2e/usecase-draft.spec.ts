@@ -88,7 +88,7 @@ test.describe('Copilot use-case draft', () => {
     const index = await header.evaluate((cell) => (cell as HTMLTableCellElement).cellIndex);
     await expect(matrix.locator(`tbody tr td:nth-child(${index + 1}) .uc-derived-mark`).first()).toBeVisible();
     await page.getByTestId('uc-import-file').setInputFiles({ name: 'catalog.csv', mimeType: 'text/csv', buffer: Buffer.from('name\nOther entity\n') });
-    await page.getByRole('button', { name: /カタログにないエンティティを ToDo に追加/ }).click();
+    await page.getByRole('button', { name: /カタログにないデータの種類を ToDo に追加/ }).click();
     await expect(page.getByTestId('uc-todos')).toContainText('納期回答の可視化（ドラフト）');
 
     await page.goto('/#/analysis');

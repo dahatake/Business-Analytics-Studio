@@ -332,7 +332,7 @@ test.describe('F-3.4.1 expected business outcomes', () => {
     });
     await page.reload();
     const forecast = page.getByTestId('business-outcomes').getByTestId('outcome-preview');
-    await expect(forecast).toContainText('P50');
+    await expect(forecast).toContainText(/P50|真ん中/);
     await forecast.hover();
     await expect(page.getByRole('tooltip')).toContainText('pilot report');
     // The open state is remembered across reloads.

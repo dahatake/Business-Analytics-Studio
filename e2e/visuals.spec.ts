@@ -10,7 +10,7 @@ test.describe('F-3.3 visuals', () => {
     await expect(page.getByTestId('strategy-map')).toBeVisible();
     await expect(page.getByTestId('strategy-map').locator('[data-lane="issue"]')).toHaveCount(5);
     await expect(page.getByTestId('strategy-map').locator('[data-lane="solution"]')).toHaveCount(6);
-    await expect(page.getByTestId('strategy-next')).not.toBeEmpty();
+    await expect(page.getByTestId('strategy-next')).toHaveCount(0);
   });
 
   test('priority criterion and ordering re-rank issues and persist across all five steps', async ({ page }) => {

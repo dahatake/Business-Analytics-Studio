@@ -737,7 +737,7 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
     await expandAsisGroup(page, 'advice');
     const item = page.getByTestId('step-advice-unqualified');
     await expect(item).toHaveAttribute('data-tone', 'yellow');
-    await expect(item).toContainText('判断していない課題が 5 件');
+    await expect(item).toContainText('決めていない課題が 5 件');
     await expect(page.getByTestId('step-advice-summary')).toBeVisible();
     await item.getByRole('link', { name: '対応する' }).click();
     await expect(page.locator('#step-dash-issues')).toBeFocused();

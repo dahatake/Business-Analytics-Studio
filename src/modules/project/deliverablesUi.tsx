@@ -124,29 +124,19 @@ export function companyObjectives(companyId: string): { id: string; text: string
   }
 }
 
-/**
- * Company objective → OKR → KPI → solution in one line, with the number of breaks; links to the full chain.
- * The band shows it as text: the band overlays scrolled content, and a link there would obscure targets beneath it.
- */
-export function StrategySummary({ ctx, link = true }: { ctx: CheckContext; link?: boolean }) {
+/** Company objective → OKR → KPI → solution in one line, with the number of breaks; links to the full chain. */
+export function StrategySummary({ ctx }: { ctx: CheckContext }) {
   const { t } = useI18n();
   const thread = threadOf(ctx);
   const gaps = gapCount(thread);
-  const body = (
-    <>
+  return (
+    <a className="sol-summary" href={`${hrefFor('/deliverables', { step: 'kpi' })}#sol-thread`} title={t('sol.thread.open')} data-testid="sol-summary">
       <span>{t('sol.thread.compact', { objectives: thread.objectives.length, okrs: thread.okrs.length, kpis: thread.kpis.length, solutions: thread.solutions.length })}</span>
       {' '}
       <Badge size="small" appearance="tint" color={gaps ? 'warning' : 'success'} data-testid="sol-summary-gaps">
         {gaps ? t('sol.thread.summaryGaps', { n: gaps }) : t('sol.thread.summaryOk')}
       </Badge>
-    </>
-  );
-  return link ? (
-    <a className="sol-summary" href={`${hrefFor('/deliverables', { step: 'kpi' })}#sol-thread`} title={t('sol.thread.open')} data-testid="sol-summary">
-      {body}
     </a>
-  ) : (
-    <span className="sol-summary" data-testid="sol-summary">{body}</span>
   );
 }
 
@@ -529,7 +519,6 @@ export function StepTodoBand() {
             className="dlv-band-toggle"
           />
         </div>
-        <StrategySummary ctx={ctx} link={false} />
       </div>
       <CollapsePanel id={listId} open={!collapsed} label={t('dlv.band.list', { step: stepName })}>
         <div ref={setList} className="dlv-band-scroll" tabIndex={collapsed ? undefined : 0}>

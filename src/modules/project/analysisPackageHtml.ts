@@ -4,6 +4,7 @@ import {
 } from './analysisPackageModel.ts';
 import { completionPrompt, packageFileNames, packageMarkdown, WORDS } from './analysisPackageRender.ts';
 import type { ZipEntry } from './zipFiles.ts';
+import { glossaryHtml } from '../../i18n/plainTerms.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const multiline = (s: string) => esc(s).replace(/\r?\n/g, '<br>');
@@ -184,6 +185,7 @@ ${docs}
 <section class="appendix" id="appendix-selection" aria-labelledby="h-selection"><h2 id="h-selection">${esc(L(WORDS.appendixSelection))}</h2>${selectionHtml}</section>
 <section class="appendix" id="appendix-gaps" aria-labelledby="h-gaps"><h2 id="h-gaps">${esc(L(WORDS.appendixGaps))}</h2>${table(pkg, ['#', L(WORDS.doc), L(WORDS.item), L(WORDS.raw), L(WORDS.where)], pkg.gaps.map((g, i) => [String(i + 1), `${pkg.docs.find((d) => d.id === g.docId)?.no}. ${L(DOC_DEFS[g.docId].title)}`, g.what, g.raw, g.where]))}</section>
 <section class="appendix" id="appendix-ids" aria-labelledby="h-ids"><h2 id="h-ids">${esc(L(WORDS.appendixIds))}</h2>${table(pkg, ['ID', L(WORDS.kind), L(WORDS.name)], pkg.trace.entries.map((e) => [e.traceId, L(TRACE_LABEL[e.kind]), e.name]))}</section>
+${glossaryHtml(packageMarkdown(pkg), pkg.lang, esc)}
 </main>
 </div>
 <footer>${esc(L(WORDS.footer))}</footer>

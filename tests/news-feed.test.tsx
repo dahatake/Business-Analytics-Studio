@@ -53,8 +53,8 @@ describe('company news display', () => {
 
   it('does not contact an external service for the fictional demo', () => {
     useProjects.setState({ target: { kind: 'demo' } });
-    render(<NewsFeedBar />);
-    expect(screen.getByText(/No external news search/)).toBeDefined();
+    const { container } = render(<NewsFeedBar />);
+    expect(container.innerHTML).toBe('');
     expect(fetchNews).not.toHaveBeenCalled();
   });
 

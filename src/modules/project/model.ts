@@ -124,6 +124,24 @@ export const AnalysisItemSchema = z.object({
 });
 export type AnalysisItem = z.infer<typeof AnalysisItemSchema>;
 
+/** FR-405: who a reflection question is for. */
+export const REFLECTION_AUDIENCES = ['exec', 'staff', 'it'] as const;
+export type ReflectionAudience = (typeof REFLECTION_AUDIENCES)[number];
+
+/** FR-405: the hand-typed answers to the questions under an analysis result, and questions the user added. */
+export const ReflectionSchema = z.object({
+  /** Question id → answer. */
+  answers: z.record(z.string(), z.object({ text: z.string(), at: z.string() })),
+  custom: z.array(z.object({
+    id: z.string().min(1),
+    audience: z.enum(REFLECTION_AUDIENCES),
+    question: z.string(),
+    answer: z.string(),
+    at: z.string(),
+  })),
+});
+export type Reflection = z.infer<typeof ReflectionSchema>;
+
 export const AnalysisSchema = z.object({
   id: z.string().min(1),
   method: z.enum(METHODS),
@@ -140,6 +158,7 @@ export const AnalysisSchema = z.object({
     audience: z.enum(['internal', 'external']),
     at: z.string(),
   }).optional(),
+  reflection: ReflectionSchema.optional(),
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 

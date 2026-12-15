@@ -10,6 +10,7 @@ import { useCaseVisible, type UseCase } from '../usecases/store.ts';
 import { UseCasePresentationSchema } from '../usecases/illustration.ts';
 import { computeAnalysis } from './analysis.ts';
 import { categoryKey, describeInsight, fmtScore, methodKey } from './analysisText.ts';
+import { reflectionMarkdown } from './reflection.ts';
 import { descendantIds, MIN_PER_THEME, themeCounts, treeOrder } from './discussion.ts';
 import { achievementPct, okrPct, statusForPct } from './kpiOkr.ts';
 import {
@@ -132,7 +133,10 @@ export function prepareExport(src: ExportSource, opts: ExportOptions): PreparedE
       records,
     },
     kpi: opts.include.kpi ? src.data.kpi : null,
-    analysis: opts.include.analysis ? src.data.analysis : null,
+    // FR-405: hand-typed answers to the questions are candid internal notes; they never leave with an external export.
+    analysis: opts.include.analysis
+      ? (opts.audience === 'external' ? { ...src.data.analysis, analyses: src.data.analysis.analyses.map(({ reflection: _r, ...a }) => a) } : src.data.analysis)
+      : null,
     useCases: useCases ? useCases.map((u) => ({ ...u, relatedIds: u.relatedIds.filter((id) => keep.has(id) || !src.byId.has(id)) })) : null,
     relatedIds: related.map((e) => e.id),
   };
@@ -246,6 +250,7 @@ export function toMarkdown(b: ExportBundle, aiUsage?: TokenSummary): string {
       out.push('');
       for (const i of a.items) out.push(`- ${tr(categoryKey(i.category))}: ${esc(L(i.text))} (${tr('proj.an.score')} ${i.score}, ${tr('proj.an.weight')} ${i.weight})`);
       out.push('');
+      if (b.audience === 'internal') out.push(reflectionMarkdown(a, r, tr, esc), '');
     }
   }
 

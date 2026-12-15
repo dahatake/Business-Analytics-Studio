@@ -743,14 +743,14 @@ test.describe('AI settings and relay (FR-275, FR-282, FR-168, NFR-SEC-001/005/01
       await expect(page.getByTestId('ai-workiq-state')).toContainText(lang === 'en' ? 'not verified yet' : '未検証');
       await page.getByTestId('ai-workiq-consent').check();
       await page.getByTestId('ai-workiq-check').click();
-      await expect(page.getByTestId('ai-workiq-msg')).toContainText('EULA');
+      await expect(page.getByTestId('ai-workiq-msg')).toContainText(lang === 'en' ? 'EULA' : '使用許諾契約');
       await expect(page.getByTestId('ai-workiq-verification')).not.toContainText('2026-11-11');
       await expect(page.getByTestId('ai-workiq-eula')).toContainText('https://github.com/microsoft/work-iq');
       await expect(page.getByTestId('ai-workiq-eula-accept')).toBeDisabled();
       expect(eula).toBe(0);
       await page.getByTestId('ai-workiq-eula-consent').check();
       await page.getByTestId('ai-workiq-eula-accept').click();
-      await expect(page.getByTestId('ai-workiq-msg')).toContainText(lang === 'en' ? 'EULA was accepted' : 'EULA に同意しました');
+      await expect(page.getByTestId('ai-workiq-msg')).toContainText(lang === 'en' ? 'EULA was accepted' : '使用許諾契約に同意しました');
       expect(eula).toBe(1);
       await page.getByTestId('ai-workiq-consent').check();
       await page.getByTestId('ai-workiq-check').click();

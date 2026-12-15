@@ -7,26 +7,36 @@ import { currentScope, useCurrentScope } from '../../state/projects.ts';
 import { hrefFor, revisitRouteTarget } from '../../state/router.ts';
 import { useSettings, type Audience } from '../../state/settings.ts';
 import { Panel } from '../../ui/Panel.tsx';
+import { PlainText } from '../../ui/PlainText.tsx';
+import { whyHref } from '../why/link.ts';
 import { LiveNotice, MockNotice } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { liveReady, useAiSettings } from '../ai/settingsStore.ts';
 import type { AppCheckContext } from './deliverables.ts';
 import { stepBriefContext } from './overviewModel.ts';
 import { stepDashboard, type StepDashboard } from './stepDashboard.ts';
-import { approveGeneratedBrief, buildStepBrief, factText, requestStepBrief, setStepBrief, useStepBriefs, type BriefContent, type StepBrief } from './stepBrief.ts';
+import { approveGeneratedBrief, briefAnswerAbout, buildStepBrief, factText, requestStepBrief, setStepBrief, useStepBriefs, type BriefContent, type StepBrief } from './stepBrief.ts';
 import { useProjUi } from './stores.ts';
+
+export function BriefAnswer({ text, brief, className, testId }: { text: string; brief?: StepBrief; className: string; testId?: string }) {
+  const { t } = useI18n();
+  const about = brief ? briefAnswerAbout(brief) : undefined;
+  return <p className={className} data-testid={testId}><PlainText text={text} />{about && <> <a className="why-link" href={whyHref(about)} title={t('why.openTitle')} data-testid="brief-answer-why">{t('why.open')}</a></>}</p>;
+}
 
 /** SCQA and the pyramid below the answer; shared by the rule-based and the generated brief. */
 export function BriefBody({ content, brief, prefix }: { content: BriefContent; brief?: StepBrief; prefix: string }) {
   const { t, lang } = useI18n();
   const byId = new Map((brief?.facts ?? []).map((f) => [f.id, f]));
+  // FR-407: the answer and every figure that describes one item open the "why?" explorer on that item.
+  const whyLink = (about: string) => <a className="why-link" href={whyHref(about)} title={t('why.openTitle')} data-testid="brief-why-link">{t('why.open')}</a>;
   return (
     <div className="step-brief-body">
-      <p className="step-brief-answer" data-testid={`${prefix}-answer`}>{content.answer}</p>
+      <BriefAnswer text={content.answer} brief={brief} className="step-brief-answer" testId={`${prefix}-answer`} />
       <dl className="step-brief-scq">
-        <div><dt>{t('proj.dash.brief.situation')}</dt><dd>{content.situation}</dd></div>
-        <div><dt>{t('proj.dash.brief.complication')}</dt><dd>{content.complication}</dd></div>
-        <div><dt>{t('proj.dash.brief.question')}</dt><dd>{content.question}</dd></div>
+        <div><dt>{t('proj.dash.brief.situation')}</dt><dd><PlainText text={content.situation} /></dd></div>
+        <div><dt>{t('proj.dash.brief.complication')}</dt><dd><PlainText text={content.complication} /></dd></div>
+        <div><dt>{t('proj.dash.brief.question')}</dt><dd><PlainText text={content.question} /></dd></div>
       </dl>
       {content.findings.length > 0 && (
         <section>
@@ -36,10 +46,10 @@ export function BriefBody({ content, brief, prefix }: { content: BriefContent; b
               const facts = (brief?.findingFacts[i] ?? []).map((id) => byId.get(id)).filter((x) => !!x);
               return (
                 <li key={i}>
-                  <span>{f}</span>
+                  <span><PlainText text={f} /></span>
                   {facts.length > 0 && (
                     <ul className="step-brief-facts" aria-label={t('proj.dash.brief.evidence')}>
-                      {facts.map((x) => <li key={x.id} data-fact={x.id}>{`${x.label[lang]}: ${factText(x, lang)}`}</li>)}
+                      {facts.map((x) => <li key={x.id} data-fact={x.id}><PlainText text={`${x.label[lang]}: ${factText(x, lang)}`} />{x.about && whyLink(x.about)}</li>)}
                     </ul>
                   )}
                 </li>
@@ -51,7 +61,7 @@ export function BriefBody({ content, brief, prefix }: { content: BriefContent; b
       {content.actions.length > 0 && (
         <section>
           <h3 className="step-dash-subhead">{t('proj.dash.brief.actions')}</h3>
-          <ol className="step-brief-list" data-testid={`${prefix}-actions`}>{content.actions.map((a, i) => <li key={i}>{a}</li>)}</ol>
+          <ol className="step-brief-list" data-testid={`${prefix}-actions`}>{content.actions.map((a, i) => <li key={i}><PlainText text={a} /></li>)}</ol>
         </section>
       )}
       {content.caveats.length > 0 && (
@@ -209,7 +219,7 @@ export function StepBriefPanel({ d, ctx, audience, compact = false }: { d: StepD
               {t(`proj.dash.brief.maturity.${brief.maturity}`)}
             </Badge>
           </div>
-          <p className="step-brief-answer" data-testid="step-dash-brief-overview-answer">{brief.answer}</p>
+          <BriefAnswer text={brief.answer} brief={brief} className="step-brief-answer" testId="step-dash-brief-overview-answer" />
           {brief.findings.length > 0 && (
             <ol className="step-brief-list" data-testid="step-dash-brief-overview-findings">
               {brief.findings.slice(0, 3).map((finding, i) => <li key={i}>{finding}</li>)}

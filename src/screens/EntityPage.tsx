@@ -13,6 +13,7 @@ import { kindIcon } from '../ui/icons.ts';
 import { Panel } from '../ui/Panel.tsx';
 import { NotFound } from './NotFound.tsx';
 import { EntityEditLink } from '../ui/entry/EntityEditLink.tsx';
+import { EntityWhyLink } from '../ui/entry/EntityWhyLink.tsx';
 import { SourceCitations } from '../ui/SourceCitations.tsx';
 
 function BackButton() {
@@ -97,6 +98,7 @@ export function EntityPage({ id }: { id: string }) {
             {e.classification === 'internal' && <Badge appearance="tint" color="warning" icon={<LockClosed16Regular />}>{t('badge.internal')}</Badge>}
             <Badge appearance="outline">{t(`world.${e.world}`)}</Badge>
           </div>
+          <EntityWhyLink entity={e} />
           <EntityEditLink entity={e} />
         </div>
       </header>

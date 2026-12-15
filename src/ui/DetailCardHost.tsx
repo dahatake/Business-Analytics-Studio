@@ -12,6 +12,7 @@ import { EntityImage } from './EntityImage.tsx';
 import { kindIcon } from './icons.ts';
 import type { Entity } from '../data/schema.ts';
 import { EntityEditLink } from './entry/EntityEditLink.tsx';
+import { EntityWhyLink } from './entry/EntityWhyLink.tsx';
 import { SourceCitations } from './SourceCitations.tsx';
 
 const GAP = 8;
@@ -133,6 +134,7 @@ export function DetailCardHost() {
       <div className="detail-card-footer">
         <Caption1 className="detail-card-hint">{route ? t('card.hintLink') : t('card.hintNoLink')}</Caption1>
         <span className="detail-card-actions">
+          <EntityWhyLink entity={entity} />
           <EntityEditLink entity={entity} />
           {route && (
             <Button

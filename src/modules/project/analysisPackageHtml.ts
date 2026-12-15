@@ -5,21 +5,25 @@ import {
 import { completionPrompt, packageFileNames, packageMarkdown, WORDS } from './analysisPackageRender.ts';
 import type { ZipEntry } from './zipFiles.ts';
 import { glossaryHtml } from '../../i18n/plainTerms.ts';
+import { splitTermNotes } from '../../ui/termNotes.ts';
+import { DECISION } from './decisionReview.ts';
+import { DECISION_HTML_CSS, decisionHtml } from './decisionReport.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const multiline = (s: string) => esc(s).replace(/\r?\n/g, '<br>');
+const prose = (pkg: AnalysisPackage, s: string) => pkg.lang === 'ja'
+  ? splitTermNotes(s).map((part) => 'note' in part ? `<small class="term-note">${esc(part.note)}</small>` : multiline(part.text)).join('')
+  : multiline(s);
 
 /** Colours checked for 4.5:1 text contrast on their background (WCAG 2.2 1.4.3). */
 const CSS = `
 :root{--fg:#1b1a19;--muted:#5c5b5a;--line:#e1dfdd;--bg:#faf9f8;--card:#fff;--brand:#0f6cbd;--brand-bg:#ebf3fc}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;font:15px/1.65 "Segoe UI","Yu Gothic UI","Meiryo",system-ui,sans-serif;color:var(--fg);background:var(--bg)}
-.cover{background:linear-gradient(135deg,#0f6cbd,#3a2a8c);color:#fff;padding:40px 48px 32px}
+.cover{background:var(--card);border-bottom:1px solid var(--line);padding:24px 32px}
 .cover h1{margin:0 0 6px;font-size:30px;line-height:1.3}.cover .sub{font-size:17px;opacity:.95;margin:0 0 20px}
 .chips{display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none}
-.chips li{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:4px 14px;font-size:13px}
-.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:22px}
-.hero div{background:rgba(255,255,255,.14);border-radius:10px;padding:12px 16px}.hero b{display:block;font-size:26px;line-height:1.2}
+.chips li{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 14px;font-size:13px}
 .layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:28px;max-width:1500px;margin:0 auto;padding:28px 32px}
 nav.toc{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
 nav.toc h2{font-size:14px;margin:0 0 8px;color:var(--muted)}nav.toc ol{margin:0;padding-left:20px}nav.toc li{margin:4px 0;font-size:14px}
@@ -49,14 +53,19 @@ caption{caption-side:bottom;text-align:left;padding:6px 10px;color:var(--muted);
 .bar .num{text-align:right;font-variant-numeric:tabular-nums}
 ul.items{margin:6px 0 14px;padding-left:22px}ul.items li{margin:3px 0}
 .legend ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 18px;list-style:none;padding:0;margin:0}
+.legend summary{cursor:pointer;min-height:24px;font-weight:600}.headline-links{display:flex;flex-wrap:wrap;gap:8px 18px;list-style:none;padding:0}
+.term-note{font-size:.875em}
+tr:target{outline:2px solid var(--brand);outline-offset:-2px}
 .ok{color:#0e700e;font-weight:700}.ng{color:#a4262c;font-weight:700}
 .q-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px}
 .q-card{border:1px solid var(--line);border-radius:10px;padding:12px}.q-card h4{margin:0 0 6px;font-size:14px}
 .st-covered{color:#0e700e;font-weight:600}.st-partial{color:#7a2e04;font-weight:600}.st-missing{color:#a4262c;font-weight:600}
 footer{max-width:1500px;margin:0 auto;padding:0 32px 40px;color:var(--muted);font-size:13px}
 a.skip{position:absolute;left:-999px}a.skip:focus{left:16px;top:16px;background:#fff;color:var(--fg);padding:8px;z-index:9}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (max-width:900px){.layout{grid-template-columns:1fr;padding:16px}nav.toc{position:static;max-height:none}.cover{padding:28px 20px}}
-@media print{body{background:#fff}nav.toc,a.skip{display:none}.layout{display:block;padding:0}.cover{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{body{background:#fff}nav.toc,a.skip,.headline-links{display:none}.layout{display:block;padding:0}.cover{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.legend details::details-content{content-visibility:visible}
 section.doc,section.appendix{break-before:page;border:none;padding:0}.table-wrap{overflow:visible;border:none}th{white-space:normal}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 `;
@@ -75,14 +84,17 @@ function cell(pkg: AnalysisPackage, c: Cell): string {
 const toneColor = (h: number) => `hsl(${Math.round(120 - 120 * Math.min(1, h * 1.6))} 70% ${Math.round(88 - 10 * Math.min(1, h))}%)`;
 const tdOf = (c: Cell) => (typeof c === 'object' && c.tone !== undefined ? `<td style="background:${toneColor(c.tone)}">` : '<td>');
 
-const table = (pkg: AnalysisPackage, head: string[], rows: Cell[][], caption?: string) =>
-  `<div class="table-wrap" role="region" tabindex="0" aria-label="${esc(head.slice(0, 3).join(' / '))}"><table>${caption ? `<caption>${esc(caption)}</caption>` : ''}<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `${tdOf(c)}${cell(pkg, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const table = (pkg: AnalysisPackage, head: string[], rows: Cell[][], caption?: string, links?: {
+  cell?: (c: Cell) => string;
+  rowId?: (row: Cell[]) => string;
+}) =>
+  `<div class="table-wrap" role="region" tabindex="0" aria-label="${esc(head.slice(0, 3).join(' / '))}"><table>${caption ? `<caption>${esc(caption)}</caption>` : ''}<thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr${links?.rowId ? ` id="${esc(links.rowId(r))}"` : ''}>${r.map((c) => `${tdOf(c)}${links?.cell ? links.cell(c) : cell(pkg, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
 function block(pkg: AnalysisPackage, b: Block): string {
   const L = (x: Bi) => x[pkg.lang];
   switch (b.kind) {
-    case 'para': return `<p>${multiline(b.text)}${badge(pkg.lang, b.evidence)}</p>`;
-    case 'list': return `<ul class="items">${b.items.map((i) => `<li>${multiline(i.text)}${badge(pkg.lang, i.evidence)}</li>`).join('')}</ul>`;
+    case 'para': return `<p>${prose(pkg, b.text)}${badge(pkg.lang, b.evidence)}</p>`;
+    case 'list': return `<ul class="items">${b.items.map((i) => `<li>${prose(pkg, i.text)}${badge(pkg.lang, i.evidence)}</li>`).join('')}</ul>`;
     case 'table': return b.rows.length ? table(pkg, b.head, b.rows, b.caption) : '';
     case 'stats': return `<div class="stats">${b.items.map((s) => `<div class="stat"><div class="v">${esc(s.value)}${badge(pkg.lang, s.evidence)}</div><div class="l">${esc(s.label)}</div></div>`).join('')}</div>`;
     case 'bars': {
@@ -113,17 +125,29 @@ function lineSvg(b: Extract<Block, { kind: 'line' }>): string {
 /** FR-401: the package as one self-contained HTML file (no external resources; prints one document per page). */
 export function packageHtml(pkg: AnalysisPackage): string {
   const L = (x: Bi) => x[pkg.lang];
-  const ok = pkg.quality.filter((q) => q.ok).length;
   const toc = [
     ...pkg.docs.map((d) => `<li><a href="#doc-${d.id}">${esc(d.title)}</a><span class="count${d.gaps.length ? '' : ' zero'}" aria-label="${esc(`${L(WORDS.open)} ${d.gaps.length}`)}">${d.gaps.length}</span></li>`),
   ].join('');
-  const docs = pkg.docs.map((d) => `
+  const evidenceLinks = [
+    ['#doc-asIsPerformance', L({ ja: '現状の数字', en: 'Current figures' })],
+    ['#doc-issuesRootCauses', L({ ja: '課題と原因', en: 'Issues and causes' })],
+    ['#doc-toBeTom', L({ ja: '解決策の中身', en: 'Proposed changes' })],
+    ['#appendix-trace', L({ ja: '数字・課題・解決策のつながり', en: 'How figures, issues and solutions connect' })],
+    ['#appendix-gaps', L({ ja: 'まだ足りない資料', en: 'Evidence still missing' })],
+  ] as const;
+  const byTraceId = new Map(pkg.trace.entries.map((entry) => [entry.traceId, entry.name]));
+  const traceCell = (c: Cell) => typeof c !== 'string' ? cell(pkg, c) : c.split(', ').map((id) => {
+    const name = byTraceId.get(id);
+    return name === undefined ? esc(id) : `<a href="#trace-${esc(id)}" aria-label="${esc(`${name} (${id})`)}">${esc(id)}</a>`;
+  }).join(', ');
+  const [summary, ...docs] = pkg.docs.map((d) => `
 <section class="doc layer-${d.layer}" id="doc-${d.id}" aria-labelledby="h-${d.id}">
-<h2 class="doc-title" id="h-${d.id}"><span class="no">${d.no}</span>${esc(d.title)}</h2>
+<h2 class="doc-title" id="h-${d.id}"><span class="no">${d.no}</span>${prose(pkg, d.title)}</h2>
 <p class="layer">${esc(L(LAYER_LABEL[d.layer]))}</p>
 <p class="question"><strong>${esc(L(WORDS.question))}:</strong> ${esc(d.question)}</p>
-${d.sections.map((s, i) => `<h3 id="${d.id}-${s.id}">${d.no}.${i + 1} ${esc(s.title)}</h3>${s.blocks.map((b) => block(pkg, b)).join('\n')}`).join('\n')}
-</section>`).join('\n');
+${d.sections.map((s, i) => `<h3 id="${d.id}-${s.id}">${d.no}.${i + 1} ${prose(pkg, s.title)}</h3>${s.blocks.map((b) => block(pkg, b)).join('\n')}${s.id === 'headline' && d.id === 'executiveSummary'
+    ? `<ul class="headline-links">${evidenceLinks.map(([href, text]) => `<li><a href="${esc(href)}">${esc(text)}</a></li>`).join('')}</ul>` : ''}`).join('\n')}
+</section>`);
   const quality = QUALITY_GROUPS.map((g) => {
     const qs = pkg.quality.filter((q) => q.group === g);
     return `<div class="q-card"><h4>${esc(L(QUALITY_GROUP_LABEL[g]))} <span class="${qs.every((q) => q.ok) ? 'ok' : 'ng'}">${qs.filter((q) => q.ok).length}/${qs.length}</span></h4><ul class="items">${qs.map((q) => `<li><span class="${q.ok ? 'ok' : 'ng'}" aria-hidden="true">${q.ok ? '✓' : '✕'}</span> ${esc(q.title)}<br><small>${esc(q.detail)}</small></li>`).join('')}</ul></div>`;
@@ -139,27 +163,31 @@ ${d.sections.map((s, i) => `<h3 id="${d.id}-${s.id}">${d.no}.${i + 1} ${esc(s.ti
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="generator" content="Business Analytics Studio">
 <title>${esc(`${pkg.title} — ${pkg.company} ${pkg.project}`)}</title>
-<style>${CSS}</style>
+<style>${CSS}${DECISION_HTML_CSS}</style>
 </head>
 <body>
 <a class="skip" href="#main">${esc(L({ ja: '本文へ移動', en: 'Skip to content' }))}</a>
 <header class="cover">
-<h1>${esc(pkg.title)}</h1>
+<h1>${prose(pkg, pkg.title)}</h1>
 <p class="sub">${esc(pkg.company)} — ${esc(pkg.project)}</p>
 <ul class="chips">
 <li>${esc(L(WORDS.asOf))}: ${esc(pkg.asOf)}</li>
 <li>${esc(L(WORDS.generated))}: ${esc(pkg.generatedAt.slice(0, 16).replace('T', ' '))}</li>
 <li>${esc(L(WORDS[pkg.audience]))}</li>
 </ul>
-<div class="hero">
-<div><b>${pkg.docs.length}</b>${esc(L(WORDS.docs))}</div>
-<div><b>${pkg.gaps.length}</b>${esc(L(WORDS.open))}</div>
-<div><b>${ok}/${pkg.quality.length}</b>${esc(L(WORDS.quality))}</div>
-<div><b>${pkg.trace.entries.length}</b>${esc(L({ ja: '追跡 ID', en: 'Trace ids' }))}</div>
-</div>
 </header>
+<main id="main">
+<div class="decision-cover">
+<section class="doc decision-panel" id="doc-executiveSummary" aria-labelledby="h-executiveSummary">
+<h2 class="doc-title" id="h-executiveSummary">${prose(pkg, pkg.docs[0]?.title ?? L(DECISION.title))}</h2>
+${decisionHtml(pkg, (s) => prose(pkg, s), esc, (head, rows) => table(pkg, head, rows))}
+</section>
+</div>
+<details class="report-annex">
+<summary>${esc(L(DECISION.annex))}</summary>
 <div class="layout">
 <nav class="toc" aria-label="${esc(L(WORDS.contents))}">
 <h2>${esc(L(WORDS.contents))}</h2>
@@ -172,22 +200,26 @@ ${d.sections.map((s, i) => `<h3 id="${d.id}-${s.id}">${d.no}.${i + 1} ${esc(s.ti
 <li><a href="#appendix-ids">${esc(L(WORDS.appendixIds))}</a></li>
 </ul>
 </nav>
-<main id="main">
-<section class="legend" aria-labelledby="h-legend">
-<h2 id="h-legend">${esc(L(WORDS.legend))}</h2>
+<div>
+${summary?.replace('id="doc-executiveSummary"', 'id="executive-summary-notes"').replaceAll('h-executiveSummary', 'h-executive-summary-notes') ?? ''}
+<section class="legend">
+<details><summary>${esc(L(WORDS.legend))}</summary>
 <p>${esc(L(pkg.aiIncluded ? WORDS.aiNote : WORDS.noAiNote))}</p>
 <ul>${EVIDENCE.map((e) => `<li>${badge(pkg.lang, e)} ${esc(L(EVIDENCE_NOTE[e]))}</li>`).join('')}<li><span class="gapcell">${esc(L(TO_FILL_MARK))}</span> ${esc(L({ ja: 'データで言えない項目。集める生素材と入力場所を示す', en: 'What the data cannot say; names the raw material and where to enter it' }))}</li></ul>
+</details>
 </section>
-${docs}
+${docs.join('\n')}
 <section class="appendix" id="appendix-trace" aria-labelledby="h-trace"><h2 id="h-trace">${esc(L(WORDS.appendixTrace))}</h2>
-<p>${esc(L(WORDS.breaks))}: ${pkg.trace.breaks}/${pkg.trace.rows.length}</p>${table(pkg, pkg.trace.head, pkg.trace.rows)}</section>
+<p>${esc(L(WORDS.breaks))}: ${pkg.trace.breaks}/${pkg.trace.rows.length}</p>${table(pkg, pkg.trace.head, pkg.trace.rows, undefined, { cell: traceCell })}</section>
 <section class="appendix" id="appendix-quality" aria-labelledby="h-quality"><h2 id="h-quality">${esc(L(WORDS.appendixQuality))}</h2><div class="q-grid">${quality}</div></section>
 <section class="appendix" id="appendix-selection" aria-labelledby="h-selection"><h2 id="h-selection">${esc(L(WORDS.appendixSelection))}</h2>${selectionHtml}</section>
 <section class="appendix" id="appendix-gaps" aria-labelledby="h-gaps"><h2 id="h-gaps">${esc(L(WORDS.appendixGaps))}</h2>${table(pkg, ['#', L(WORDS.doc), L(WORDS.item), L(WORDS.raw), L(WORDS.where)], pkg.gaps.map((g, i) => [String(i + 1), `${pkg.docs.find((d) => d.id === g.docId)?.no}. ${L(DOC_DEFS[g.docId].title)}`, g.what, g.raw, g.where]))}</section>
-<section class="appendix" id="appendix-ids" aria-labelledby="h-ids"><h2 id="h-ids">${esc(L(WORDS.appendixIds))}</h2>${table(pkg, ['ID', L(WORDS.kind), L(WORDS.name)], pkg.trace.entries.map((e) => [e.traceId, L(TRACE_LABEL[e.kind]), e.name]))}</section>
+<section class="appendix" id="appendix-ids" aria-labelledby="h-ids"><h2 id="h-ids">${esc(L(WORDS.appendixIds))}</h2>${table(pkg, ['ID', L(WORDS.kind), L(WORDS.name)], pkg.trace.entries.map((e) => [e.traceId, L(TRACE_LABEL[e.kind]), e.name]), undefined, { rowId: ([id]) => `trace-${id}` })}</section>
 ${glossaryHtml(packageMarkdown(pkg), pkg.lang, esc)}
-</main>
 </div>
+</div>
+</details>
+</main>
 <footer>${esc(L(WORDS.footer))}</footer>
 </body>
 </html>
@@ -201,5 +233,6 @@ export function packageEntries(pkg: AnalysisPackage, folder = ''): ZipEntry[] {
     { name: `${folder}${n.html}`, content: packageHtml(pkg) },
     { name: `${folder}${n.md}`, content: packageMarkdown(pkg) },
     { name: `${folder}${n.prompt}`, content: completionPrompt(pkg) },
+    ...(pkg.prd ? [{ ...pkg.prd, name: `${folder}${pkg.prd.name}` }] : []),
   ];
 }

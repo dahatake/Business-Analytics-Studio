@@ -171,6 +171,8 @@ export const ROUTES = [
   '/process?state=toBe&level=steps',
   '/process?state=compare&level=detail&sel=st-plan',
   '/process?tab=table',
+  '/why',
+  '/why?zoom=map',
   '/relations',
   '/map',
   '/flows',

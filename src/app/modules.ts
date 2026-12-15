@@ -2,7 +2,7 @@ import { createElement, lazy, useState, type ComponentType, type LazyExoticCompo
 import type { FluentIcon } from '@fluentui/react-icons';
 import {
   Diagram24Regular, Map24Regular, ArrowFlowDiagonalUpRight24Regular, GanttChart24Regular,
-  DataTrending24Regular, People24Regular, Settings24Regular, Board24Regular, SlideText24Regular, Flowchart24Regular,
+  DataTrending24Regular, People24Regular, Settings24Regular, Board24Regular, SlideText24Regular, Flowchart24Regular, BranchFork24Regular,
   Briefcase24Regular, DataPie24Regular, Chat24Regular, BookOpen24Regular, Database24Regular,
   PlugConnected24Regular, Color24Regular, LayoutCellFour24Regular, Rocket24Regular, TaskListSquareLtr24Regular,
   DocumentDatabase24Regular, Gauge24Regular, MountainTrail24Regular, ClipboardDataBar24Regular,
@@ -19,6 +19,7 @@ export interface ScreenDef {
   Icon: FluentIcon;
   group: NavGroup;
   hiddenFromNav?: boolean;
+  supplementary?: boolean;
   component: ComponentType | LazyExoticComponent<ComponentType>;
 }
 
@@ -43,6 +44,7 @@ const lazyNamed = <K extends string>(load: () => Promise<Record<K, ComponentType
 /** Every screen of the app. Feature modules own their screen files under src/modules/<module>/. */
 export const SCREENS: ScreenDef[] = [
   { path: '/home', label: 'proj.nav.home', Icon: Rocket24Regular, group: 'start', component: HomeScreen },
+  { path: '/decision', label: 'nav.decision', Icon: ClipboardDataBar24Regular, group: 'start', component: lazyNamed(() => import('../modules/project/DecisionScreen.tsx'), 'DecisionScreen') },
   { path: '/step', label: 'proj.dash.nav', Icon: Gauge24Regular, group: 'start', hiddenFromNav: true, component: lazyNamed(() => import('../modules/project/StepDashboardScreen.tsx'), 'StepDashboardScreen') },
   { path: '/deliverables', label: 'dlv.nav', Icon: TaskListSquareLtr24Regular, group: 'start', component: lazyNamed(() => import('../modules/project/DeliverablesScreen.tsx'), 'DeliverablesScreen') },
   // The former analysis overview is now the project's main screen; '/' stays as an alias so existing links keep working.
@@ -50,26 +52,27 @@ export const SCREENS: ScreenDef[] = [
   { path: '/analysis', label: 'proj.nav.analysis', Icon: DataPie24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/project/AnalysisScreen.tsx'), 'AnalysisScreen') },
   { path: '/usecases', label: 'uc.title', Icon: BookOpen24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/usecases/UseCasesScreen.tsx'), 'UseCasesScreen') },
   { path: '/process', label: 'nav.process', Icon: Flowchart24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/process/ProcessScreen.tsx'), 'ProcessScreen') },
+  { path: '/why', label: 'why.nav', Icon: BranchFork24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/why/WhyScreen.tsx'), 'WhyScreen') },
   // FR-386: the AI platform hill climb (where each business area stands, its loop, and what to build next).
-  { path: '/aifirst', label: 'aif.nav', Icon: MountainTrail24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/aifirst/AiFirstScreen.tsx'), 'AiFirstScreen') },
+  { path: '/aifirst', label: 'aif.nav', Icon: MountainTrail24Regular, group: 'analyze', supplementary: true, component: lazyNamed(() => import('../modules/aifirst/AiFirstScreen.tsx'), 'AiFirstScreen') },
   // FR-402: capabilities, process attributes, risks, decisions, journeys, ADKAR and process mining of the project.
-  { path: '/bizanalysis', label: 'ba.nav', Icon: ClipboardDataBar24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/bizanalysis/BizAnalysisScreen.tsx'), 'BizAnalysisScreen') },
+  { path: '/bizanalysis', label: 'ba.nav', Icon: ClipboardDataBar24Regular, group: 'analyze', supplementary: true, component: lazyNamed(() => import('../modules/bizanalysis/BizAnalysisScreen.tsx'), 'BizAnalysisScreen') },
   // The relation table is the editor that step tasks open (`edit=`/`create=`); it is reached from those links, not the rail.
   { path: '/relations', label: 'nav.relations', Icon: Diagram24Regular, group: 'analyze', hiddenFromNav: true, component: lazyNamed(() => import('../screens/Relations.tsx'), 'Relations') },
   { path: '/map', label: 'nav.map', Icon: Map24Regular, group: 'analyze', component: lazyNamed(() => import('../screens/MapScreen.tsx'), 'MapScreen') },
   { path: '/flows', label: 'nav.flows', Icon: ArrowFlowDiagonalUpRight24Regular, group: 'analyze', hiddenFromNav: true, component: lazyNamed(() => import('../screens/FlowsRedirect.tsx'), 'FlowsRedirect') },
   { path: '/plan', label: 'nav.plan', Icon: GanttChart24Regular, group: 'analyze', component: lazyNamed(() => import('../screens/Plan.tsx'), 'Plan') },
   { path: '/optimize', label: 'nav.optimize', Icon: DataTrending24Regular, group: 'analyze', hiddenFromNav: true, component: lazyNamed(() => import('../screens/Optimize.tsx'), 'OptimizeRedirect') },
-  { path: '/catalog', label: 'uc.nav.catalog', Icon: Database24Regular, group: 'analyze', component: lazyNamed(() => import('../modules/usecases/CatalogScreen.tsx'), 'CatalogScreen') },
-  { path: '/directory', label: 'nav.directory', Icon: People24Regular, group: 'analyze', component: lazyNamed(() => import('../screens/Directory.tsx'), 'Directory') },
+  { path: '/catalog', label: 'uc.nav.catalog', Icon: Database24Regular, group: 'analyze', supplementary: true, component: lazyNamed(() => import('../modules/usecases/CatalogScreen.tsx'), 'CatalogScreen') },
+  { path: '/directory', label: 'nav.directory', Icon: People24Regular, group: 'analyze', supplementary: true, component: lazyNamed(() => import('../screens/Directory.tsx'), 'Directory') },
   { path: '/workspace', label: 'ws.title', Icon: LayoutCellFour24Regular, group: 'collaborate', component: lazyNamed(() => import('../modules/workspace/WorkspaceScreen.tsx'), 'WorkspaceScreen') },
   { path: '/discussion', label: 'proj.nav.discussion', Icon: Chat24Regular, group: 'collaborate', component: lazyNamed(() => import('../modules/project/DiscussionScreen.tsx'), 'DiscussionScreen') },
   { path: '/board', label: 'ink.title', Icon: Board24Regular, group: 'collaborate', component: lazyNamed(() => import('../modules/ink/BoardScreen.tsx'), 'BoardScreen') },
   { path: '/show', label: 'show.title', Icon: SlideText24Regular, group: 'present', component: lazyNamed(() => import('../modules/show/ShowScreen.tsx'), 'ShowScreen') },
   { path: '/projects', label: 'proj.title', Icon: Briefcase24Regular, group: 'manage', component: lazyNamed(() => import('../modules/project/ProjectsScreen.tsx'), 'ProjectsScreen') },
-  { path: '/data', label: 'proj.nav.data', Icon: DocumentDatabase24Regular, group: 'manage', component: lazyNamed(() => import('../modules/project/PackDataScreen.tsx'), 'PackDataScreen') },
-  { path: '/integrations', label: 'ops.nav.integrations', Icon: PlugConnected24Regular, group: 'manage', component: lazyNamed(() => import('../modules/ops/IntegrationsScreen.tsx'), 'IntegrationsScreen') },
-  { path: '/brand', label: 'ops.title', Icon: Color24Regular, group: 'manage', component: lazyNamed(() => import('../modules/ops/BrandScreen.tsx'), 'BrandScreen') },
+  { path: '/data', label: 'proj.nav.data', Icon: DocumentDatabase24Regular, group: 'manage', supplementary: true, component: lazyNamed(() => import('../modules/project/PackDataScreen.tsx'), 'PackDataScreen') },
+  { path: '/integrations', label: 'ops.nav.integrations', Icon: PlugConnected24Regular, group: 'manage', supplementary: true, component: lazyNamed(() => import('../modules/ops/IntegrationsScreen.tsx'), 'IntegrationsScreen') },
+  { path: '/brand', label: 'ops.title', Icon: Color24Regular, group: 'manage', supplementary: true, component: lazyNamed(() => import('../modules/ops/BrandScreen.tsx'), 'BrandScreen') },
   // D-25: AI settings are a tab within Settings, not a separate nav entry.
   { path: '/settings', label: 'nav.settings', Icon: Settings24Regular, group: 'manage', component: lazyNamed(() => import('../screens/Settings.tsx'), 'SettingsScreen') },
 ];

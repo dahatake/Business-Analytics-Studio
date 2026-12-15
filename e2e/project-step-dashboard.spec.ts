@@ -719,12 +719,16 @@ test.describe('Khalsa advice on every step screen (FR-351)', () => {
       await expect(panel.getByTestId('step-priority-critique')).not.toBeEmpty();
       expect(await panel.getByTestId('step-priority-sources').getByRole('link', { includeHidden: true }).count()).toBeGreaterThan(0);
       await page.goto(`/#/deliverables?step=${step}`);
+      const guidance = page.getByTestId('dlv-advice-details');
+      await expect(guidance).not.toHaveAttribute('open', '');
+      await guidance.locator('summary').first().click();
       await expect(page.getByTestId('step-advice')).toBeVisible();
       await expect(page.getByTestId(`step-advice-ask.${step}`)).toBeVisible();
       await expect(page.getByTestId('step-priority')).toBeVisible();
     }
     // FR-358 candidates stay on the deliverable screen; the As-Is details already rank them in the issue list and the matrix.
     await page.goto('/#/deliverables?step=asis');
+    await page.getByTestId('dlv-advice-details').locator('summary').first().click();
     await expect(page.getByTestId('step-priority-candidates')).toBeVisible();
     await page.goto('/#/step?step=asis&view=details');
     await expandAsisGroup(page, 'issues');

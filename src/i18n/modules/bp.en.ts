@@ -19,6 +19,7 @@ export const bpEn: Record<keyof typeof bpJa, string> = {
   'bp.ai.changed': 'The project or business process changed during execution. The result was not saved.',
   'bp.measure.action': 'Retrieve measured and estimated time from internal records',
   'bp.measure.title': 'Worker time allocation (retrieved records)',
+  'bp.measure.details': 'Show time allocation and evidence',
   'bp.measure.scope': 'Personal allocation, not team effort or per-item duration. Only actual work logs measure work; scheduled time and email/chat at 2 minutes each are record-based estimates.',
   'bp.measure.needProcess': 'Create a business process draft first.',
   'bp.measure.notReady': 'An active company project and verified Work IQ connection are required. Check the internal connection in AI settings.',

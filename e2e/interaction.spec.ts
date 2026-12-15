@@ -40,6 +40,26 @@ test.describe('FR-379 collapsible nav rail', () => {
     await expect(page.getByTestId('nav-collapse-toggle')).toBeHidden();
     await expect(page.getByRole('navigation', { name: 'Main screens' }).getByText('Map')).toBeVisible();
   });
+
+  test('secondary screens stay out of the way until requested and keep the current page visible', async ({ page }) => {
+    await open(page, '/home', { lang: 'en' });
+    const nav = page.getByRole('navigation', { name: 'Main screens' });
+    const more = nav.getByRole('button', { name: 'More analysis and references' });
+    const link = nav.locator('a[href="#/bizanalysis"]');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(link).toBeHidden();
+    await expect(nav.locator('a[href="#/analysis"]')).toBeVisible();
+
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await link.click();
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(link).toBeVisible();
+    await expect(nav.locator('a[href="#/aifirst"]')).toBeHidden();
+  });
 });
 
 test.describe('F-3.2.1 detail cards', () => {

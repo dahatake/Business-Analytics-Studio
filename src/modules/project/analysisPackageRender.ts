@@ -1,5 +1,6 @@
 import { appendAiPromptSuffix } from '../../ai/promptSuffix.ts';
 import { glossaryMarkdown } from '../../i18n/plainTerms.ts';
+import { decisionSections } from './decisionReport.ts';
 import {
   DOC_DEFS, EVIDENCE, EVIDENCE_LABEL, EVIDENCE_NOTE, LAYER_LABEL, QUALITY_GROUP_LABEL, QUALITY_GROUPS, SELECTION_LABEL, TO_FILL_MARK, TRACE_LABEL,
   type AnalysisPackage, type Bi, type Block, type Cell, type Evidence,
@@ -18,7 +19,7 @@ export const WORDS = {
   open: { ja: '未記入', en: 'Open items' },
   quality: { ja: '品質基準', en: 'Quality criteria' },
   contents: { ja: '目次', en: 'Contents' },
-  legend: { ja: '根拠区分の凡例', en: 'Evidence labels' },
+  legend: { ja: '事実・推定・仮説の見分け方', en: 'How to distinguish facts, estimates and hypotheses' },
   question: { ja: '答える問い', en: 'Question answered' },
   raw: { ja: '集める生素材', en: 'Raw material to collect' },
   where: { ja: '入力場所', en: 'Where to enter' },
@@ -80,9 +81,28 @@ function mdBlock(pkg: AnalysisPackage, b: Block): string[] {
 export function packageMarkdown(pkg: AnalysisPackage): string {
   const L = (x: Bi) => x[pkg.lang];
   const ok = pkg.quality.filter((q) => q.ok).length;
+  const [summary, ...docs] = pkg.docs;
+  const { l, value, recommendation, reasons, owner } = decisionSections(pkg.decision);
+  const doc = (d: AnalysisPackage['docs'][number]) => [
+    `## ${d.no}. ${d.title}`, '', `> ${L(WORDS.question)}: ${d.question}（${L(LAYER_LABEL[d.layer])}）`, '',
+    ...d.sections.flatMap((s, i) => [`### ${d.no}.${i + 1} ${s.title}`, '', ...s.blocks.flatMap((b) => mdBlock(pkg, b))]),
+  ];
   const out: string[] = [
     `# ${pkg.title}`, '',
     `**${pkg.company}** — ${pkg.project}`, '',
+    `> ${L(WORDS.asOf)}: ${pkg.asOf} · ${L(WORDS[pkg.audience])}`, '',
+    `## ${l('question')}`, '', value('question'),
+    `- ${l('decider')}: ${value('decider')}`, `- ${l('due')}: ${value('due')}`, `- ${l('delay')}: ${value('delay')}`, '',
+    `## ${l('recommendation')}`, '', recommendation, ...reasons, `- ${l('adoption')}: ${pkg.decision.adopted?.name ?? l('pending')}`, '',
+    `## ${l('compare')}`, '', `${l('comparePeriod')}: ${value('comparePeriod')}`,
+    ...mdTable(pkg, [l('option'), l('financial'), l('customers'), l('resources')], pkg.decision.options.map((o) =>
+      [o.name, o.financial || l('unknown'), o.customers || l('unknown'), o.resources || l('unknown')])), '',
+    `## ${l('review')}`, '', value('switchWhen'), ...owner.map(([key, val]) => `- ${key}: ${val}`), '',
+    `## ${l('evidence')}`, '', `- ${l('difference')}: ${value('difference')}`, `- ${l('outlook')}: ${value('outlook')} (${l('hypothesis')})`,
+    `- ${l('observations')}: ${value('observations')}`, ...(pkg.decision.checkSource ? [`- ${l('source')}: ${pkg.decision.checkSource.name} ${pkg.decision.checkSource.locator ?? ''}`] : []),
+    ...pkg.decision.kpis.map((k) => `- ${k.name}: ${k.current} → ${k.target} (${l('asOfGap')}: ${k.gap})`), '',
+    ...(pkg.prd ? [`- [${l('prd')}](${pkg.prd.name})`, ''] : []),
+    ...(summary ? doc(summary) : []),
     ...mdTable(pkg, [L(WORDS.item), L({ ja: '内容', en: 'Value' })], [
       [L(WORDS.generated), pkg.generatedAt.slice(0, 16).replace('T', ' ')], [L(WORDS.asOf), pkg.asOf], [L(WORDS.audience), L(WORDS[pkg.audience])],
       [L(WORDS.docs), String(pkg.docs.length)], [L(WORDS.open), String(pkg.gaps.length)], [L(WORDS.quality), `${ok}/${pkg.quality.length}`],
@@ -94,13 +114,7 @@ export function packageMarkdown(pkg: AnalysisPackage): string {
     ...pkg.docs.map((d) => `${d.no}. ${d.title}（${L(LAYER_LABEL[d.layer])}・${L(WORDS.open)} ${d.gaps.length}）`),
     `- ${L(WORDS.appendixTrace)}`, `- ${L(WORDS.appendixQuality)}`, `- ${L(WORDS.appendixSelection)}`, `- ${L(WORDS.appendixGaps)}`, `- ${L(WORDS.appendixIds)}`, '',
   ];
-  for (const d of pkg.docs) {
-    out.push(`## ${d.no}. ${d.title}`, '', `> ${L(WORDS.question)}: ${d.question}（${L(LAYER_LABEL[d.layer])}）`, '');
-    for (const s of d.sections) {
-      out.push(`### ${d.no}.${d.sections.indexOf(s) + 1} ${s.title}`, '');
-      for (const b of s.blocks) out.push(...mdBlock(pkg, b));
-    }
-  }
+  for (const d of docs) out.push(...doc(d));
   out.push(`## ${L(WORDS.appendixTrace)}`, '', `${L(WORDS.breaks)}: ${pkg.trace.breaks}/${pkg.trace.rows.length}`, '', ...mdTable(pkg, pkg.trace.head, pkg.trace.rows), '');
   out.push(`## ${L(WORDS.appendixQuality)}`, '', ...mdTable(pkg, [L(WORDS.group), L(WORDS.criterion), L(WORDS.result), L(WORDS.detail)], QUALITY_GROUPS.flatMap((g) => pkg.quality.filter((q) => q.group === g).map((q) => [L(QUALITY_GROUP_LABEL[g]), q.title, q.ok ? '✓' : '✕', q.detail]))), '');
   out.push(`## ${L(WORDS.appendixSelection)}`, '', ...mdTable(pkg, [L({ ja: 'クライアントの問い', en: 'Client question' }), L(WORDS.firstDoc), L(WORDS.nextDoc), L(WORDS.status), L(WORDS.inPackage), L(WORDS.note)], pkg.selection.map((r) => [r.question, r.first, r.next, L(SELECTION_LABEL[r.status]), r.docIds.map((id) => pkg.docs.find((d) => d.id === id)?.no).filter(Boolean).join(', ') || '—', r.note])), '');
@@ -126,7 +140,7 @@ export function completionPrompt(pkg: AnalysisPackage): string {
     '# 進め方',
     '1. 下の「未記入項目」の行ごとに、「集める生素材」に挙げた種類の資料を探して開く（イベントログ・取引明細・規程・会議録・組織図・監査指摘・予算など、要約ではなく一次資料を優先する）。',
     '2. 資料に書かれている内容だけを書く。数値・日付・役割・出典を作らない。見つからない項目は「未取得」とし、誰（役割）に何を聞けば分かるかを書く。',
-    '3. すべての記述に根拠区分を付ける: 【事実】出典のある内容／【推定】概算／【仮説】検証前／【要確認】未確認。【事実】には出典（ファイル名・会議名・日付・場所）を付ける。',
+    '3. 全項目に区分を付ける: 【事実】引用箇所で確かめた内容／【推定】概算／【仮説】検証前／【要確認】未確認。資料名だけでは事実とせず、該当箇所・日付・集計期間を添える。',
     '4. パッケージの ID（ISS-001・PRC-003 など）をそのまま使い、新しい ID を作らない。新しい対象が必要なら「新規」と書く。',
     '5. 個人名は書かず、役割（例: 営業部長）で書く。社外秘の情報は「社外秘」と明記する。',
     '6. 最後に品質基準（事実性・意思決定可能性・再現性・検証可能性）で自己点検し、まだ満たさない基準と、その理由を挙げる。',
@@ -142,7 +156,7 @@ export function completionPrompt(pkg: AnalysisPackage): string {
     '# How to work',
     '1. For each row of "Open items", find and open the kind of material named in "Raw material to collect" (prefer primary material such as event logs, transaction records, rules, meeting notes, organisation charts, audit findings and budgets over summaries).',
     '2. Write only what the material states. Never invent numbers, dates, roles or sources. Mark an item you cannot find as "not found" and say which role to ask what.',
-    '3. Label every statement: [Fact] sourced / [Estimate] approximation / [Hypothesis] untested / [To confirm] unverified. Give each [Fact] its source (file, meeting, date, location).',
+    '3. Label every statement: [Fact] checked against the cited passage / [Estimate] approximation / [Hypothesis] untested / [To confirm] unverified. A source title alone is not proof; give the passage, date and measurement period.',
     '4. Keep the package ids (ISS-001, PRC-003 …); never make new ids. Write "new" when a new object is needed.',
     '5. Use roles, never personal names. Mark confidential information as "confidential".',
     '6. Finally check the result against the quality criteria (factuality, decidability, reproducibility, verifiability) and list the criteria still not met and why.',

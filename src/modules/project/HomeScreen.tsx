@@ -5,6 +5,7 @@ import { loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { PageHeader } from '../../ui/Panel.tsx';
 import { useActiveProject, useProjects } from '../../state/projects.ts';
+import { hrefFor } from '../../state/router.ts';
 import { useTargetLogo, useTargetNames } from './common.tsx';
 import { CompanyLogo } from './CompanyLogo.tsx';
 import { useCheckContext } from './deliverablesUi.tsx';
@@ -35,6 +36,8 @@ export function HomeScreen() {
           leading={logo ? <CompanyLogo key={`${target.kind === 'project' ? target.projectId : 'demo'}:${logo.image ?? logo.src}`} logo={logo} /> : undefined}
           subtitle={t('proj.home.subtitle')}
           actions={(
+            <>
+            <Button as="a" appearance="primary" href={hrefFor('/decision')}>{t('nav.decision')}</Button>
             <Button
               appearance="secondary"
               icon={helpOpen ? <PanelRightContract20Regular /> : <PanelRightExpand20Regular />}
@@ -45,6 +48,7 @@ export function HomeScreen() {
             >
               {t('proj.help.toggle')}
             </Button>
+            </>
           )}
         />
         <StrategyOverview ctx={ctx} step={step} analysis />

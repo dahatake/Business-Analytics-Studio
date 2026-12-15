@@ -34,6 +34,8 @@ import { aifJa } from './aif.ja.ts';
 import { aifEn } from './aif.en.ts';
 import { baJa } from './ba.ja.ts';
 import { baEn } from './ba.en.ts';
+import { whyJa } from './why.ja.ts';
+import { whyEn } from './why.en.ts';
 
 /** Feature-module dictionaries. Keys are prefixed with the module name, so modules never collide (checked by tests). */
 export const moduleDictionaries = {
@@ -55,7 +57,8 @@ export const moduleDictionaries = {
   ck: { ja: ckJa, en: ckEn },
   aif: { ja: aifJa, en: aifEn },
   ba: { ja: baJa, en: baEn },
+  why: { ja: whyJa, en: whyEn },
 } as const;
 
-export const modulesJa = { ...wsJa, ...showJa, ...inkJa, ...tdJa, ...bpJa, ...projJa, ...ucJa, ...aiJa, ...opsJa, ...dlvJa, ...entryJa, ...solJa, ...stgJa, ...resJa, ...valJa, ...ckJa, ...aifJa, ...baJa };
-export const modulesEn: Record<keyof typeof modulesJa, string> = { ...wsEn, ...showEn, ...inkEn, ...tdEn, ...bpEn, ...projEn, ...ucEn, ...aiEn, ...opsEn, ...dlvEn, ...entryEn, ...solEn, ...stgEn, ...resEn, ...valEn, ...ckEn, ...aifEn, ...baEn };
+export const modulesJa = { ...wsJa, ...showJa, ...inkJa, ...tdJa, ...bpJa, ...projJa, ...ucJa, ...aiJa, ...opsJa, ...dlvJa, ...entryJa, ...solJa, ...stgJa, ...resJa, ...valJa, ...ckJa, ...aifJa, ...baJa, ...whyJa };
+export const modulesEn: Record<keyof typeof modulesJa, string> = { ...wsEn, ...showEn, ...inkEn, ...tdEn, ...bpEn, ...projEn, ...ucEn, ...aiEn, ...opsEn, ...dlvEn, ...entryEn, ...solEn, ...stgEn, ...resEn, ...valEn, ...ckEn, ...aifEn, ...baEn, ...whyEn };

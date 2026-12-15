@@ -11,6 +11,9 @@ import { isQualifiedOut, threadOf, type CheckContext } from './deliverables.ts';
 import type { KpiDef } from './model.ts';
 import { emptyStrategy, type StrategyThread, type ThreadSolution } from './strategy.ts';
 import type { DocContext } from './solutionDocs.ts';
+import type { buildDecisionReview } from './decisionReview.ts';
+import type { WhyChains } from '../why/chains.ts';
+import { stepBriefContext } from './overviewModel.ts';
 import { RAW, TO_FILL_MARK, TraceIds, type Bi, type Block, type DocId, type Evidence, type Gap, type RawId } from './analysisPackageModel.ts';
 
 export interface PackageInput {
@@ -23,6 +26,8 @@ export interface PackageInput {
   project: string;
   /** FR-402: the project's business analysis data (its edits, else the pack's); absent = read from the pack. */
   businessAnalysis?: BusinessAnalysisExtension | null;
+  decisionState?: Parameters<typeof buildDecisionReview>[3];
+  whyChains?: WhyChains;
   /** ISO timestamp written into the package (passed in so the same data gives the same package). */
   generatedAt: string;
 }
@@ -60,6 +65,7 @@ export interface Kit {
   name: (id: string) => string;
   text: (t: Localizable | undefined) => string;
   ev: (e: Entity) => Evidence;
+  hasSource: (e: Entity) => boolean;
   field: (step: ImprovementStep, id: string) => { text: string; evidence: Evidence } | null;
   threadSolution: (id: string) => ThreadSolution | undefined;
   processOf: (stageId: string) => BaProcess | undefined;
@@ -80,7 +86,8 @@ export function makeKit(input: PackageInput): Kit {
   const L = (b: Bi) => b[lang];
   const internal = audience === 'internal';
   const base = input.ctx;
-  const ctx = { ...base, strategy: base.strategy ?? emptyStrategy(), objectives: base.objectives ?? [], projectObjectiveIds: base.projectObjectiveIds ?? [] } as DocContext & CheckContext;
+  const complete = { ...base, strategy: base.strategy ?? emptyStrategy(), objectives: base.objectives ?? [], projectObjectiveIds: base.projectObjectiveIds ?? [] };
+  const ctx = stepBriefContext(complete, audience);
   const show = entityVisible(ctx, audience);
   const of = <K extends Entity['kind']>(kind: K) => ctx.pack.pack.entities.filter((e): e is EntityOf<K> => e.kind === kind && show(e));
   const get = (id: string) => {
@@ -112,7 +119,7 @@ export function makeKit(input: PackageInput): Kit {
     ...(aiPlatform?.areas ?? []).flatMap((a) => a.solutionIds),
   ].filter((id) => visibleSolutionIds.has(id)));
   const aiSolutions = solutions.filter((s) => aiIds.has(s.id));
-  const process = input.workflow ? buildProcess(input.workflow) : null;
+  const process = internal && input.workflow ? buildProcess(input.workflow) : null;
   const processOf = (stageId: string) => ba?.processes?.find((p) => p.stageId === stageId);
   const stageIssues = (stageId: string) => [...new Set([
     ...(processOf(stageId)?.issueIds ?? []),
@@ -126,7 +133,7 @@ export function makeKit(input: PackageInput): Kit {
   };
 
   const delay = new Map<string, DelayRow>();
-  for (const item of parsed<DelayCostExtension>(DelayCostExtension, raw.delayCost)?.items ?? []) {
+  for (const item of (internal ? parsed<DelayCostExtension>(DelayCostExtension, raw.delayCost)?.items : undefined) ?? []) {
     if (!get(item.issueId)) continue;
     delay.set(item.issueId, { ...(item.valuePerMonthJpy ? { value: item.valuePerMonthJpy.mode } : {}), ...(item.durationMonths ? { duration: item.durationMonths.mode } : {}), ...(item.impactMonths ? { impact: item.impactMonths.mode } : {}), by: 'pack' });
   }
@@ -175,17 +182,17 @@ export function makeKit(input: PackageInput): Kit {
       return k ? text(k.name) : '—';
     },
     text,
+    hasSource: (e) => e.sourceIds.some((id) => get(id)?.kind === 'source'),
     ev: (e) => {
       const d = `${e.description.ja} ${e.description.en}`;
       if (HYPOTHESIS.test(d)) return 'hypothesis';
-      if (!e.sourceIds.some((id) => ctx.pack.byId.get(id)?.kind === 'source')) return 'toConfirm';
-      return 'fact';
+      return 'toConfirm';
     },
     field: (step, id) => {
       const v = ctx.deliverables.docs[step]?.[id];
       const t = v?.text.trim() ?? '';
       if (!t || t.includes(TO_FILL_MARK.ja) || t.includes(TO_FILL_MARK.en)) return null;
-      return { text: t, evidence: v?.author === 'ai' && !v.approved ? 'hypothesis' : 'fact' };
+      return { text: t, evidence: v?.author === 'ai' && !v.approved ? 'hypothesis' : 'toConfirm' };
     },
     threadSolution, processOf, stageIssues, solutionStages, gaps, gap,
   };

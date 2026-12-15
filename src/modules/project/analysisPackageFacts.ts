@@ -34,7 +34,7 @@ export function scopeMethod(k: Kit): PkgSection[] {
   };
   const framed = k.pursued.flatMap((i) => {
     const f = k.ctx.deliverables.framings?.[i.id];
-    return f ? [{ text: `${k.ids.get('ISS', i.id)} ${f.question}（${L({ ja: '決める役割', en: 'decided by' })}: ${f.owner}）`, evidence: f.origin === 'human' ? 'fact' as const : 'hypothesis' as const }] : [];
+    return f ? [{ text: `${k.ids.get('ISS', i.id)} ${f.question}（${L({ ja: '決める役割', en: 'decided by' })}: ${f.owner}）`, evidence: f.origin === 'human' ? 'toConfirm' as const : 'hypothesis' as const }] : [];
   });
   const questions: PkgSection = {
     id: 'questions', title: L({ ja: '分析で答える問い', en: 'Questions the analysis answers' }),
@@ -80,7 +80,7 @@ export function scopeMethod(k: Kit): PkgSection[] {
   const steps = w?.steps ?? [];
   const metricSteps = steps.filter((s) => s.asIs);
   const estimates = metricSteps.filter((s) => s.asIs!.estimate).length;
-  const sourcedIssues = k.issues.filter((i) => k.ev(i) === 'fact').length;
+  const sourcedIssues = k.issues.filter(k.hasSource).length;
   const provisional = k.issues.filter(isProvisional).length;
   const m = k.input.workflow?.measurement;
   const limits: PkgSection = {
@@ -287,9 +287,10 @@ export function issuesRootCauses(k: Kit): PkgSection[] {
   const total = bars.reduce((a, b) => a + b.impact, 0);
   let acc = 0;
   const pareto: PkgSection = {
-    id: 'pareto', title: L({ ja: '根本原因のパレート', en: 'Root-cause Pareto' }),
+    id: 'pareto', title: L({ ja: '原因の候補を調べる順（パレート分析）', en: 'Which proposed causes to check first (Pareto analysis)' }),
     blocks: bars.length ? [
-      { kind: 'bars', title: L({ ja: '原因に結び付いた課題の影響度の合計', en: 'Impact of the issues each cause drives' }), unit: '', items: bars.map((b) => ({ label: `${k.ids.get('CAU', b.c.id)} ${k.text(b.c.name)}`, value: b.impact })) },
+      { kind: 'para', text: L({ ja: '人が付けた課題の影響点を、登録された原因候補ごとに足しています。同じ課題が複数の候補に入ることがあり、実際の損失や原因の寄与率ではありません。', en: 'Adds subjective issue impact ratings for each proposed cause. An issue may count under several causes; these are not shares of actual losses or causal effects.' }) },
+      { kind: 'bars', title: L({ ja: '原因候補に結び付いた課題の評価点', en: 'Issue ratings linked to each proposed cause' }), unit: '', items: bars.map((b) => ({ label: `${k.ids.get('CAU', b.c.id)} ${k.text(b.c.name)}`, value: b.impact })) },
       {
         kind: 'table', head: ['ID', L({ ja: '原因', en: 'Cause' }), L({ ja: '課題数', en: 'Issues' }), L({ ja: '影響度の合計', en: 'Impact sum' }), L({ ja: '累積', en: 'Cumulative' }), L({ ja: '重要な少数', en: 'Vital few' }), L({ ja: '根拠', en: 'Basis' })],
         rows: bars.map((b) => {
@@ -305,7 +306,7 @@ export function issuesRootCauses(k: Kit): PkgSection[] {
     id: 'crux', title: L({ ja: '核心（最も効く一点）', en: 'The crux' }),
     blocks: [fieldBlock(k, D, 'crux', 'asis', 'rootCause', 'observation')],
   };
-  if (crux) cruxSec.blocks.unshift({ kind: 'para', text: L({ ja: `${crux.name} — 理由: ${crux.reason}／乗り越えられる理由: ${crux.addressable}（対象: ${k.ids.list('ISS', crux.issueIds)}）`, en: `${crux.name} — why: ${crux.reason} / why it can be overcome: ${crux.addressable} (issues: ${k.ids.list('ISS', crux.issueIds)})` }), evidence: crux.origin === 'human' ? 'fact' : 'hypothesis' });
+  if (crux) cruxSec.blocks.unshift({ kind: 'para', text: L({ ja: `${crux.name} — 理由: ${crux.reason}／乗り越えられる理由: ${crux.addressable}（対象: ${k.ids.list('ISS', crux.issueIds)}）`, en: `${crux.name} — why: ${crux.reason} / why it can be overcome: ${crux.addressable} (issues: ${k.ids.list('ISS', crux.issueIds)})` }), evidence: crux.origin === 'human' ? 'toConfirm' : 'hypothesis' });
   const unframed = k.pursued.filter((i) => !k.ctx.deliverables.framings?.[i.id]);
   const framing: PkgSection = {
     id: 'framing', title: L({ ja: '論点（問い・決める役割・仮説・間違いと分かる条件）', en: 'Framing (question, decider, hypothesis, falsifier)' }),

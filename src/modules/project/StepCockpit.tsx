@@ -7,9 +7,11 @@ import { hrefFor, replaceQuery } from '../../state/router.ts';
 import type { Audience } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { Panel } from '../../ui/Panel.tsx';
+import { PlainText } from '../../ui/PlainText.tsx';
 import { unresolvedApprovals, type AppCheckContext } from './deliverables.ts';
 import { stepBriefContext } from './overviewModel.ts';
 import { buildStepBrief } from './stepBrief.ts';
+import { BriefAnswer } from './StepBriefPanel.tsx';
 import { ChartFigure, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
 import { stepDashboard, type StepDashboard } from './stepDashboard.ts';
 import { usePaybackLimit } from './deliverablesUi.tsx';
@@ -55,11 +57,15 @@ function CockpitSummary({ d, ctx, audience, cards }: { d: StepDashboard; ctx: Ap
               {t(`proj.dash.brief.maturity.${brief.maturity}`)}
             </Badge>
           </div>
-          <p className="ck-answer" data-testid="ck-answer">{brief.answer}</p>
+          <BriefAnswer text={brief.answer} brief={brief} className="ck-answer" testId="ck-answer" />
+          {brief.actions[0] && <p className="ck-next"><strong>{t('ck.nextAction')}</strong> <PlainText text={brief.actions[0]} /></p>}
+          {brief.caveats[0] && <p className="muted"><strong>{t('proj.dash.brief.caveats')}:</strong> <PlainText text={brief.caveats[0]} /></p>}
           {brief.findings.length > 0 && (
-            <ol className="ck-findings" data-testid="ck-findings">{brief.findings.slice(0, 3).map((f, i) => <li key={i}>{f}</li>)}</ol>
+            <details className="step-brief-more" data-testid="ck-findings-details">
+              <summary>{t('proj.dash.brief.findings')}</summary>
+              <ol className="ck-findings" data-testid="ck-findings">{brief.findings.slice(0, 3).map((f, i) => <li key={i}><PlainText text={f} /></li>)}</ol>
+            </details>
           )}
-          {brief.actions[0] && <p className="ck-next"><strong>{t('ck.nextAction')}</strong> {brief.actions[0]}</p>}
         </div>
         <KpiCards cards={cards} />
       </div>
@@ -275,11 +281,13 @@ function useCards(d: StepDashboard, visible: Visible, nameOf: NameOf): Card[] {
 export function StepCockpit({ step, d, ctx, audience, visible, nameOf }: {
   step: ImprovementStep; d: StepDashboard; ctx: AppCheckContext; audience: Audience; visible: Visible; nameOf: NameOf;
 }) {
+  const { t } = useI18n();
   const cards = useCards(d, visible, nameOf);
   const solutions = useMemo(() => (step === 'solution' || step === 'deliverable' ? solutionCandidates(ctx, visible) : []), [step, ctx, visible]);
   return (
     <>
       <CockpitSummary d={d} ctx={ctx} audience={audience} cards={cards} />
+      <div className="span-full"><Button as="a" appearance="secondary" href={hrefFor('/decision')}>{t('nav.decision')}</Button></div>
       {d.detail.step === 'solution' && <SolutionLadderPanel rows={d.detail.ladder} visible={visible} />}
       {step === 'deliverable' ? <SolutionActionsPanel ctx={ctx} visible={visible} nameOf={nameOf} cands={solutions} /> : <PrimaryData step={step} d={d} ctx={ctx} nameOf={nameOf} />}
       <SimulationLink step={step} />

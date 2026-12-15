@@ -19,6 +19,7 @@ import {
 import { deliverableNameKey, Refs, StrategySummary, TodoItem, todayIn, todoHref, todoLabel, useCheckContext, usePaybackLimit } from './deliverablesUi.tsx';
 import { inputCount } from './stepDashboard.ts';
 import { DiscoveryAdvicePanel } from './DiscoveryAdvice.tsx';
+import { discoveryAdvice } from './discoveryAdvice.ts';
 import { DataFillPanel } from './DataFillPanel.tsx';
 import { AnalysisPackagePanel } from './AnalysisPackagePanel.tsx';
 import { PriorityBriefPanel } from './PriorityBrief.tsx';
@@ -224,6 +225,7 @@ export function DeliverablesScreen() {
   const doc = ctx.deliverables.docs[step] ?? {};
   const limit = usePaybackLimit();
   const selectedTask = results.find((r) => r.todo.id === route.query.get('task'));
+  const adviceToCheck = useMemo(() => discoveryAdvice(step, ctx).filter((item) => item.tone === 'yellow').length, [step, ctx]);
   useEffect(() => {
     if (selectedTask) window.location.replace(simulationHref({ step, tab: 'task', task: selectedTask.todo.id, target: 'dlv-task-workbench' }));
     else if (route.query.get('target') === 'sol-sim') window.location.replace(simulationHref({ step, tab: 'kpi', target: 'sol-sim' }));
@@ -278,12 +280,8 @@ export function DeliverablesScreen() {
         <p><StrategySummary ctx={ctx} /></p>
       </section>
 
-      <PriorityBriefPanel step={step} ctx={ctx} />
-      {(step === 'asis' || step === 'tobe') && <SimulationLink step={step} />}
-      <DiscoveryAdvicePanel step={step} ctx={ctx} />
-      <DataFillPanel ctx={ctx} />
-
       {selectedTask && <a id="dlv-task-workbench" href={simulationHref({ step, tab: 'task', task: selectedTask.todo.id })}>{t('ck.sim.open')}</a>}
+      {step === 'deliverable' && <AnalysisPackagePanel step={step} ctx={ctx} />}
 
       <Panel title={t('dlv.screen.exit')} testId="dlv-exit" className="dlv-exit">
         <p data-testid="dlv-screen-progress">{p.complete ? t(unresolved ? 'dlv.band.completePending' : 'dlv.band.complete') : t('dlv.band.progress', { done: p.done, total: p.total })}</p>
@@ -293,14 +291,27 @@ export function DeliverablesScreen() {
         </ul>
       </Panel>
 
+      {(step === 'asis' || step === 'tobe') && <SimulationLink step={step} />}
+      <details key={step} className="step-dash-disclosure span-full" data-testid="dlv-advice-details">
+        <summary>
+          {t('dlv.screen.advice')}
+          {adviceToCheck > 0 && <Badge appearance="tint" color="warning">{t('dlv.screen.adviceToCheck', { n: adviceToCheck })}</Badge>}
+        </summary>
+        <div className="step-dash-disclosure-body">
+          <DiscoveryAdvicePanel step={step} ctx={ctx} />
+          <PriorityBriefPanel step={step} ctx={ctx} />
+        </div>
+      </details>
+      <DataFillPanel ctx={ctx} />
+
       {step === 'kpi' && <KpiDefinitionPanel ctx={ctx} />}
       {step === 'solution' && <SolutionStrategyPanel ctx={ctx} />}
       {step === 'deliverable' && <EvidencePanel ctx={ctx} />}
-      {step === 'deliverable' && <SolutionDocsPanel ctx={ctx} />}
+      {step === 'deliverable' && audience === 'internal' && <SolutionDocsPanel ctx={ctx} />}
       {step === 'deliverable' && <RequirementLedgerPanel ctx={ctx} />}
       {step === 'deliverable' && <ChangeLogPanel ctx={ctx} />}
       {step === 'deliverable' && <PaybackCriterion />}
-      <AnalysisPackagePanel step={step} ctx={ctx} />
+      {step !== 'deliverable' && <AnalysisPackagePanel step={step} ctx={ctx} />}
 
       <Panel title={t('dlv.screen.inputs')} testId="dlv-inputs" className="dlv-inputs">
         <ul className="dlv-input-list">

@@ -4,7 +4,7 @@ import {
 } from '@fluentui/react-components';
 import {
   Speaker224Regular, SpeakerMute24Regular, Accessibility24Regular, LockClosed16Regular, Eye16Regular,
-  PanelLeftContract24Regular, PanelLeftExpand24Regular,
+  ChevronDown24Regular, ChevronRight24Regular, PanelLeftContract24Regular, PanelLeftExpand24Regular,
 } from '@fluentui/react-icons';
 import { MotionBehaviourProvider } from '@fluentui/react-motion';
 import { useI18n } from './i18n/index.ts';
@@ -23,7 +23,7 @@ import { LaunchScreen } from './modules/project/LaunchScreen.tsx';
 import { useLaunch } from './state/launch.ts';
 import { NotFound } from './screens/NotFound.tsx';
 import { EntityPage } from './screens/EntityPage.tsx';
-import { NAV_GROUPS, SCREENS, screenFor } from './app/modules.ts';
+import { NAV_GROUPS, SCREENS, screenFor, type NavGroup, type ScreenDef } from './app/modules.ts';
 import { ActionSlots, ContextSlot, Overlays, StepBandSlot, StepperSlot } from './app/globals.tsx';
 import { SettingsDialogHost } from './screens/SettingsDialog.tsx';
 import { useBrandVariants } from './modules/ops/theme.ts';
@@ -132,7 +132,18 @@ function NavRail({ current }: { current: string }) {
   const { t } = useI18n();
   const collapsed = useSettings((s) => s.navCollapsed);
   const setCollapsed = useSettings((s) => s.setNavCollapsed);
+  const [disclosed, setDisclosed] = useState<Partial<Record<NavGroup, boolean>>>({});
   const toggleLabel = t(collapsed ? 'nav.expand' : 'nav.collapse');
+  const link = ({ path, label, Icon }: ScreenDef) => (
+    <li key={path}>
+      <RailTip collapsed={collapsed} label={t(label)}>
+        <a href={hrefFor(path)} className="rail-link" aria-current={isActive(path, current) ? 'page' : undefined} onClick={() => sound.play('tap')}>
+          <Icon aria-hidden />
+          <span className="rail-label">{t(label)}</span>
+        </a>
+      </RailTip>
+    </li>
+  );
   return (
     <nav className="rail" aria-label={t('nav.label')} data-collapsed={collapsed ? 'true' : 'false'}>
       <div className="rail-head">
@@ -149,23 +160,32 @@ function NavRail({ current }: { current: string }) {
           </button>
         </RailTip>
       </div>
-      {NAV_GROUPS.map(({ group, label }) => (
-        <div key={group} className="rail-group">
-          <h2 className="rail-group-title" id={`nav-${group}`}>{t(label)}</h2>
-          <ul aria-labelledby={`nav-${group}`}>
-            {SCREENS.filter((s) => s.group === group && !s.hiddenFromNav).map(({ path, label: itemLabel, Icon }) => (
-              <li key={path}>
-                <RailTip collapsed={collapsed} label={t(itemLabel)}>
-                  <a href={hrefFor(path)} className="rail-link" aria-current={isActive(path, current) ? 'page' : undefined} onClick={() => sound.play('tap')}>
-                    <Icon aria-hidden />
-                    <span className="rail-label">{t(itemLabel)}</span>
-                  </a>
+      {NAV_GROUPS.map(({ group, label }) => {
+        const screens = SCREENS.filter((s) => s.group === group && !s.hiddenFromNav);
+        const extra = screens.filter((s) => s.supplementary);
+        const activeExtra = extra.find((s) => isActive(s.path, current));
+        const expanded = disclosed[group] ?? Boolean(activeExtra);
+        const moreLabel = group === 'manage' ? t('nav.moreManage') : t('nav.moreAnalyze');
+        const extraId = `nav-${group}-extra`;
+        return (
+          <div key={group} className="rail-group">
+            <h2 className="rail-group-title" id={`nav-${group}`}>{t(label)}</h2>
+            <ul aria-labelledby={`nav-${group}`}>
+              {screens.filter((s) => !s.supplementary || (!expanded && s === activeExtra)).map(link)}
+              {extra.length > 0 && <li className="rail-disclosure">
+                <RailTip collapsed={collapsed} label={moreLabel}>
+                  <button type="button" className="rail-link rail-button" aria-expanded={expanded} aria-controls={extraId}
+                    onClick={() => { sound.play('tap'); setDisclosed((prev) => ({ ...prev, [group]: !expanded })); }}>
+                    {expanded ? <ChevronDown24Regular aria-hidden /> : <ChevronRight24Regular aria-hidden />}
+                    <span className="rail-label">{moreLabel}</span>
+                  </button>
                 </RailTip>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+                <div id={extraId} hidden={!expanded}><ul aria-label={moreLabel}>{expanded && extra.map(link)}</ul></div>
+              </li>}
+            </ul>
+          </div>
+        );
+      })}
     </nav>
   );
 }

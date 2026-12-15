@@ -231,3 +231,5 @@ fieldset.bp-ed-rows .bp-ed-row:has(input[type='number']) { grid-template-columns
 .bp-spans { margin: 8px 0; padding-left: 18px; }
 .bp-span-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; }
 
+.bp-measure-details > summary { cursor: pointer; min-height: 44px; padding-block: 10px; box-sizing: border-box; }
+.bp-measure-details > summary:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 2px; }

@@ -17,6 +17,8 @@ import { systemBundle } from '../src/modules/project/copilotInstruction.ts';
 import { buildProcess } from '../src/modules/process/model.ts';
 import { demoBusinessAnalysis, demoEventLog } from '../src/modules/bizanalysis/demo.ts';
 import { activitiesOf, autoMapping, guessColumns, mineEventLog, parseCsv, stageNamesOf } from '../src/modules/bizanalysis/mining.ts';
+import { applyDecisionDraft, buildDecisionReview, decisionDraftNumbers, decisionDraftPrompt, parseDecisionDraft, STATUS_QUO } from '../src/modules/project/decisionReview.ts';
+import { emptyStrategy, setSolutionType } from '../src/modules/project/strategy.ts';
 
 type Pack = typeof samplePack;
 const clone = (): Pack => JSON.parse(JSON.stringify(samplePack)) as Pack;
@@ -83,7 +85,7 @@ describe('FR-401 business analysis decision package', () => {
     expect(packageMarkdown(pkg)).toContain('【要記入】');
   });
 
-  it('closes an open item when the data is entered, and labels what a person wrote as a fact', () => {
+  it('closes an input gap but does not equate human entry with evidence verification', () => {
     const before = buildAnalysisPackage(input());
     expect(before.gaps.some((g) => g.docId === 'scopeMethod' && g.what.includes('対象範囲（含める）'))).toBe(true);
     const deliverables = setField(emptyDeliverables(), 'asis', 'scopeIn', { text: '受注から出荷までの国内 3 工場', author: 'human', updatedAt: AT });
@@ -92,7 +94,7 @@ describe('FR-401 business analysis decision package', () => {
     const after = buildAnalysisPackage(input({}, undefined, { deliverables: framed }));
     expect(after.gaps.some((g) => g.docId === 'scopeMethod' && g.what.includes('対象範囲（含める）'))).toBe(false);
     const md = packageMarkdown(after);
-    expect(md).toContain('【事実】対象範囲（含める）: 受注から出荷までの国内 3 工場');
+    expect(md).toContain('【要確認】対象範囲（含める）: 受注から出荷までの国内 3 工場');
     expect(md).toContain('計画を一元化すべきか?');
     expect(md).toContain('DEC-01');
   });
@@ -135,6 +137,88 @@ describe('FR-401 business analysis decision package', () => {
     for (const g of pkg.gaps) expect(prompt).toContain(g.what.replace(/\|/g, '/'));
     expect(prompt).toContain('[TO FILL]');
     expect(packageEntries(pkg).map((e) => e.name.split('.').pop())).toEqual(['html', 'md', 'txt']);
+  });
+
+  it('leads with the current priority and lets HTML readers follow it into the offline report', () => {
+    const pkg = buildAnalysisPackage(input());
+    const markdown = packageMarkdown(pkg);
+    expect(markdown).toMatch(/まず押さえること[\s\S]+最優先の課題は「[^」]+」です。[\s\S]+事実・推定・仮説の見分け方/);
+    const report = new DOMParser().parseFromString(packageHtml(pkg), 'text/html');
+    const headline = report.querySelector('#executiveSummary-headline')!;
+    expect(report.querySelector('main section')?.id).toBe('doc-executiveSummary');
+    expect(report.querySelector('#h-executiveSummary small')?.textContent).toBe('（エグゼクティブサマリー）');
+    const links = [...report.querySelectorAll<HTMLAnchorElement>('.headline-links a')];
+    expect(links).toHaveLength(5);
+    for (const link of links) expect(report.getElementById(link.hash.slice(1)), link.hash).not.toBeNull();
+    expect(links[0]!.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(report.querySelector('.legend details')?.hasAttribute('open')).toBe(false);
+    const traceLinks = [...report.querySelectorAll<HTMLAnchorElement>('#appendix-trace a[href^="#trace-"]')];
+    expect(traceLinks.length).toBeGreaterThan(0);
+    for (const link of traceLinks) {
+      expect(report.getElementById(link.hash.slice(1))?.firstElementChild?.textContent).toBe(link.textContent);
+    }
+  });
+
+  it('does not present a priority or an option when the reader cannot see any issues', () => {
+    const pkg = buildAnalysisPackage(input({ lang: 'en', audience: 'external' }, (p) => {
+      for (const entity of p.entities) if (entity.kind === 'issue') entity.classification = 'internal';
+    }));
+    const report = new DOMParser().parseFromString(packageHtml(pkg), 'text/html');
+    const headline = report.getElementById('executiveSummary-headline')!;
+    expect(headline.nextElementSibling?.textContent).toContain('No priority issue has been identified yet.');
+    expect(headline.nextElementSibling?.nextElementSibling?.textContent).toContain('Start with work records');
+  });
+
+  it('attaches requirements only to the recorded, confirmed software choice and never includes private decision notes externally', () => {
+    const base = input();
+    const focus = base.ctx.pack.pack.entities.find((e) => e.kind === 'solution' && e.issueIds.length)!;
+    if (focus.kind !== 'solution') throw new Error('Test requires a linked solution');
+    const issueId = focus.issueIds[0]!;
+    const optionId = `solution:${focus.id}`;
+    const notes = '社外に出さない判断メモ';
+    const review = { fields: { question: notes }, recommendation: optionId, options: { [STATUS_QUO]: { customers: '現状維持の代償' } } };
+    const strategy = setSolutionType(emptyStrategy(), focus.id, 'digital', 'Reviewer', AT);
+    const ctx = { ...base.ctx, strategy };
+    const build = (adopt?: string, current: CheckContext = ctx, audience: PackageInput['audience'] = 'internal') => buildAnalysisPackage({
+      ...base, ctx: current, audience, decisionState: { focus: issueId, reviews: {
+        [issueId]: { ...review, ...(adopt ? { adoption: { optionId: adopt, date: base.ctx.today } } : {}) },
+      } },
+    });
+    expect(build().prd).toBeUndefined();
+    expect(build(STATUS_QUO).prd).toBeUndefined();
+    expect(build(optionId, base.ctx).prd).toBeUndefined();
+    for (const type of ['process', 'prompt'] as const) {
+      expect(build(optionId, { ...ctx, strategy: setSolutionType(strategy, focus.id, type, 'Reviewer', AT) }).prd).toBeUndefined();
+    }
+    const pkg = build(optionId);
+    expect(pkg.decision.options[0]?.id).toBe(STATUS_QUO);
+    expect(pkg.prd?.content).toContain(focus.name.ja);
+    expect(packageEntries(pkg, 'folder/').find((e) => e.name === 'folder/product-requirements.md')?.content).toBe(pkg.prd?.content);
+    expect(packageHtml(pkg)).toContain('download="product-requirements.md"');
+    expect(packageHtml(pkg)).not.toContain('投資額の合計（判明分）');
+    const external = build(optionId, ctx, 'external');
+    expect(external.prd).toBeUndefined();
+    expect(packageHtml(external) + packageMarkdown(external)).not.toContain(notes);
+  });
+
+  it('keeps the existing question, treats Copilot suggestions as unverified, and does not send an internal issue', () => {
+    const base = input();
+    const d = buildDecisionReview(base.ctx, 'en', 'internal');
+    const focus = d.issue!.id;
+    const state = { focus, reviews: { [focus]: { fields: { question: 'Private question' } } } };
+    const review = buildDecisionReview(base.ctx, 'en', 'internal', state);
+    const draft = parseDecisionDraft(JSON.stringify({
+      question: 'What should we do?', difference: 'Check the wait', outlook: 'Look for repeated delays',
+      reason: 'Compare the work needed', switchWhen: 'Switch if the measured wait does not improve', reviewMeasure: 'Measure elapsed time',
+    }));
+    const result = applyDecisionDraft(review, draft)!;
+    expect(result.fields?.question).toBe('Private question');
+    expect(result.fromDraft).toContain('switchWhen');
+    expect(result.fromDraft).not.toContain('question');
+    expect(decisionDraftNumbers({ ...draft, outlook: 'Loss will be 90%' }, [])).toContain('90');
+    const internal = base.ctx.pack.pack.entities.find((e) => e.kind === 'issue' && e.classification === 'internal');
+    expect(decisionDraftPrompt(base.ctx, 'en', internal!.id)).toBeNull();
+    expect(decisionDraftPrompt(base.ctx, 'en', focus)?.prompt ?? '').not.toContain('Private question');
   });
 
   it('shows each step the documents it feeds, and puts the package into the software bundle', () => {

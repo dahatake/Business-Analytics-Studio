@@ -6,17 +6,19 @@ import type { ImprovementStep } from '../../state/projects.ts';
 import { hrefFor } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
 import { Panel } from '../../ui/Panel.tsx';
+import { PlainText } from '../../ui/PlainText.tsx';
 import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
 import { effectiveBa, useBaEdits } from '../bizanalysis/store.ts';
+import { useWhyChains } from '../why/chains.ts';
 import { buildAnalysisPackage } from './analysisPackage.ts';
 import { packageEntries, packageHtml } from './analysisPackageHtml.ts';
 import { docReadiness, docsForStep, LAYER_LABEL, QUALITY_GROUP_LABEL, QUALITY_GROUPS, type AnalysisPackage, type PkgDoc } from './analysisPackageModel.ts';
 import { completionPrompt, packageFileNames, packageMarkdown } from './analysisPackageRender.ts';
 import { useTargetNames } from './common.tsx';
 import type { CheckContext } from './deliverables.ts';
+import { DECISION, useDecisionReviews } from './decisionReview.ts';
 import { canChooseLocation, saveFilesToFolder, saveTextAs, type SaveResult } from './saveFile.ts';
 
-const MAX_ITEMS = 6;
 type Saver = { (): Promise<SaveResult> };
 
 /** FR-401: the decision package of the project, built from the data in the language and for the audience on screen. */
@@ -25,10 +27,13 @@ export function useAnalysisPackage(ctx: CheckContext): AnalysisPackage {
   const audience = useSettings((s) => s.audience);
   const stored = useProcessEdits((s) => s.value);
   const storedBa = useBaEdits((s) => s.value);
+  const decisionState = useDecisionReviews((s) => s.value);
+  const whyChains = useWhyChains((s) => s.value);
   const names = useTargetNames();
   return useMemo(() => buildAnalysisPackage({
-    ctx, workflow: effectiveWorkflow(stored).workflow, businessAnalysis: effectiveBa(storedBa).data, audience, lang, company: names.company, project: names.project, generatedAt: new Date().toISOString(),
-  }), [ctx, stored, storedBa, audience, lang, names.company, names.project]);
+    ctx, workflow: effectiveWorkflow(stored).workflow, businessAnalysis: effectiveBa(storedBa).data, audience, lang, company: names.company, project: names.project,
+    decisionState, whyChains, generatedAt: new Date().toISOString(),
+  }), [ctx, stored, storedBa, decisionState, whyChains, audience, lang, names.company, names.project]);
 }
 
 function DocCard({ doc }: { doc: PkgDoc }) {
@@ -37,15 +42,16 @@ function DocCard({ doc }: { doc: PkgDoc }) {
   return (
     <li className="dlv-pkg-doc" data-testid={`dlv-pkg-doc-${doc.id}`}>
       <div className="proj-row">
-        <strong>{`${doc.no}. ${doc.title}`}</strong>
+        <strong><PlainText text={`${doc.no}. ${doc.title}`} /></strong>
         <Badge appearance="tint" color="informative">{LAYER_LABEL[doc.layer][lang]}</Badge>
         <Badge appearance="tint" color={doc.gaps.length ? 'warning' : 'success'} data-testid={`dlv-pkg-open-${doc.id}`}>{doc.gaps.length ? t('dlv.pkg.open', { n: doc.gaps.length }) : t('dlv.pkg.noOpen')}</Badge>
         <span className="muted">{t('dlv.pkg.ready', { filled: r.filled, total: r.total })}</span>
       </div>
-      <p className="muted">{t('dlv.pkg.question', { q: doc.question })}</p>
-      {doc.gaps.length > 0 && (
-        <ul className="dlv-pkg-gaps">
-          {doc.gaps.slice(0, MAX_ITEMS).map((g) => (
+      <details className="dlv-pkg-details">
+        <summary>{t('dlv.pkg.docDetails')}</summary>
+        <p className="muted">{t('dlv.pkg.question', { q: doc.question })}</p>
+        {doc.gaps.length > 0 && <ul className="dlv-pkg-gaps">
+          {doc.gaps.map((g) => (
             <li key={g.id}>
               <span>{g.what}</span>{' '}
               <a href={hrefFor(g.href)}>{t('dlv.pkg.go')}</a>
@@ -53,9 +59,8 @@ function DocCard({ doc }: { doc: PkgDoc }) {
               <small className="muted">{t('dlv.pkg.raw', { raw: g.raw })}</small>
             </li>
           ))}
-          {doc.gaps.length > MAX_ITEMS && <li className="muted">{t('dlv.pkg.more', { n: doc.gaps.length - MAX_ITEMS })}</li>}
-        </ul>
-      )}
+        </ul>}
+      </details>
     </li>
   );
 }
@@ -78,6 +83,8 @@ export function AnalysisPackagePanel({ step, ctx }: { step: ImprovementStep; ctx
     setBusy(true);
     try {
       report(await save(), file);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -85,12 +92,17 @@ export function AnalysisPackagePanel({ step, ctx }: { step: ImprovementStep; ctx
   return (
     <Panel title={t('dlv.pkg.title')} className="span-full" testId="dlv-pkg" id="dlv-pkg">
       <p>{t('dlv.pkg.intro')}</p>
+      <p><a href={hrefFor('/decision')}>{t('nav.decision')}</a>{pkg.decision.fields.question && <> · <PlainText text={pkg.decision.fields.question} /></>}</p>
       <p className="muted" data-testid="dlv-pkg-summary">{t('dlv.pkg.summary', { docs: pkg.docs.length, open: pkg.gaps.length, ok, total: pkg.quality.length, ids: pkg.trace.entries.length })}</p>
-      <h3 className="proj-h3">{step === 'deliverable' ? t('dlv.pkg.all') : t('dlv.pkg.stepDocs')}</h3>
-      <ul className="dlv-pkg-docs">{docs.map((d) => <DocCard key={d.id} doc={d} />)}</ul>
+      {step === 'deliverable'
+        ? <details className="dlv-pkg-details"><summary>{t('dlv.pkg.all')}</summary>
+          <ul className="dlv-pkg-docs">{docs.map((d) => <DocCard key={d.id} doc={d} />)}</ul>
+        </details>
+        : <><h3 className="proj-h3">{t('dlv.pkg.stepDocs')}</h3>
+          <ul className="dlv-pkg-docs">{docs.map((d) => <DocCard key={d.id} doc={d} />)}</ul></>}
       {step === 'deliverable' && (
-        <>
-          <h3 className="proj-h3">{t('dlv.pkg.quality')}</h3>
+        <details className="dlv-pkg-details">
+          <summary>{t('dlv.pkg.quality')}</summary>
           <ul className="dlv-pkg-quality" data-testid="dlv-pkg-quality">
             {QUALITY_GROUPS.map((g) => {
               const qs = pkg.quality.filter((q) => q.group === g);
@@ -103,15 +115,20 @@ export function AnalysisPackagePanel({ step, ctx }: { step: ImprovementStep; ctx
               );
             })}
           </ul>
-        </>
+        </details>
       )}
       <p className="muted">{t('dlv.pkg.audience', { audience: t(pkg.audience === 'internal' ? 'dlv.pkg.audience.internal' : 'dlv.pkg.audience.external') })}</p>
       <div className="proj-row">
         <Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => void run(() => saveTextAs(files.html, packageHtml(pkg), 'text/html', 'HTML'), files.html)} data-testid="dlv-pkg-save-html">{t('dlv.pkg.saveHtml')}</Button>
+        {pkg.prd && <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => {
+          const prd = pkg.prd;
+          if (prd) void run(() => saveTextAs(prd.name, prd.content, 'text/markdown', 'Markdown'), prd.name);
+        }} data-testid="dlv-pkg-save-prd"><PlainText text={DECISION.prd[lang]} /></Button>}
         <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => void run(() => saveTextAs(files.md, packageMarkdown(pkg), 'text/markdown', 'Markdown'), files.md)} data-testid="dlv-pkg-save-md">{t('dlv.pkg.saveMd')}</Button>
         <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => void run(() => saveTextAs(files.prompt, completionPrompt(pkg), 'text/plain', 'Text'), files.prompt)} data-testid="dlv-pkg-save-prompt">{t('dlv.pkg.savePrompt')}</Button>
         <Button icon={<FolderArrowRight20Regular />} disabled={busy} onClick={() => void run(() => saveFilesToFolder(packageEntries(pkg), `${files.base}.zip`), files.base)} data-testid="dlv-pkg-save-folder">{t('dlv.pkg.saveFolder')}</Button>
       </div>
+      {pkg.audience === 'internal' && <p className="muted"><PlainText text={DECISION.prdRule[lang]} /></p>}
       <p className="muted">{canChooseLocation() ? t('dlv.pkg.whereChoose') : t('dlv.pkg.whereDownload')} {t('dlv.pkg.promptHint')}</p>
       <p role="status" data-testid="dlv-pkg-status">{status}</p>
     </Panel>

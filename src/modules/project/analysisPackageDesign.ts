@@ -131,8 +131,8 @@ export function portfolioBusinessCase(k: Kit): PkgSection[] {
   };
   const sims = k.thread.sims.filter((s) => k.kpis.some((x) => x.id === s.kpiId));
   const kpiSim: PkgSection = {
-    id: 'kpiSim', title: L({ ja: 'KPI への効果の見込み（10 回に 8 回はこの範囲）', en: 'Expected effect on the KPIs (P10–P90)' }),
-    blocks: sims.length ? [{
+    id: 'kpiSim', title: L({ ja: '指標への効果の参考試算（KPI）', en: 'Illustrative effect on indicators (KPIs)' }),
+    blocks: sims.length ? [{ kind: 'para', text: L({ ja: '登録した寄与を合わせた参考値です。候補の効果が重なる場合があり、採用した案の見通しや実測値ではありません。', en: 'This illustrates the combined entered contributions. Options may overlap; this is not a forecast of the chosen option or a measured result.' }) }, {
       kind: 'table', head: ['KPI', L({ ja: '目標', en: 'Target' }), L({ ja: '低め', en: 'P10' }), L({ ja: '真ん中', en: 'P50' }), L({ ja: '高め', en: 'P90' }), L({ ja: '達成確率', en: 'Probability' }), L({ ja: '施策', en: 'Initiatives' })],
       rows: sims.map((s) => {
         const def = k.kpis.find((x) => x.id === s.kpiId)!;
@@ -146,27 +146,16 @@ export function portfolioBusinessCase(k: Kit): PkgSection[] {
     id: 'nonInvest', title: L({ ja: '投資しない領域', en: 'Areas not funded' }),
     blocks: [{
       kind: 'list', items: [
-        ...out.map((i) => ({ text: `${k.ids.get('ISS', i.id)} ${k.text(i.name)} — ${k.ctx.deliverables.qualifications![i.id]!.reason}`, evidence: 'fact' as const })),
+        ...out.map((i) => ({ text: `${k.ids.get('ISS', i.id)} ${k.text(i.name)} — ${k.ctx.deliverables.qualifications![i.id]!.reason}`, evidence: 'toConfirm' as const })),
         ...uncovered.map((i) => ({ text: L({ ja: `${k.ids.get('ISS', i.id)} ${k.text(i.name)} — 施策の候補がまだありません`, en: `${k.ids.get('ISS', i.id)} ${k.text(i.name)} — no initiative yet` }), evidence: 'toConfirm' as const })),
       ],
     }],
   };
   if (!out.length && !uncovered.length) nonInvest.blocks = [{ kind: 'para', text: L({ ja: '「今はしない」「しない」と判断した課題はまだありません。投資しない判断も記録してください（課題の見極め）。', en: 'No issue has been judged "not now" or "no" yet. Record the decision not to invest too (issue qualification).' }), evidence: 'toConfirm' }];
-  const priced = k.solutions.filter((s) => s.costJpy !== undefined && s.annualBenefitJpy !== undefined);
-  const cost = priced.reduce((a, s) => a + s.costJpy!, 0);
-  const benefit = priced.reduce((a, s) => a + s.annualBenefitJpy!, 0);
   const financials: PkgSection = {
     id: 'financials', title: L({ ja: '投資判断の数値', en: 'Investment figures' }),
     blocks: [
-      {
-        kind: 'stats', items: [
-          { label: L({ ja: '投資額の合計（判明分）', en: 'Total investment (known)' }), value: yen(k, priced.length ? cost : null), evidence: 'calc' },
-          { label: L({ ja: '年間効果の合計（判明分）', en: 'Total annual benefit (known)' }), value: yen(k, priced.length ? benefit : null), evidence: 'calc' },
-          { label: L({ ja: '単純回収年数（合計）', en: 'Simple payback (total)' }), value: priced.length && benefit > 0 ? k.fmt.number(cost / benefit) : '—', evidence: 'calc' },
-          { label: L({ ja: '3 年の純効果（割引なし）', en: '3-year net benefit (undiscounted)' }), value: yen(k, priced.length ? benefit * 3 - cost : null), evidence: 'calc' },
-          { label: L({ ja: '費用・効果が未確認の施策', en: 'Initiatives without cost/benefit' }), value: String(k.solutions.length - priced.length), evidence: 'calc' },
-        ],
-      },
+      { kind: 'para', text: L({ ja: '併用できない案があるため、候補の金額は合計しません。冒頭の試算で、各案を現状維持と比べてください。', en: 'Some options cannot be combined, so their amounts are not added. Compare each option with no change in the opening simulation.' }) },
       fieldBlock(k, D, 'financials', 'deliverable', 'businessCase', 'budget'),
       k.gap(D, 'financials', { ja: '求める利回り（割引率）・評価期間・前提を動かす幅（正味のもうけ＝NPV と、もうけが 0 になる利回り＝IRR を計算するため）', en: 'Discount rate, horizon and sensitivity assumptions (to compute NPV and IRR)' }, 'budget', FINANCE, stepRoute('deliverable'), 'deliverable'),
     ],
@@ -199,7 +188,7 @@ export function roadmapKpiGovernance(k: Kit): PkgSection[] {
     blocks: k.kpis.length ? [{
       kind: 'table', head: ['ID', 'KPI', L({ ja: '単位', en: 'Unit' }), L({ ja: '基準値', en: 'Baseline' }), L({ ja: '現在', en: 'Current' }), L({ ja: '目標', en: 'Target' }), L({ ja: '期限', en: 'Deadline' }), L({ ja: '出どころ', en: 'Origin' }), L({ ja: '出典数', en: 'Sources' })],
       rows: k.kpis.map((x) => {
-        const ev = x.origin === 'proposed' && !x.reviewedAt ? 'hypothesis' as const : (x.sourceIds?.length ?? 0) > 0 || x.origin === 'customerDefined' ? 'fact' as const : 'toConfirm' as const;
+        const ev = x.origin === 'proposed' && !x.reviewedAt ? 'hypothesis' as const : 'toConfirm' as const;
         return [k.ids.get('KPI', x.id) ?? '—', k.text(x.name), k.text(x.unit), { text: num(k, x.baseline), evidence: ev }, { text: num(k, x.current), evidence: ev }, { text: num(k, x.target), evidence: ev }, x.deadline || '—', x.origin ? L(ORIGIN_LABEL[x.origin]!) : '—', String(x.sourceIds?.length ?? 0)];
       }),
     }] : [k.gap(D, 'kpis', { ja: 'Project の KPI（基準値・目標・期限・出典）', en: 'Project KPIs (baseline, target, deadline, source)' }, 'kpiActuals', WHERE.kpi, '/analysis', 'kpi')],

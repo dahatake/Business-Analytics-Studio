@@ -114,25 +114,28 @@ export function ProcessAiPanel({ workflow }: { workflow: WorkflowExtension | nul
           <p>{m.worker} · {m.periodStart} — {m.periodEnd} · {m.timeZone}</p>
           <p>{t('bp.measure.scope')}</p>
           <ul>{m.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-          <div className="table-scroll" tabIndex={0} role="region" aria-label={t('bp.measure.title')}>
-            <table className="data-table">
-              <thead><tr>
-                <th scope="col">{t('bp.measure.category')}</th><th scope="col">{t('bp.status.measured')}</th>
-                <th scope="col">{t('bp.status.recordEstimate')}</th><th scope="col">{t('bp.measure.share')}</th>
-                <th scope="col">{t('bp.measure.description')}</th>
-              </tr></thead>
-              <tbody>{m.categories.map((c) => <tr key={c.name}>
-                <th scope="row">{c.name}</th><td>{m.records.some((r) => r.category === c.name && r.kind === 'worklog') ? t('bp.unit.min', { n: fmt.number(c.measuredMinutes) }) : t('bp.status.unknown')}</td>
-                <td>{t('bp.unit.min', { n: fmt.number(c.estimatedMinutes) })} ({t('bp.measure.counts', { email: c.emailCount, chat: c.chatCount, calendar: fmt.number(c.calendarMinutes) })})</td>
-                <td>{fmt.percent(c.sharePct / 100)}</td><td>{c.description}</td>
-              </tr>)}</tbody>
-            </table>
-          </div>
-          <details><summary>{t('bp.measure.evidence')}</summary>
-            <ul>{m.records.map((r) => <li key={`${r.kind}:${r.id}`}>
-              {r.id} · {r.category} · {r.start}{r.end ? ` — ${r.end}` : ''}<blockquote>{r.quote}</blockquote>
-              {m.sources.find((s) => s.ref === r.ref)?.url && <a href={m.sources.find((s) => s.ref === r.ref)!.url} target="_blank" rel="noreferrer">{t('bp.measure.source')}</a>}
-            </li>)}</ul>
+          <details className="bp-measure-details" data-testid="bp-measure-details">
+            <summary>{t('bp.measure.details')}</summary>
+            <div className="table-scroll" tabIndex={0} role="region" aria-label={t('bp.measure.title')}>
+              <table className="data-table">
+                <thead><tr>
+                  <th scope="col">{t('bp.measure.category')}</th><th scope="col">{t('bp.status.measured')}</th>
+                  <th scope="col">{t('bp.status.recordEstimate')}</th><th scope="col">{t('bp.measure.share')}</th>
+                  <th scope="col">{t('bp.measure.description')}</th>
+                </tr></thead>
+                <tbody>{m.categories.map((c) => <tr key={c.name}>
+                  <th scope="row">{c.name}</th><td>{m.records.some((r) => r.category === c.name && r.kind === 'worklog') ? t('bp.unit.min', { n: fmt.number(c.measuredMinutes) }) : t('bp.status.unknown')}</td>
+                  <td>{t('bp.unit.min', { n: fmt.number(c.estimatedMinutes) })} ({t('bp.measure.counts', { email: c.emailCount, chat: c.chatCount, calendar: fmt.number(c.calendarMinutes) })})</td>
+                  <td>{fmt.percent(c.sharePct / 100)}</td><td>{c.description}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+            <details><summary>{t('bp.measure.evidence')}</summary>
+              <ul>{m.records.map((r) => <li key={`${r.kind}:${r.id}`}>
+                {r.id} · {r.category} · {r.start}{r.end ? ` — ${r.end}` : ''}<blockquote>{r.quote}</blockquote>
+                {m.sources.find((s) => s.ref === r.ref)?.url && <a href={m.sources.find((s) => s.ref === r.ref)!.url} target="_blank" rel="noreferrer">{t('bp.measure.source')}</a>}
+              </li>)}</ul>
+            </details>
           </details>
         </section>
       )}

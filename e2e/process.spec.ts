@@ -57,6 +57,12 @@ test.describe('FR-380 business process', () => {
     expect(questions.filter((q) => q.topics?.length)).toHaveLength(0);
     await page.getByTestId('bp-measure-confirm').click();
     const result = page.getByTestId('bp-measurement');
+    const detail = result.getByTestId('bp-measure-details');
+    await expect(detail).not.toHaveAttribute('open', '');
+    await expect(result).toContainText('個人の集計');
+    await detail.locator('summary').first().focus();
+    await page.keyboard.press('Enter');
+    await expect(detail).toHaveAttribute('open', '');
     await expect(result).toContainText('案件E');
     await expect(result).toContainText('60 分');
     await expect(result).toContainText('記録からの推計');

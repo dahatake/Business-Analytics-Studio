@@ -31,6 +31,8 @@ export interface Fact {
   value: number;
   format: FactFormat;
   unit?: Localizable;
+  /** FR-407: the item the number describes (issue, cause, KPI, solution), so the reader can trace why it is what it is. */
+  about?: string;
 }
 
 export interface BriefContent {
@@ -83,6 +85,12 @@ export interface StepBrief extends BriefContent {
   hash: string;
 }
 
+/** Only link an answer when its named item is explicitly identified by the corresponding fact. */
+export function briefAnswerAbout(brief: StepBrief): string | undefined {
+  const factId = brief.step === 'asis' ? 'topScore' : brief.step === 'solution' ? 'unsolvedRank' : undefined;
+  return factId ? brief.facts.find((fact) => fact.id === factId)?.about : undefined;
+}
+
 export function factText(f: Fact, lang: Lang): string {
   const fmt = makeFormatters(lang);
   switch (f.format) {
@@ -121,6 +129,13 @@ class Ledger {
     const fact: Fact = { id, label, value, format, ...(unit !== undefined ? { unit } : {}) };
     if (!this.facts.some((x) => x.id === id)) this.facts.push(fact);
     return factText(fact, this.lang);
+  }
+  /** FR-407: ties facts to the item they describe; ignored when the audience may not see it. */
+  about(entityId: string | undefined, ...factIds: string[]): void {
+    if (!entityId) return;
+    const e = this.ctx.pack.byId.get(entityId);
+    if (e ? isHidden(e, this.audience) : !this.ctx.kpi.kpis.some((k) => k.id === entityId)) return;
+    for (const f of this.facts) if (factIds.includes(f.id)) f.about = entityId;
   }
   /** The name of a pack item in the active language, or null when the audience may not see it. */
   name(id: string): string | null {
@@ -191,14 +206,16 @@ const asis: Builder<'asis'> = (d, x, lang) => {
       en: `Priority: the top issue is ${q(lang, top.name)} (score ${score} = impact ${imp}, feasibility ${fea}).${second ? ` Next is ${q(lang, second.name)} (score ${score2}).` : ''}`,
     }));
     findingFacts.push(['topScore', 'topImpact', 'topFeasibility', ...(second ? ['secondScore'] : [])]);
+    x.about(top.id, 'topScore', 'topImpact', 'topFeasibility');
+    x.about(second?.id, 'secondScore');
   }
   if (d.causes.length) {
-    vText = x.f('vitalCauses', { ja: '影響の 8 割を占める原因の数', en: 'Causes behind 80% of the impact' }, vital, 'count');
+    vText = x.f('vitalCauses', { ja: '評価点が累積 8 割に達する原因候補の数', en: 'Proposed causes making up 80% of the ratings' }, vital, 'count');
     const cText = x.f('causes', { ja: '原因の数', en: 'Causes' }, d.causes.length, 'count');
-    sText = x.f('vitalShare', { ja: '上位原因が占める影響の割合', en: 'Impact share of the top causes' }, vitalShare, 'percent');
+    sText = x.f('vitalShare', { ja: '上位の原因候補の評価点の割合', en: 'Share of ratings for the top proposed causes' }, vitalShare, 'percent');
     findings.push(L(lang, {
-      ja: `真因の集中: 原因 ${cText} 件のうち上位 ${vText} 件が、課題の影響度の ${sText} を占めます（パレート分析）。`,
-      en: `Root causes: of ${cText} causes, the top ${vText} account for ${sText} of the issues' impact (Pareto analysis).`,
+      ja: `原因候補 ${cText} 件のうち上位 ${vText} 件で、関連課題の評価点の ${sText} です。同じ課題を複数の候補で数える場合があり、実際の損失の割合ではありません（パレート分析）。`,
+      en: `The top ${vText} of ${cText} proposed causes account for ${sText} of the linked issue ratings. Issues may count under multiple causes; this is not a share of losses (Pareto analysis).`,
     }));
     findingFacts.push(['causes', 'vitalCauses', 'vitalShare']);
   }
@@ -218,6 +235,7 @@ const asis: Builder<'asis'> = (d, x, lang) => {
       en: `Gap to KPI/OKR: for ${q(lang, gapIssue.name)}, ${kpiText} is ${cur} against a target of ${tgt}, with ${rem} of the gap still open. ${regressed} KPIs are worse than baseline; ${tracked} of ${nText} issues are tracked by a project KPI/OKR.`,
     }));
     findingFacts.push(['topGap', 'gapCurrent', 'gapTarget', 'regressed', 'trackedIssues', 'issues']);
+    x.about(k.id, 'topGap', 'gapCurrent', 'gapTarget');
   } else {
     findings.push(L(lang, {
       ja: `根拠: 根拠資料のある課題は ${sourced}、原因が特定された課題は ${caused}、KPI で測れる課題は ${measured} です。照合した数値 ${checked} 件のうち不一致は ${mText} 件です。`,
@@ -237,12 +255,12 @@ const asis: Builder<'asis'> = (d, x, lang) => {
   if (!d.causes.length) caveats.push(L(lang, { ja: '原因が登録されていないため、集中すべき原因を特定できません。', en: 'No causes are recorded, so the vital few causes cannot be identified.' }));
   if (!gapIssue) caveats.push(L(lang, { ja: '目標値のある KPI が課題に紐づいていないため、KPI/OKR とのギャップを測れません。', en: 'No issue has a KPI with a target, so the gap to the KPIs/OKRs cannot be measured.' }));
   if (!d.checkedValues) caveats.push(L(lang, { ja: '課題の記述に KPI と照合できる数値がありません。', en: 'Issue texts state no values that can be checked against the KPIs.' }));
-  const head = top ? L(lang, { ja: `いちばん影響が大きい課題は${q(lang, top.name)}（スコア ${score}）です。`, en: `The top issue is ${q(lang, top.name)} (score ${score}). ` }) : '';
+  const head = top ? L(lang, { ja: `優先度がいちばん高い課題は${q(lang, top.name)}（${score} 点：影響の大きさと手の付けやすさから計算）です。`, en: `The highest-priority issue is ${q(lang, top.name)} (${score} points, from impact and ease of action). ` }) : '';
   return {
     // D-76: the summary offers a starting point to check, not a verdict.
     answer: head + (firstCause
-      ? L(lang, { ja: `上位 ${vText} 件の原因で影響の ${sText} を占めます。まず${q(lang, firstCause)}から手を付けるのがよいか、確かめてください。`, en: `The top ${vText} causes drive ${sText} of the impact: focus first on ${q(lang, firstCause)}.` })
-      : L(lang, { ja: '原因がまだ分かっていません。まず上位の課題の本当の原因（真因）を探すところから始めるのがよいか、確かめてください。', en: 'No cause is identified yet: start with a root-cause analysis of the top issues.' })),
+      ? L(lang, { ja: `まず、課題の評価点が多く結び付く原因候補${q(lang, firstCause)}の根拠を確かめてください。`, en: `First, check the evidence for ${q(lang, firstCause)}, the proposed cause with the most linked rating points.` })
+      : L(lang, { ja: '原因がまだ分かっていないため、まず上位の課題の本当の原因（真因）を探すところから始めるのがよいか、確かめてください。', en: 'No cause is identified yet: start with a root-cause analysis of the top issues.' })),
     situation: L(lang, {
       ja: `${nText} 件の課題を、明示した評価軸（影響度 ${wImp}・実現性 ${wFea} の重み）で順位付けしました。`,
       en: `${nText} issues are ranked on an explicit axis (impact weighted ${wImp}, feasibility ${wFea}).`,
@@ -325,7 +343,7 @@ const tobe: Builder<'tobe'> = (d, x, lang) => {
           ? { ja: `上位課題の解決後の姿は${q(lang, showcase)}などで描けています。実現の前提を添えて経営層の合意を取るべきです。`, en: `The solved state of the top issues is described (e.g. ${q(lang, showcase)}): seek executive agreement with what would have to be true.` }
           : { ja: '上位課題の解決後の姿は描けています。実現の前提を添えて経営層の合意を取るべきです。', en: 'The solved state of the top issues is described: seek executive agreement with what would have to be true.' }),
     situation: lead
-      ? L(lang, { ja: `現状分析でいちばん影響が大きい課題は${q(lang, lead.name!)}です。あるべき姿は、上位 ${topText} 件の課題が解決した状態として描きます。`, en: `The top issue of the as-is analysis is ${q(lang, lead.name!)}. The to-be state describes the top ${topText} issues solved.` })
+      ? L(lang, { ja: `現状分析で優先度がいちばん高い課題は${q(lang, lead.name!)}です。あるべき姿は、上位 ${topText} 件の課題が解決した状態として描きます。`, en: `The top issue of the as-is analysis is ${q(lang, lead.name!)}. The to-be state describes the top ${topText} issues solved.` })
       : L(lang, { ja: 'あるべき姿は、優先順位の高い課題が解決した状態として描きます。', en: 'The to-be state describes the top-priority issues solved.' }),
     complication: !ucN
       ? L(lang, { ja: 'ただし、解決後に誰の仕事がどう変わるかがまだ描かれておらず、経営層は投資を判断できません。', en: 'But who works differently after the change is not yet described, so executives cannot judge the investment.' })
@@ -433,6 +451,7 @@ const solution: Builder<'solution'> = (d, x, lang) => {
       en: `Coverage: ${solved} of ${issuesText} issues have a solution.${unsolved ? ` ${q(lang, unsolved.name!)} (priority rank ${unsolvedRank}) has none.` : ''}`,
     }));
     findingFacts.push(['issues', 'issuesSolved', ...(unsolved ? ['unsolvedRank'] : [])]);
+    x.about(unsolved?.id, 'unsolvedRank');
   }
   let lowProb = '';
   if (low) {
@@ -447,6 +466,8 @@ const solution: Builder<'solution'> = (d, x, lang) => {
       en: `KPI/OKR simulation: ${q(lang, low.label)} is expected between ${p10} (P10) and ${p90} (P90) at its deadline; the chance of reaching ${tgt} is ${lowProb}.${lead ? ` The largest contributor is ${q(lang, lead.name!)} (expected ${v}).` : ''}`,
     }));
     findingFacts.push(['lowP10', 'lowP90', 'lowTarget', 'lowProbability', ...(lead ? ['leadContribution'] : [])]);
+    x.about(low.kpiId, 'lowP10', 'lowP90', 'lowTarget', 'lowProbability');
+    x.about(lead?.solutionId, 'leadContribution');
   }
   const payback = benefitV > 0 ? x.f('portfolioPayback', { ja: '施策全体で元が取れるまでの年数（割引なし）', en: 'Simple payback of all solutions' }, costV / benefitV, 'years') : null;
   findings.push(L(lang, {
@@ -613,7 +634,7 @@ export function buildStepBrief(dash: StepDashboard, ctx: CheckContext, lang: Lan
     refs: [...x.refs],
     dates: [...x.dates],
     hash: hashOf(JSON.stringify({
-      step: dash.step, lang, audience, draft, facts, names: [...x.names], dates: [...x.dates],
+      step: dash.step, lang, audience, draft, facts: facts.map(({ about: _about, ...f }) => f), names: [...x.names], dates: [...x.dates],
       refs: [...x.refs].map((id) => {
         const entity = ctx.pack.byId.get(id);
         return [id, entity?.kind, entity?.name[lang], entity?.description[lang]];

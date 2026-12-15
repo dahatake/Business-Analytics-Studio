@@ -1,5 +1,6 @@
 import type { Lang } from '../../i18n/core.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
+import type { DecisionReview } from './decisionReview.ts';
 
 /**
  * FR-401: the business analysis decision package (research report "業務分析ドキュメント_シナリオ別調査レポート").
@@ -22,11 +23,11 @@ export const EVIDENCE_LABEL: Record<Evidence, Bi> = {
   toConfirm: { ja: '要確認', en: 'To confirm' },
 };
 export const EVIDENCE_NOTE: Record<Evidence, Bi> = {
-  fact: { ja: '出典のある一次情報、または人が記入・確認した内容', en: 'Sourced primary information, or content a person wrote or confirmed' },
-  calc: { ja: '上の事実から決定的に計算した値（同じデータから同じ値を再現できる）', en: 'Computed deterministically from the facts (the same data gives the same value)' },
+  fact: { ja: '記録で確認できる状態・件数など。原因や効果を証明するものではない', en: 'State or counts observable in the records, not proof of cause or effect' },
+  calc: { ja: '登録値から計算した値。元の数字の確かさは出典で確認する', en: 'Computed from entered values; check the underlying sources' },
   estimate: { ja: '概算・推計。実測で置き換えるまで判断の根拠にしない', en: 'An approximation; replace it with a measurement before deciding on it' },
   hypothesis: { ja: '検証前の仮説（AI の提案を含む）', en: 'A hypothesis not yet tested (includes AI proposals)' },
-  toConfirm: { ja: '出典がない・仮評価のため、確認が必要', en: 'No source or a provisional rating; must be confirmed' },
+  toConfirm: { ja: '人の記入・承認や出典の登録はある場合も、根拠との照合が必要', en: 'Check against the evidence even if entered, approved, or linked to a source' },
 };
 
 /** Marks an item the data cannot fill (the same marker as the requirements definition). */
@@ -52,7 +53,7 @@ export interface DocDef {
 }
 
 export const DOC_DEFS: Record<DocId, DocDef> = {
-  executiveSummary: { id: 'executiveSummary', layer: 'decision', steps: ['deliverable'], title: { ja: 'エグゼクティブサマリー', en: 'Executive Summary' }, question: { ja: '誰が、何を、いつ決めるか。何に投資し、何をしないか', en: 'Who decides what, and when? What to invest in and what not' } },
+  executiveSummary: { id: 'executiveSummary', layer: 'decision', steps: ['deliverable'], title: { ja: '判断の要点（エグゼクティブサマリー）', en: 'Executive Summary' }, question: { ja: '誰が、何を、いつ決めるか。何に投資し、何をしないか', en: 'Who decides what, and when? What to invest in and what not' } },
   scopeMethod: { id: 'scopeMethod', layer: 'fact', steps: ['asis'], title: { ja: '分析範囲と方法', en: 'Analysis Scope and Methodology' }, question: { ja: '何を、どの範囲で、どの証拠と手法で分析したか', en: 'What was analysed, within which scope, on which evidence and with which methods' } },
   processInventory: { id: 'processInventory', layer: 'fact', steps: ['asis'], title: { ja: '業務プロセス一覧（Business Process Inventory）', en: 'Business Process Inventory' }, question: { ja: 'どの業務がどこにあり、誰が実行し、どれだけの量・コスト・リスクがあるか', en: 'Which work exists where, who does it, and how much volume, cost and risk it carries' } },
   asIsPerformance: { id: 'asIsPerformance', layer: 'fact', steps: ['asis'], title: { ja: '現状プロセスとパフォーマンス分析', en: 'As-Is Process and Performance Analysis' }, question: { ja: 'どの工程が、どれだけ遅く・高く・手戻りしているか', en: 'Which steps are slow, costly or reworked, and by how much' } },
@@ -217,6 +218,8 @@ export interface AnalysisPackage {
   generatedAt: string;
   asOf: string;
   aiIncluded: boolean;
+  decision: DecisionReview;
+  prd?: { name: string; content: string };
   docs: PkgDoc[];
   trace: { entries: TraceEntry[]; head: string[]; rows: Cell[][]; breaks: number };
   quality: QualityCheck[];

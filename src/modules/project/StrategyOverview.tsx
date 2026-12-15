@@ -15,6 +15,7 @@ import { hrefFor, useRoute } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import { Panel } from '../../ui/Panel.tsx';
+import { PlainText } from '../../ui/PlainText.tsx';
 import { reasonKey, TokensInline } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { useAiSettings } from '../ai/settingsStore.ts';
@@ -27,7 +28,7 @@ import {
   availableAxes, checkOverviewDraft, itemNames, overviewBaseline, overviewContext, overviewPrompt, overviewProposalForDisplay, PATCHED_FIELDS, proposalEntities, recommendedAxis, requestLiveOverview, strategyMap,
   useOverview, validateOverviewProposal, type DraftConflict, type OverviewAxis, type OverviewDraft, type OverviewProposal, type StrategyDrafts,
 } from './overviewModel.ts';
-import { BriefBody } from './StepBriefPanel.tsx';
+import { BriefAnswer, BriefBody } from './StepBriefPanel.tsx';
 import { buildStepBrief } from './stepBrief.ts';
 import { stepDashboard } from './stepDashboard.ts';
 import { useKpiDrafts, useObjectiveDrafts, useProjUi } from './stores.ts';
@@ -341,6 +342,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
     } finally { if (alive.current) { setObjectiveBusy(false); setObjectiveProgress(null); } }
   };
   const briefs = useMemo(() => (analysis ? IMPROVEMENT_STEPS.map((s) => buildStepBrief(stepDashboard(s, ctx), ctx, lang, audience)) : []), [analysis, ctx, lang, audience]);
+  const homeBrief = briefs[IMPROVEMENT_STEPS.indexOf(step)];
   const linked = new Set(map.links.flatMap((l) => [l.source, l.target]));
   const confirmed = map.nodes.filter((n) => n.draft !== 'new');
   const draftCount = map.nodes.length - confirmed.length;
@@ -354,6 +356,15 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
   return (
     <>
       {/* The next task is shown once, in the to-do band above every screen (D-77). */}
+      {homeBrief && <Panel title={t('why.bottomLine')} testId="home-bottom-line" className="span-full">
+        <Badge appearance="outline" color={homeBrief.maturity === 'agreed' ? 'success' : 'warning'}>
+          {t(`proj.dash.brief.maturity.${homeBrief.maturity}`)}
+        </Badge>
+        <BriefAnswer text={homeBrief.answer} brief={homeBrief} className="step-brief-answer" />
+        {homeBrief.actions[0] && <p><strong>{t('ck.nextAction')}</strong> <PlainText text={homeBrief.actions[0]} /></p>}
+        {homeBrief.caveats[0] && <p className="muted"><strong>{t('proj.dash.brief.caveats')}:</strong> <PlainText text={homeBrief.caveats[0]} /></p>}
+        <a href={hrefFor('/step', { step })}>{t('ck.openDecision')}</a>
+      </Panel>}
       <Panel title={t('stg.map')} rationale="stg.mapWhy" testId="strategy-panel" className="span-full">
         <div className="strategy-controls">
           <label>{t('stg.axis')}<Select aria-label={t('stg.axis')} data-testid="strategy-axis" value={axis} onChange={(_, data) => set((v) => ({ ...v, axis: data.value as OverviewAxis }))}>
@@ -405,13 +416,16 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
       </Panel>
       {/* The ranking repeats the map's issue lane; on a step it would compete with the step's own priority order. */}
       {analysis && <Panel title={t('stg.issues')} testId="strategy-ranking" className="span-full">
-        <ol>{map.nodes.filter((n) => n.lane === 'issue').map((n) => {
-          const issue = ctx.pack.byId.get(n.ref)!;
-          return <li key={n.id} data-issue={n.ref} data-score={n.score ?? 'unknown'} className="strategy-ranking-row">
-            <EntityRef id={n.ref} /> — {t('stg.score')}: {n.score === null ? t('stg.unknown') : fmt.number(n.score)}
-            <p>{issue.description[lang]}</p><Evidence ids={issue.sourceIds.filter((id) => ctx.pack.byId.has(id))} />
-          </li>;
-        })}</ol>
+        <details data-testid="strategy-ranking-details">
+          <summary>{t('stg.details')}</summary>
+          <ol>{map.nodes.filter((n) => n.lane === 'issue').map((n) => {
+            const issue = ctx.pack.byId.get(n.ref)!;
+            return <li key={n.id} data-issue={n.ref} data-score={n.score ?? 'unknown'} className="strategy-ranking-row">
+              <EntityRef id={n.ref} /> — {t('stg.score')}: {n.score === null ? t('stg.unknown') : fmt.number(n.score)}
+              <p>{issue.description[lang]}</p><Evidence ids={issue.sourceIds.filter((id) => ctx.pack.byId.has(id))} />
+            </li>;
+          })}</ol>
+        </details>
       </Panel>}
       {draft && <Panel title={t('stg.draft')} testId="strategy-draft" className="span-full">
         <Badge appearance="tint" color="warning">{t('stg.draft')}</Badge>
@@ -443,7 +457,7 @@ export function StrategyOverview({ ctx: raw, step, analysis = false }: { ctx: Ch
         <p className="muted">{t('stg.analysisHint')}</p>
         {IMPROVEMENT_STEPS.map((s, i) => {
           const brief = briefs[i]!;
-          return <details key={s} open={s === step}>
+          return <details key={s}>
             <summary>{t(`proj.step.${s}`)} — {t(`proj.dash.brief.maturity.${brief.maturity}`)}</summary>
             <BriefBody content={brief} brief={brief} prefix={`strategy-brief-${s}`} />
           </details>;

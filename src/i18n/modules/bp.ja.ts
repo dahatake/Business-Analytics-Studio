@@ -18,6 +18,7 @@ export const bpJa = {
   'bp.ai.changed': '実行中に対象Projectまたは業務プロセスが変更されました。結果は保存していません。',
   'bp.measure.action': '社内記録から実測・推計を取得',
   'bp.measure.title': '作業者の時間配分（取得できた記録）',
+  'bp.measure.details': '時間配分の内訳と根拠を見る',
   'bp.measure.scope': '個人の集計です。組織の全工数や1件あたりの作業時間には転用していません。実測は実作業ログのみ、予定時間とメール／チャット1件＝2分は記録からの推計です。',
   'bp.measure.needProcess': '先に業務プロセスのドラフトを作成してください。',
   'bp.measure.notReady': '対象Projectと接続確認済みのWork IQが必要です。AI設定で社内データ接続を確認してください。',

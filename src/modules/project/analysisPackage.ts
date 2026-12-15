@@ -9,6 +9,9 @@ import { miningMismatches } from './analysisPackageBa.ts';
 import { readiness as logReadiness } from '../bizanalysis/mining.ts';
 import { adkarViews } from '../bizanalysis/insights.ts';
 import { isProvisional, makeKit, stepRoute, WHERE, type Kit, type PackageInput } from './analysisPackageKit.ts';
+import { buildDecisionReview, DECISION } from './decisionReview.ts';
+import { buildSolutionDoc, solutionDocMarkdown } from './solutionDocs.ts';
+import { FEASIBLE } from './solutionLadder.ts';
 import {
   AI_DOCS, CORE_DOCS, DOC_DEFS, type AnalysisPackage, type Bi, type Cell, type DocId, type PkgDoc, type PkgSection, type QualityCheck, type SelectionRow,
 } from './analysisPackageModel.ts';
@@ -38,10 +41,24 @@ export function buildAnalysisPackage(input: PackageInput): AnalysisPackage {
     sections: built.get(id)!, gaps: k.gaps.filter((g) => g.docId === id),
   }));
   const trace = traceMatrix(k);
+  const decision = buildDecisionReview(k.ctx, k.lang, input.audience, input.decisionState, input.whyChains);
+  const selected = decision.prd && k.get(decision.prd.id);
+  const prd = selected?.kind === 'solution' && decision.prd ? {
+    name: 'product-requirements.md',
+    content: [
+      `# ${L(DECISION.prd)} — ${k.text(selected.name)}`, '',
+      `> ${L(DECISION.prdDraft)}`, '',
+      `- ${L(DECISION.issue)}: ${decision.issue?.name ?? L(DECISION.unknown)}`,
+      `- ${L(DECISION.question)}: ${decision.fields.question || L(DECISION.unknown)}`,
+      `- ${L(DECISION.adoptedAt)}: ${decision.adoption?.date ?? L(DECISION.unknown)}`,
+      `- ${L(DECISION.reviewMeasure)}: ${decision.fields.reviewMeasure || L(DECISION.unknown)}`, '',
+      solutionDocMarkdown(buildSolutionDoc(selected, decision.prd, k.thread, k.ctx, k.lang), k.text(selected.name), k.lang),
+    ].join('\n'),
+  } : undefined;
   return {
     title: L({ ja: '業務分析ドキュメント（意思決定パッケージ）', en: 'Business analysis documents (decision package)' }),
     company: input.company, project: input.project, lang: input.lang, audience: input.audience, generatedAt: input.generatedAt, asOf: k.ctx.today,
-    aiIncluded, docs, trace, quality, selection: selectionTable(k, aiIncluded), gaps: docs.flatMap((d) => d.gaps),
+    aiIncluded, decision, ...(prd ? { prd } : {}), docs, trace, quality, selection: selectionTable(k, aiIncluded), gaps: docs.flatMap((d) => d.gaps),
   };
 }
 
@@ -67,8 +84,8 @@ function executiveSummary(k: Kit, quality: QualityCheck[], built: Map<DocId, Pkg
   const crux = k.ctx.deliverables.crux;
   const SITUATION: Record<string, Bi> = { startUp: { ja: '立ち上げ', en: 'Start-up' }, turnaround: { ja: '立て直し', en: 'Turnaround' }, acceleratedGrowth: { ja: '急成長', en: 'Accelerated growth' }, realignment: { ja: '再調整', en: 'Realignment' }, sustainingSuccess: { ja: '成功の維持', en: 'Sustaining success' } };
   const situation: PkgSection = { id: 'situation', title: L({ ja: '状況と核心', en: 'Situation and crux' }), blocks: [] };
-  if (sit) situation.blocks.push({ kind: 'para', text: `${L({ ja: '状況', en: 'Situation' })}: ${L(SITUATION[sit.type]!)} — ${sit.reason}`, evidence: sit.origin === 'human' ? 'fact' : 'hypothesis' });
-  if (crux) situation.blocks.push({ kind: 'para', text: `${L({ ja: '核心', en: 'Crux' })}: ${crux.name} — ${crux.reason}`, evidence: crux.origin === 'human' ? 'fact' : 'hypothesis' });
+  if (sit && k.internal) situation.blocks.push({ kind: 'para', text: `${L({ ja: '状況', en: 'Situation' })}: ${L(SITUATION[sit.type]!)} — ${sit.reason}`, evidence: sit.origin === 'human' ? 'toConfirm' : 'hypothesis' });
+  if (crux && k.internal) situation.blocks.push({ kind: 'para', text: `${L({ ja: '核心', en: 'Crux' })}: ${crux.name} — ${crux.reason}`, evidence: crux.origin === 'human' ? 'toConfirm' : 'hypothesis' });
   if (!sit || !crux) situation.blocks.push(k.gap(D, 'situation', { ja: '事業の状況（立ち上げ・立て直し・成長・再調整・維持）と核心', en: 'The business situation (start-up, turnaround, growth, realignment, sustaining) and the crux' }, 'steering', WHERE.qualify, stepRoute('asis'), 'asis'));
   const top = k.pursued.slice(0, 3);
   const findings: PkgSection = {
@@ -83,14 +100,32 @@ function executiveSummary(k: Kit, quality: QualityCheck[], built: Map<DocId, Pkg
     }] : [k.gap(D, 'findings', { ja: '追求する業務課題', en: 'Business issues to pursue' }, 'voc', WHERE.relations, '/relations', 'asis')],
   };
   const ladders = ladderRows(k.ctx).filter((r) => top.some((i) => i.id === r.issueId));
+  const first = top[0];
+  const firstOptionId = ladders.find((r) => r.issueId === first?.id)?.recommendedId;
+  const firstOption = k.solutions.find((s) => s.id === firstOptionId && (s.feasibility ?? 0) >= FEASIBLE);
+  const headline: PkgSection = {
+    id: 'headline',
+    title: L({ ja: 'まず押さえること', en: 'What matters first' }),
+    blocks: [{ kind: 'para', text: first
+      ? L({ ja: `今の評価で最優先の課題は「${k.text(first.name)}」です。`, en: `The current ranking puts “${k.text(first.name)}” first.` })
+      : L({ ja: '優先して取り組む課題はまだ特定できていません。', en: 'No priority issue has been identified yet.' }),
+    evidence: first && !isProvisional(first) ? 'calc' : 'toConfirm' }, {
+      kind: 'para',
+      text: firstOption
+        ? L({ ja: `まず「${k.text(firstOption.name)}」で課題を改善できるか確かめます。`, en: `First, check whether “${k.text(firstOption.name)}” can address it.` })
+        : first
+          ? L({ ja: '原因を確かめ、対応案を比べるところから始めます。', en: 'Start by checking the causes and comparing options.' })
+          : L({ ja: 'まず、現場の記録からどこに問題があるかを確かめます。', en: 'Start with work records to see where problems occur.' }),
+    }],
+  };
   const recs = ladders.flatMap((r) => {
-    const s = r.recommendedId ? k.solutions.find((x) => x.id === r.recommendedId) : undefined;
+    const s = r.recommendedId ? k.solutions.find((x) => x.id === r.recommendedId && (x.feasibility ?? 0) >= FEASIBLE) : undefined;
     if (!s) return [];
     const pb = paybackYears(s, k.inits);
     return [{ text: L({ ja: `${k.ids.get('ISS', r.issueId)} → ${k.ids.get('SOL', s.id)} ${k.text(s.name)}（${rungLabel(k, s.rung)}${pb !== null && Number.isFinite(pb) ? `、回収 ${k.fmt.number(pb)} 年` : ''}）`, en: `${k.ids.get('ISS', r.issueId)} → ${k.ids.get('SOL', s.id)} ${k.text(s.name)} (${rungLabel(k, s.rung)}${pb !== null && Number.isFinite(pb) ? `, payback ${k.fmt.number(pb)} y` : ''})` }), evidence: k.ev(s) }];
   });
   const recommendation: PkgSection = {
-    id: 'recommendation', title: L({ ja: '推奨（選ぶ順序で最も前の実現できる案）', en: 'Recommendation (earliest feasible option in the selection order)' }),
+    id: 'recommendation', title: L({ ja: '先に確かめる案（検討順と実現性の評価）', en: 'Option to test first (selection order and assessed feasibility)' }),
     blocks: recs.length ? [{ kind: 'list', items: recs }] : [k.gap(D, 'recommendation', { ja: '上位の課題ごとの、実現性 3 以上の施策の候補', en: 'Initiative candidates with feasibility 3+ for the top issues' }, 'comms', WHERE.solution, stepRoute('solution'), 'solution')],
   };
   const priced = k.solutions.filter((s) => s.costJpy !== undefined && s.annualBenefitJpy !== undefined);
@@ -99,8 +134,7 @@ function executiveSummary(k: Kit, quality: QualityCheck[], built: Map<DocId, Pkg
     id: 'investment', title: L({ ja: '投資・効果と文書の品質', en: 'Investment, benefit and document quality' }),
     blocks: [{
       kind: 'stats', items: [
-        { label: L({ ja: '投資額（判明分）', en: 'Investment (known)' }), value: priced.length ? k.fmt.yen(priced.reduce((a, s) => a + s.costJpy!, 0)) : '—', evidence: 'calc' },
-        { label: L({ ja: '年間効果（判明分）', en: 'Annual benefit (known)' }), value: priced.length ? k.fmt.yen(priced.reduce((a, s) => a + s.annualBenefitJpy!, 0)) : '—', evidence: 'calc' },
+        { label: L({ ja: '費用・効果が登録された候補', en: 'Options with cost and benefit entered' }), value: String(priced.length), evidence: 'calc' },
         { label: L({ ja: '費用・効果が未確認の施策', en: 'Initiatives without cost/benefit' }), value: String(k.solutions.length - priced.length), evidence: 'calc' },
         { label: L({ ja: '品質基準を満たした項目', en: 'Quality criteria met' }), value: `${okChecks}/${quality.length}`, evidence: 'calc' },
       ],
@@ -113,7 +147,7 @@ function executiveSummary(k: Kit, quality: QualityCheck[], built: Map<DocId, Pkg
       rows: [...built].filter(([id]) => id !== 'executiveSummary').map(([id]) => [L(DOC_DEFS[id].title), String(k.gaps.filter((g) => g.docId === id).length)]),
     }],
   };
-  return [decisions, situation, findings, recommendation, investment, openItems];
+  return [headline, decisions, situation, findings, recommendation, investment, openItems];
 }
 
 /* ---------- Traceability (report §6) ---------- */
@@ -153,7 +187,7 @@ function qualityChecks(k: Kit): QualityCheck[] {
   const add = (group: QualityCheck['group'], id: string, ok: boolean, title: Bi, detail: string) => out.push({ id, group, ok, title: L(title), detail });
   const ratio = (n: number, d: number) => `${n}/${d}`;
   const core = [...k.issues, ...k.causes, ...k.solutions, ...k.packKpis];
-  const sourced = core.filter((e) => k.ev(e) !== 'toConfirm').length;
+  const sourced = core.filter(k.hasSource).length;
   add('factuality', 'sourced', core.length > 0 && sourced === core.length, { ja: '一次資料の出典がある', en: 'Primary sources are cited' }, L({ ja: `出典のある課題・原因・施策・KPI: ${ratio(sourced, core.length)}`, en: `Issues, causes, initiatives and KPIs with a source: ${ratio(sourced, core.length)}` }));
   const provisional = k.issues.filter(isProvisional).length;
   const hypotheses = core.filter((e) => k.ev(e) === 'hypothesis').length;

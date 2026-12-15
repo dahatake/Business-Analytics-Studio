@@ -331,6 +331,7 @@ body { font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino S
 .rail { position: sticky; top: var(--chrome-h, 130px); align-self: start; height: calc(100vh - var(--chrome-h, 130px)); padding: 12px 8px; border-right: 1px solid var(--colorNeutralStroke2); }
 .rail { overflow-y: auto; }
 .rail ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.rail-disclosure { display: flex; flex-direction: column; gap: 2px; }
 .rail-group + .rail-group { margin-top: 10px; }
 .rail-group-title { margin: 0 0 4px; padding: 0 12px; font-size: var(--fontSizeBase100); font-weight: var(--fontWeightSemibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--colorNeutralForeground3); }
 .rail-link { min-height: 36px; }
@@ -708,6 +709,7 @@ html.has-fullscreen-panel, html.has-fullscreen-panel body { overflow: hidden; }
   .rail-group-title { display: none; }
   .rail-head { display: none; }
   .rail ul { display: flex; gap: 4px; }
+  .rail-disclosure { flex-direction: row; align-items: flex-start; }
   .rail-link { white-space: nowrap; padding: 8px 10px; }
   .rail-link[aria-current='page']::before { left: 10px; right: 10px; top: auto; bottom: 0; width: auto; height: 3px; }
   .screen, .grid-2 { grid-template-columns: minmax(0, 1fr); }
@@ -746,3 +748,7 @@ html.has-fullscreen-panel, html.has-fullscreen-panel body { overflow: hidden; }
   margin: 10vh auto;
   padding: 24px;
 }
+
+/* FR-407: specialist terms follow the plain words, one size smaller. */
+.term-note { font-size: .86em; color: var(--colorNeutralForeground2); font-weight: var(--fontWeightRegular); }
+.why-link { margin-left: 6px; font-size: var(--fontSizeBase200); white-space: nowrap; }

@@ -8,25 +8,11 @@
   border-radius: var(--borderRadiusMedium); background: var(--colorNeutralBackground3); color: var(--colorNeutralForeground2);
   font-size: var(--fontSizeBase200); font-weight: var(--fontWeightSemibold); vertical-align: middle;
 }
-.ck-summary-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(280px, 5fr); gap: var(--spacingHorizontalXXL); align-items: start; }
 .ck-summary-meta { display: flex; flex-wrap: wrap; gap: var(--spacingHorizontalS); margin-bottom: var(--spacingVerticalS); }
 .ck-answer { margin: 0 0 var(--spacingVerticalS); font-size: var(--fontSizeBase400); line-height: var(--lineHeightBase400); font-weight: var(--fontWeightSemibold); }
 .ck-findings { margin: 0; padding-inline-start: 20px; display: grid; gap: var(--spacingVerticalXS); }
-.ck-next { margin: var(--spacingVerticalS) 0 0; }
-
-.ck-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--spacingHorizontalM); grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ck-card {
-  display: grid; gap: var(--spacingVerticalXXS); padding: var(--spacingVerticalM) var(--spacingHorizontalL);
-  border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge);
-  background: var(--colorNeutralBackground1); box-shadow: var(--shadow4); min-width: 0;
-}
-.ck-card-label { font-size: var(--fontSizeBase200); line-height: var(--lineHeightBase200); color: var(--colorNeutralForeground2); }
-.ck-card-value {
-  font-size: var(--fontSizeHero700); line-height: var(--lineHeightHero700); font-weight: var(--fontWeightSemibold);
-  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
-}
-.ck-card-value:not(:only-child) { font-size: var(--fontSizeBase500); line-height: var(--lineHeightBase500); }
-.ck-card-sub { font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground3); }
+.ck-work-result { display: block; color: var(--colorNeutralForeground2); }
+.ck-artifact-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 
 .ck-hero { border-top: 3px solid var(--colorBrandStroke1); }
 .ck-lead { margin: 0 0 var(--spacingVerticalM); }
@@ -98,7 +84,7 @@
 .ck-preview { max-height: 420px; overflow: auto; white-space: pre-wrap; font-family: var(--fontFamilyMonospace); font-size: var(--fontSizeBase200); padding: var(--spacingVerticalS); background: var(--colorNeutralBackground2); border-radius: var(--borderRadiusMedium); }
 
 @media (max-width: 1023px) {
-  .ck-summary-grid, .ck-wi { grid-template-columns: minmax(0, 1fr); }
+  .ck-wi { grid-template-columns: minmax(0, 1fr); }
   .ck-rank-row { grid-template-columns: 2.5em minmax(0, 1fr) 3.5em 5.5em; }
   .ck-rank-row .ck-rank-track, .ck-rank-row .ck-rank-tags { grid-column: 2 / -1; }
   .ck-rank-row.is-sens, .ck-rank-row.is-gantt { grid-template-columns: minmax(0, 1fr); }

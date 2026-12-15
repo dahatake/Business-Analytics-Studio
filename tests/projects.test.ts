@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { closesCycle, createScopedStore, MAX_PROJECTS_PER_COMPANY, onProjectDeleted, scopedKey, useProjects } from '../src/state/projects.ts';
+import { closesCycle, companiesForTarget, createScopedStore, MAX_PROJECTS_PER_COMPANY, onProjectDeleted, scopedKey, useProjects } from '../src/state/projects.ts';
 import { UndoStack } from '../src/state/history.ts';
 
 describe('companies and projects (FR-137〜139)', () => {
@@ -17,6 +17,29 @@ describe('companies and projects (FR-137〜139)', () => {
     for (let i = 0; i < MAX_PROJECTS_PER_COMPANY; i++) expect(useProjects.getState().addProject(c.id, `P${i}`).ok).toBe(true);
     expect(useProjects.getState().addProject(c.id, 'one more')).toEqual({ ok: false, reason: 'limit' });
     expect(useProjects.getState().addProject('nope', 'x')).toEqual({ ok: false, reason: 'noCompany' });
+  });
+
+  it('scopes company listings by ownership, without substituting other companies for missing targets', () => {
+    const s = useProjects.getState();
+    const a = s.addCompany('Microsoft Corporation');
+    const b = s.addCompany('Other company');
+    const empty = s.addCompany('Empty company');
+    if (!a.ok || !b.ok || !empty.ok) throw new Error();
+    const one = s.addProject(a.id, 'Same project name');
+    const two = s.addProject(b.id, 'Same project name');
+    if (!one.ok || !two.ok) throw new Error();
+    const all = useProjects.getState().companies;
+
+    s.setTarget({ kind: 'project', projectId: one.id });
+    expect(companiesForTarget(useProjects.getState()).map((c) => c.id)).toEqual([a.id]);
+    s.setTarget({ kind: 'project', projectId: two.id });
+    expect(companiesForTarget(useProjects.getState()).map((c) => c.id)).toEqual([b.id]);
+    s.setTarget({ kind: 'project', projectId: 'missing' });
+    expect(companiesForTarget(useProjects.getState())).toEqual([]);
+    s.setTarget({ kind: 'demo' });
+    expect(companiesForTarget(useProjects.getState())).toEqual(all);
+    expect(useProjects.getState().projects).toHaveLength(2);
+    expect(useProjects.getState().projects.filter((p) => p.companyId === empty.id)).toEqual([]);
   });
 
   it('keeps project data isolated and deletes it with the project (G-007: zero mixing)', () => {

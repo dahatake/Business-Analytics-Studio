@@ -1,55 +1,43 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Badge, Button, Field, Slider } from '@fluentui/react-components';
 import { ArrowReset20Regular } from '@fluentui/react-icons';
-import { useI18n, type MessageKey } from '../../i18n/index.ts';
-import type { ImprovementStep } from '../../state/projects.ts';
-import { hrefFor, replaceQuery } from '../../state/router.ts';
+import { useI18n } from '../../i18n/index.ts';
+import { hrefFor, replaceQuery, revisitRouteTarget } from '../../state/router.ts';
 import type { Audience } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { Panel } from '../../ui/Panel.tsx';
 import { PlainText } from '../../ui/PlainText.tsx';
-import { unresolvedApprovals, type AppCheckContext } from './deliverables.ts';
+import { criterionMet, resultKey, type AppCheckContext } from './deliverables.ts';
 import { stepBriefContext } from './overviewModel.ts';
 import { buildStepBrief } from './stepBrief.ts';
-import { BriefAnswer } from './StepBriefPanel.tsx';
-import { ChartFigure, GapChart, KpiQualityChart, PaybackChart, PriorityMatrix, RangeChart, type NameOf } from './stepCharts.tsx';
+import { BriefAnswer, StepBriefPanel } from './StepBriefPanel.tsx';
+import { ChartFigure, type NameOf } from './stepCharts.tsx';
 import { stepDashboard, type StepDashboard } from './stepDashboard.ts';
-import { usePaybackLimit } from './deliverablesUi.tsx';
+import { todoInputHref, todoLabel, usePaybackLimit } from './deliverablesUi.tsx';
 import { SimulationLink } from './SimulationLink.tsx';
 import { solutionCandidates } from './whatIf.ts';
 import { BASE_KPI_LEVER, kpiWhatIf, type KpiLever } from './kpiWhatIf.ts';
 import { ActionPlanPanel, SolutionActionsPanel } from './ActionPlanPanel.tsx';
-import { SolutionLadderPanel } from './SolutionLadderPanel.tsx';
-import { normalizeActionPlan, useActionPlan } from './cockpitStore.ts';
+import { StepArtifact } from './StepArtifact.tsx';
 import './cockpit.css';
 
 type Visible = (id: string) => boolean;
 
-interface Card { id: string; label: string; value: string; sub?: string }
+const FIGURE_CHECKS: Record<StepDashboard['step'], readonly string[]> = {
+  asis: ['define-sources', 'asis-qualify'],
+  tobe: ['uc-top-issue'],
+  kpi: ['kpi-valid', 'kpi-deadline', 'kpi-direction', 'kpi-okr'],
+  solution: ['sol-type', 'sol-contribution'],
+  deliverable: ['plan-coverage', 'plan-schedule', 'plan-owner'],
+};
 
-function KpiCards({ cards }: { cards: Card[] }) {
-  return (
-    <ul className="ck-cards" data-testid="ck-cards">
-      {cards.map((c) => (
-        <li key={c.id} className="ck-card" data-testid={`ck-card-${c.id}`}>
-          <span className="ck-card-label">{c.label}</span>
-          <span className="ck-card-value">{c.value}</span>
-          {c.sub && <span className="ck-card-sub">{c.sub}</span>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Answer first (Minto): the governing thought, at most three supporting points and the next action; figures from the ledger. */
-function CockpitSummary({ d, ctx, audience, cards }: { d: StepDashboard; ctx: AppCheckContext; audience: Audience; cards: Card[] }) {
+function CockpitSummary({ d, ctx, audience }: { d: StepDashboard; ctx: AppCheckContext; audience: Audience }) {
   const { t, lang } = useI18n();
   const briefCtx = useMemo(() => stepBriefContext(ctx, audience), [ctx, audience]);
   const brief = useMemo(() => buildStepBrief(audience === 'external' ? stepDashboard(d.step, briefCtx) : d, briefCtx, lang, audience), [d, briefCtx, lang, audience]);
   return (
     <Panel title={t('ck.summary')} testId="ck-summary" className="span-full ck-summary" rationale="ck.summaryWhy">
       <p className="ck-question" data-testid="ck-question"><span className="ck-question-label">{t('ck.questionLabel')}</span>{t(`ck.q.${d.step}`)}</p>
-      <div className="ck-summary-grid">
         <div>
           <div className="ck-summary-meta">
             <Badge appearance="tint" color="informative">{t('ck.ruleBased', { n: brief.facts.length })}</Badge>
@@ -58,16 +46,13 @@ function CockpitSummary({ d, ctx, audience, cards }: { d: StepDashboard; ctx: Ap
             </Badge>
           </div>
           <BriefAnswer text={brief.answer} brief={brief} className="ck-answer" testId="ck-answer" />
-          {brief.actions[0] && <p className="ck-next"><strong>{t('ck.nextAction')}</strong> <PlainText text={brief.actions[0]} /></p>}
-          {brief.caveats[0] && <p className="muted"><strong>{t('proj.dash.brief.caveats')}:</strong> <PlainText text={brief.caveats[0]} /></p>}
-          {brief.findings.length > 0 && (
+          {(brief.findings.length > 0 || brief.caveats[0]) && (
             <details className="step-brief-more" data-testid="ck-findings-details">
               <summary>{t('proj.dash.brief.findings')}</summary>
-              <ol className="ck-findings" data-testid="ck-findings">{brief.findings.slice(0, 3).map((f, i) => <li key={i}><PlainText text={f} /></li>)}</ol>
+              {brief.findings.length > 0 && <ol className="ck-findings" data-testid="ck-findings">{brief.findings.slice(0, 3).map((f, i) => <li key={i}><PlainText text={f} /></li>)}</ol>}
+              {brief.caveats[0] && <p className="muted"><strong>{t('proj.dash.brief.caveats')}:</strong> <PlainText text={brief.caveats[0]} /></p>}
             </details>
           )}
-        </div>
-        <KpiCards cards={cards} />
       </div>
     </Panel>
   );
@@ -201,101 +186,48 @@ export function KpiWhatIfPanel({ ctx, nameOf, lever, setLever }: { ctx: AppCheck
   );
 }
 
-function PrimaryData({ step, d, ctx, nameOf }: { step: ImprovementStep; d: StepDashboard; ctx: AppCheckContext; nameOf: NameOf }) {
-  const { t } = useI18n();
-  const limit = usePaybackLimit();
-  const det = d.detail;
-  const asis = step === 'tobe' ? stepDashboard('asis', ctx).detail : null;
-  let body = null;
-  if (det.step === 'asis') body = <PriorityMatrix issues={det.issues} nameOf={nameOf} />;
-  else if (det.step === 'tobe' && asis?.step === 'asis') body = <GapChart kpis={asis.kpis} nameOf={nameOf} />;
-  else if (det.step === 'kpi') body = <KpiQualityChart kpis={det.kpis} />;
-  else if (det.step === 'solution') body = det.sims.length ? <RangeChart sims={det.sims} /> : <PaybackChart rows={det.solutions} limit={limit} nameOf={nameOf} />;
-  if (!body) return null;
-  return (
-    <Panel title={t('ck.data')} rationale={`ck.dataWhy.${step}` as MessageKey} testId="ck-data" className="span-full">
-      {body}
-      <p className="muted ck-small">
-        {t('ck.dataMore')}{' '}
-        <a href={hrefFor('/step', { step, view: 'details' })} onClick={(e) => { e.preventDefault(); replaceQuery({ view: 'details' }); }} data-testid="ck-details-link">{t('ck.toDetails')}</a>
-      </p>
-    </Panel>
-  );
-}
-
-function useCards(d: StepDashboard, visible: Visible, nameOf: NameOf): Card[] {
-  const { t, fmt } = useI18n();
-  const rawPlan = useActionPlan((s) => s.value);
-  const plan = useMemo(() => normalizeActionPlan(rawPlan), [rawPlan]);
-  const unresolved = unresolvedApprovals(d.results).length;
-  const progress: Card = { id: 'progress', label: t('ck.card.progress'), value: t('ck.card.ofN', { n: d.progress.done, total: d.progress.total }), sub: unresolved ? t('dlv.taskCompletion.unresolvedCount', { n: unresolved }) : t(d.progress.complete ? 'ck.card.complete' : 'ck.card.open') };
-  const det = d.detail;
-  if (det.step === 'asis') {
-    const issues = det.issues.filter((i) => visible(i.id));
-    const top = issues[0];
-    return [
-      { id: 'issues', label: t('ck.card.issues'), value: fmt.integer(issues.length) },
-      { id: 'top', label: t('ck.card.top'), value: top ? nameOf(top.id) : '—', ...(top ? { sub: t('ck.card.score', { n: top.score }) } : {}) },
-      { id: 'evidence', label: t('ck.card.evidence'), value: issues.length ? fmt.percent(issues.filter((i) => i.sourced).length / issues.length) : '—' },
-      progress,
-    ];
-  }
-  if (det.step === 'tobe') {
-    const covered = det.topIssues.slice(0, 3).filter((i) => i.useCaseIds.length > 0).length;
-    return [
-      { id: 'covered', label: t('ck.card.covered'), value: t('ck.card.ofN', { n: covered, total: Math.min(3, det.topIssues.length) }) },
-      { id: 'useCases', label: t('ck.card.useCases'), value: fmt.integer(det.useCases.length) },
-      { id: 'proposed', label: t('ck.card.proposed'), value: fmt.integer(det.proposed.kpis.length + det.proposed.okrs.length) },
-      progress,
-    ];
-  }
-  if (det.step === 'kpi') {
-    return [
-      { id: 'kpis', label: t('ck.card.kpis'), value: fmt.integer(det.kpis.length) },
-      { id: 'valid', label: t('ck.card.valid'), value: det.kpis.length ? fmt.percent(det.kpis.filter((k) => k.valid).length / det.kpis.length) : '—' },
-      { id: 'inOkr', label: t('ck.card.inOkr'), value: det.kpis.length ? fmt.percent(det.kpis.filter((k) => k.inOkr).length / det.kpis.length) : '—' },
-      progress,
-    ];
-  }
-  if (det.step === 'solution') {
-    const sols = det.solutions.filter((s) => visible(s.id));
-    const sum = (f: (s: (typeof sols)[number]) => number | undefined) => { const xs = sols.map(f).filter((x): x is number => x !== undefined); return xs.length ? xs.reduce((a, b) => a + b, 0) : undefined; };
-    return [
-      { id: 'solutions', label: t('ck.card.solutions'), value: fmt.integer(sols.length) },
-      { id: 'benefit', label: t('ck.card.benefit'), value: fmt.yenCompact(sum((s) => s.annualBenefitJpy)) },
-      { id: 'cost', label: t('ck.card.cost'), value: fmt.yenCompact(sum((s) => s.costJpy)) },
-      progress,
-    ];
-  }
-  const sols = det.solutions.filter((s) => visible(s.id));
-  const saved = Object.keys(plan.saved).filter((id) => sols.some((s) => s.id === id)).length;
-  return [
-    { id: 'solutions', label: t('ck.card.solutions'), value: fmt.integer(sols.length) },
-    { id: 'planned', label: t('ck.card.planned'), value: plan.selected ? fmt.integer(plan.selected.filter((id) => sols.some((s) => s.id === id)).length) : t('ck.card.auto') },
-    { id: 'docs', label: t('ck.card.docs'), value: fmt.integer(saved) },
-    progress,
-  ];
-}
-
-/** FR-378: the decision view of a step — the question, the answer, the minimum data, and the what-if. */
-export function StepCockpit({ step, d, ctx, audience, visible, nameOf }: {
-  step: ImprovementStep; d: StepDashboard; ctx: AppCheckContext; audience: Audience; visible: Visible; nameOf: NameOf;
+export function StepCockpit({ d, ctx, audience, visible, nameOf, figure, optionTools }: {
+  d: StepDashboard; ctx: AppCheckContext; audience: Audience; visible: Visible; nameOf: NameOf; figure: ReactNode; optionTools?: ReactNode;
 }) {
   const { t } = useI18n();
-  const cards = useCards(d, visible, nameOf);
-  const solutions = useMemo(() => (step === 'solution' || step === 'deliverable' ? solutionCandidates(ctx, visible) : []), [step, ctx, visible]);
+  const { step } = d;
+  const checks = d.results.filter((r) => FIGURE_CHECKS[step].includes(r.todo.id));
+  const check = checks.find((r) => !criterionMet(r)) ?? checks[0];
+  const limit = usePaybackLimit();
+  const solutions = useMemo(() => step === 'deliverable' ? solutionCandidates(ctx, visible) : [], [step, ctx, visible]);
   return (
     <>
-      <CockpitSummary d={d} ctx={ctx} audience={audience} cards={cards} />
-      <div className="span-full"><Button as="a" appearance="secondary" href={hrefFor('/decision')}>{t('nav.decision')}</Button></div>
-      {d.detail.step === 'solution' && <SolutionLadderPanel rows={d.detail.ladder} visible={visible} />}
-      {step === 'deliverable' ? <SolutionActionsPanel ctx={ctx} visible={visible} nameOf={nameOf} cands={solutions} /> : <PrimaryData step={step} d={d} ctx={ctx} nameOf={nameOf} />}
-      <SimulationLink step={step} />
+      <CockpitSummary d={d} ctx={ctx} audience={audience} />
+      <div className="span-full" data-testid="ck-data">{figure}</div>
+      <Panel title={t('ck.work.title')} testId="ck-work" className="span-full">
+        <p><PlainText text={t(`ck.work.focus.${step}`)} /></p>
+        {audience === 'internal' && check && (
+          <p>
+            <strong>{t('ck.work.check')}</strong>{' '}
+            <a href={todoInputHref(check)} onClick={revisitRouteTarget} data-testid="ck-next-input">
+              <PlainText text={todoLabel(t, check.todo.id, limit)} />
+            </a>
+            {check.outcome && !criterionMet(check) && <small className="ck-work-result"><PlainText text={t(resultKey(check.outcome.code), check.outcome.vars)} /></small>}
+          </p>
+        )}
+        {audience === 'internal' && <StepBriefPanel d={d} ctx={ctx} audience={audience} insight />}
+        <div className="ck-actions">
+          <Button as="a" href={hrefFor('/step', { step, view: 'details' })} onClick={(e) => { e.preventDefault(); replaceQuery({ view: 'details' }); }} data-testid="ck-details-link">{t('ck.work.gaps')}</Button>
+          <Button as="a" href={hrefFor('/decision')}>{t('nav.decision')}</Button>
+        </div>
+      </Panel>
+      {audience === 'internal' && <StepArtifact step={step} ctx={ctx} />}
+      {optionTools}
       {step === 'deliverable' && (
-        <>
-          <ActionPlanPanel ctx={ctx} visible={visible} nameOf={nameOf} cands={solutions} />
-        </>
+        <details className="span-full step-dash-disclosure" data-testid="ck-plan-tools">
+          <summary>{t('ck.work.planTools')}</summary>
+          <div className="step-dash-disclosure-body">
+            <SolutionActionsPanel ctx={ctx} visible={visible} nameOf={nameOf} cands={solutions} />
+            <ActionPlanPanel ctx={ctx} visible={visible} nameOf={nameOf} cands={solutions} />
+          </div>
+        </details>
       )}
+      <SimulationLink step={step} />
     </>
   );
 }

@@ -33,11 +33,12 @@ function Candidate({ c, recommended }: { c: LadderCandidateRow; recommended: boo
  * seven rungs, so "eliminate the work" is read first and a later rung is visibly a fallback. Every candidate shows its
  * feasibility; ★ marks the earliest rung that is feasible enough.
  */
-export function SolutionLadderPanel({ rows, visible }: { rows: LadderRow[]; visible: Visible }) {
+export function SolutionLadderPanel({ rows, visible, maxItems }: { rows: LadderRow[]; visible: Visible; maxItems?: number | undefined }) {
   const { t, fmt } = useI18n();
   const audience = useSettings((s) => s.audience);
   const openBatchDraft = useProjTransient((s) => s.openBatchDraft);
   const shown = rows.filter((r) => visible(r.issueId));
+  const display = maxItems === undefined ? shown : shown.slice(0, maxItems);
   const withUnclassified = shown.some((r) => r.candidates.some((c) => !c.rung && visible(c.id)));
   const cols: Column[] = withUnclassified ? [...RUNGS, 'unclassified'] : [...RUNGS];
   const eliminate = shown.flatMap((r) => r.candidates.filter((c) => c.rung === 'eliminate' && visible(c.id)));
@@ -51,7 +52,7 @@ export function SolutionLadderPanel({ rows, visible }: { rows: LadderRow[]; visi
   return (
     <Panel
       title={t('sol.ladder.panel.title')} rationale="sol.ladder.panel.why" testId="ck-ladder" id="sol-ladder-panel" className="span-full"
-      actions={audience === 'internal' && open
+      actions={audience === 'internal' && open && maxItems === undefined
         ? <Button size="small" appearance="primary" icon={<Sparkle20Regular />} onClick={openBatchDraft} data-testid="ladder-draft">{t('sol.ladder.panel.action')}</Button>
         : undefined}
     >
@@ -59,6 +60,7 @@ export function SolutionLadderPanel({ rows, visible }: { rows: LadderRow[]; visi
       {shown.length === 0 ? <p className="muted" data-testid="ladder-empty">{t('sol.ladder.panel.empty')}</p> : (
         <>
           <p className="ladder-summary" data-testid="ladder-summary">{summary}</p>
+          {display.length < shown.length && <p className="muted">{t('ck.work.limited', { shown: display.length, total: shown.length })}</p>}
           <ScrollRegion label={t('sol.ladder.panel.title')}>
             <table className="data-table compact ladder-table">
               <thead><tr>
@@ -71,7 +73,7 @@ export function SolutionLadderPanel({ rows, visible }: { rows: LadderRow[]; visi
                 ))}
               </tr></thead>
               <tbody>
-                {shown.map((r) => {
+                {display.map((r) => {
                   const mine = r.candidates.filter((c) => visible(c.id));
                   return (
                     <tr key={r.issueId} data-testid={`ladder-row-${r.issueId}`} data-walked={r.walked}>

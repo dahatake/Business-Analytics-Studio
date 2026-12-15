@@ -117,6 +117,8 @@ test.describe('solution drafts and the software hand-off', () => {
   });
 
   test.describe('user solution proposals', () => {
+    const openProposal = (page: Page) => page.getByTestId('solution-group-proposal').locator('summary').first().click();
+
     async function prepare(page: Page) {
       await open(page, '/step?step=solution');
       await page.route('**/relay/status', (route) => route.fulfill({ json: {
@@ -127,6 +129,7 @@ test.describe('solution drafts and the software hand-off', () => {
         'bas.ai.settings': JSON.stringify({ state: { provider: 'foundry', liveEnabled: true, sendConsent: true, authMethod: 'apiKey' }, version: 1 }),
       });
       await page.reload();
+      await openProposal(page);
       await page.getByTestId('sol-proposal-add').click();
       const editor = page.locator('section[data-testid^="sol-proposal-sol-"]');
       await editor.getByTestId('sol-proposal-name').fill('報告を統合する案');
@@ -198,6 +201,7 @@ test.describe('solution drafts and the software hand-off', () => {
       await expect(editor.getByRole('alert')).toContainText('保持しています');
       await expect(editor.getByTestId('sol-proposal-recommendation')).toHaveText(previous!);
       await page.reload();
+      await openProposal(page);
       await expect(editor.getByTestId('sol-proposal-description')).toHaveValue('入力した原文を残し、未確認の保存義務を先に確認する。');
       await expect(editor.getByTestId('sol-proposal-evaluation')).toBeVisible();
       await respond(page);
@@ -207,12 +211,14 @@ test.describe('solution drafts and the software hand-off', () => {
       deliverables.docs.asis = { problem: { text: '新たに確認された課題の範囲', author: 'human', updatedAt: new Date().toISOString() } };
       await seedDeviceData(page, { 'bas.scope.demo.proj.deliverables': JSON.stringify(deliverables) });
       await page.reload();
+      await openProposal(page);
       await expect(editor.getByTestId('sol-proposal-stale')).toBeVisible();
       await expect(editor.getByTestId('sol-proposal-adopt')).toBeDisabled();
     });
 
     test('localizes the input in English and does not expose proposals to external audiences', async ({ page }) => {
       await open(page, '/step?step=solution', { lang: 'en' });
+      await openProposal(page);
       await page.getByTestId('sol-proposal-add').click();
       await expect(page.getByTestId('sol-proposals')).toContainText('What if we tried this?');
       expect(await visibleTextExcludingOtherLang(page, 'en')).not.toMatch(JAPANESE);

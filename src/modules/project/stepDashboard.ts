@@ -77,6 +77,7 @@ export interface IssueRow {
   score: number;
   sourced: boolean;
   caused: boolean;
+  causeIds: string[];
   measured: boolean;
   /** The linked KPI furthest from its target: `remaining` = 1 − progress (1 = no progress yet). Absent without a comparable KPI. */
   gap?: { kpiId: string; remaining: number };
@@ -403,6 +404,7 @@ function asis(c: CheckContext): { tiles: DashTile[]; detail: StepDetail } {
   const solutions = entities(c, 'solution');
   const issues: IssueRow[] = ranked.map((i, n) => {
     const linked = issueKpis(c, i);
+    const causeIds = i.causeIds.filter((id) => isKind(c, id, 'cause'));
     const gap = worstGap(linked);
     const verdict = qualificationOf(c.deliverables, i.id)?.verdict;
     return {
@@ -412,7 +414,8 @@ function asis(c: CheckContext): { tiles: DashTile[]; detail: StepDetail } {
       feasibility: i.feasibility,
       score: priorityScore(i, DEFAULT_WEIGHTS),
       sourced: i.sourceIds.some((s) => isKind(c, s, 'source')),
-      caused: i.causeIds.some((s) => isKind(c, s, 'cause')),
+      caused: causeIds.length > 0,
+      causeIds,
       measured: linked.length > 0,
       ...(gap ? { gap } : {}),
       inProject: linked.some((k) => projectHasKpi(c.kpi.kpis, k)),

@@ -4,7 +4,8 @@ import { Badge, Button, Field, Input, MessageBar, MessageBarBody, Textarea } fro
 import { Add20Regular, ArrowDownload20Regular, ArrowUpload20Regular, BotSparkle20Regular, Delete20Regular, Edit20Regular, Open20Regular, Settings20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
-import { MAX_PROJECTS_PER_COMPANY, useProjects, type AddProjectResult, type Company, type Project, type ProjectRelation } from '../../state/projects.ts';
+import { MAX_PROJECTS_PER_COMPANY, useProjects, useWorkCompanies, type AddProjectResult, type Company, type Project, type ProjectRelation } from '../../state/projects.ts';
+import { useLaunch } from '../../state/launch.ts';
 import { hrefFor, navigate } from '../../state/router.ts';
 import { openAiSettings } from '../ai/uiStore.ts';
 import { BackToHome, ScrollRegion } from './common.tsx';
@@ -29,10 +30,11 @@ const generatePrefillFor = async (projectId: string) => (await import('./PackGen
 /** FR-137〜FR-139, FR-342: register companies, manage up to PARAM-031 projects each, export/import a Project pack with its ids. */
 export function ProjectsScreen() {
   const { t, fmt } = useI18n();
-  const companies = useProjects((s) => s.companies);
+  const companies = useWorkCompanies();
   const projects = useProjects((s) => s.projects);
   const relations = useProjects((s) => s.relations);
   const target = useProjects((s) => s.target);
+  const reopenLaunch = useLaunch((s) => s.reopen);
   const { addCompany, addProject, setTarget } = useProjects.getState();
   const [companyName, setCompanyName] = useState('');
   const [companyError, setCompanyError] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export function ProjectsScreen() {
     if (r.ok) {
       setCompanyName('');
       setCompanyError(null);
+      if (target.kind === 'project') reopenLaunch();
     } else setCompanyError(t(r.reason === 'emptyName' ? 'proj.err.required' : 'proj.err.duplicateCompany'));
   };
 

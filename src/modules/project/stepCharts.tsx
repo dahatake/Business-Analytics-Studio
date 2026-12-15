@@ -295,7 +295,7 @@ type Quality = (typeof QUALITY)[number];
 const qualityOf = (k: KpiRow): Record<Quality, boolean> => ({ valid: k.valid, gap: k.target !== k.baseline, ahead: k.ahead, inOkr: k.inOkr });
 
 export function KpiQualityChart({ kpis, maxItems }: { kpis: KpiRow[]; maxItems?: number }) {
-  const { t, lang } = useI18n();
+  const { t, lang, fmt } = useI18n();
   if (kpis.length === 0) return <p className="muted" data-testid="step-dash-chart-quality-empty">{t('proj.dash.chart.quality.empty')}</p>;
   const rows = kpis.map((k) => ({ k, q: qualityOf(k) }));
   const fails = (r: (typeof rows)[number]) => QUALITY.filter((c) => !r.q[c]).length;
@@ -304,6 +304,12 @@ export function KpiQualityChart({ kpis, maxItems }: { kpis: KpiRow[]; maxItems?:
   const ok = rows.filter((r) => QUALITY.every((c) => r.q[c])).length;
   const weakest = QUALITY.map((c) => ({ c, n: rows.filter((r) => !r.q[c]).length })).sort((a, b) => b.n - a.n)[0]!;
   const col = (c: Quality) => t(`proj.dash.chart.quality.${c}` as MessageKey);
+  const values = (k: KpiRow) => {
+    const data = { current: fmt.number(k.current), target: fmt.number(k.target), unit: loc(k.unit, lang) };
+    return Number.isFinite(day(k.deadline))
+      ? t('ck.work.kpiValues', { ...data, due: fmt.date(k.deadline) })
+      : t('ck.work.kpiWithoutDue', data);
+  };
   return (
     <ChartFigure
       id="quality"
@@ -318,7 +324,7 @@ export function KpiQualityChart({ kpis, maxItems }: { kpis: KpiRow[]; maxItems?:
           {QUALITY.map((c) => <span key={c} className="step-chart-heat-head">{col(c)}</span>)}
           {shown.map(({ k, q }) => (
             <div key={k.id} className="step-chart-heat-row" data-kpi={k.id}>
-              <span className="step-chart-label">{loc(k.name, lang)}</span>
+              <span className="step-chart-label">{loc(k.name, lang)}<small className="ck-work-result">{values(k)}</small></span>
               {QUALITY.map((c) => <span key={c} className={`step-chart-cell ${q[c] ? 'is-good' : 'is-bad'}`} data-check={c} data-ok={q[c]}>{q[c] ? OK : NG}</span>)}
             </div>
           ))}
@@ -328,12 +334,14 @@ export function KpiQualityChart({ kpis, maxItems }: { kpis: KpiRow[]; maxItems?:
         <table className="data-table compact">
           <thead><tr>
             <th scope="col">{t('proj.dash.col.kpi')}</th>
+            <th scope="col">{t('ck.work.kpiValuesColumn')}</th>
             {QUALITY.map((c) => <th key={c} scope="col">{col(c)}</th>)}
           </tr></thead>
           <tbody>
             {rows.map(({ k, q }) => (
               <tr key={k.id}>
                 <th scope="row">{loc(k.name, lang)}</th>
+                <td>{values(k)}</td>
                 {QUALITY.map((c) => <td key={c}><Glyph ok={q[c]} /> {t(q[c] ? 'proj.dash.ok' : 'proj.dash.ng')}</td>)}
               </tr>
             ))}
@@ -546,7 +554,9 @@ export function GanttChart({ rows, today, nameOf, maxItems }: { rows: Initiative
         <div className="step-chart-rows">
           {shown.map((r) => (
             <div key={r.id} className="step-chart-row" data-initiative={r.id} data-conflict={r.conflict}>
-              <span className="step-chart-label">{nameOf(r.id)}</span>
+              <span className="step-chart-label">{nameOf(r.id)}
+                <small className="ck-work-result">{r.ownerId ? nameOf(r.ownerId) : t('ck.work.noOwner')}</small>
+              </span>
               <span className="step-chart-track is-plain">
                 <span className={`step-chart-bar is-plan is-float${r.conflict ? ' is-conflict' : ''}`} style={{ left: x(day(r.start)), width: `calc(${x(day(r.end))} - ${x(day(r.start))})` }}>
                   <span className="step-chart-fill" style={{ width: pct(r.progress) }} />
@@ -562,6 +572,7 @@ export function GanttChart({ rows, today, nameOf, maxItems }: { rows: Initiative
         <table className="data-table compact">
           <thead><tr>
             <th scope="col">{t('proj.dash.col.initiative')}</th>
+            <th scope="col">{t('proj.dash.col.owner')}</th>
             <th scope="col">{t('proj.dash.col.period')}</th>
             <th scope="col" className="num">{t('proj.dash.col.progress')}</th>
             <th scope="col">{t('proj.dash.col.schedule')}</th>
@@ -570,6 +581,7 @@ export function GanttChart({ rows, today, nameOf, maxItems }: { rows: Initiative
             {sorted.map((r) => (
               <tr key={r.id}>
                 <th scope="row">{nameOf(r.id)}</th>
+                <td>{r.ownerId ? nameOf(r.ownerId) : t('ck.work.noOwner')}</td>
                 <td>{`${fmt.date(r.start)} – ${fmt.date(r.end)}`}</td>
                 <td className="num">{fmt.percent(r.progress)}</td>
                 <td><Glyph ok={!r.conflict} /> {t(r.conflict ? 'proj.dash.ng' : 'proj.dash.ok')}</td>

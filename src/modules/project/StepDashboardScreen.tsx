@@ -23,7 +23,7 @@ import { StepBriefPanel } from './StepBriefPanel.tsx';
 import { HandoffPanel } from './HandoffPanel.tsx';
 import { DecisionSupport, useDecisionReport } from './DecisionSupport.tsx';
 import { StrategyOverview } from './StrategyOverview.tsx';
-import { useOverview } from './overviewModel.ts';
+import { stepBriefContext, useOverview } from './overviewModel.ts';
 import { isSystemType, softwareNeed } from './strategy.ts';
 import { SoftwareNeedBadge } from './SoftwareNeed.tsx';
 import { KpiBasisNote, OriginBadge } from './StrategyPanels.tsx';
@@ -417,6 +417,16 @@ function TobeDetail({ d, visible, useCases, part }: { d: DetailOf<'tobe'>; visib
 
 function KpiDetail({ d, part }: { d: DetailOf<'kpi'>; part: 'quality' | 'tables' }) {
   const { t } = useI18n();
+  if (part === 'quality' && !d.kpis.length && d.okrs.length) {
+    const shown = d.okrs.slice(0, PRIMARY_ITEMS);
+    return (
+      <Panel title={t('ck.work.objectives')} testId="step-dash-quality" className="span-full">
+        <p className="muted">{t('ck.work.objectivesWithoutKpi')}</p>
+        {shown.length < d.okrs.length && <p className="muted">{t('ck.work.objectivesLimited', { shown: shown.length, total: d.okrs.length })}</p>}
+        <OkrTable rows={shown} label={t('ck.work.objectives')} />
+      </Panel>
+    );
+  }
   if (part === 'quality') return (
     <Panel title={t('proj.dash.chart.quality.panel')} testId="step-dash-quality" className="span-full">
       <KpiQualityChart kpis={d.kpis} maxItems={PRIMARY_ITEMS} />
@@ -654,7 +664,7 @@ function Group({ step, id, title, toCheck = 0, extra, children }: {
 }
 
 /** The one figure that answers the step's question, drawn with at most PRIMARY_ITEMS items. */
-function PrimaryFigure({ d, visible, nameOf, ctx }: { d: StepDetail; visible: Visible; nameOf: NameOf; ctx: CheckContext }) {
+function PrimaryFigure({ d, visible, nameOf, ctx, compact = false }: { d: StepDetail; visible: Visible; nameOf: NameOf; ctx: CheckContext; compact?: boolean }) {
   const { t, lang } = useI18n();
   switch (d.step) {
     case 'asis': return <AsisDetail d={d} visible={visible} nameOf={nameOf} ctx={ctx} part="matrix" />;
@@ -669,7 +679,7 @@ function PrimaryFigure({ d, visible, nameOf, ctx }: { d: StepDetail; visible: Vi
       );
     }
     case 'kpi': return <KpiDetail d={d} part="quality" />;
-    case 'solution': return <SolutionLadderPanel rows={d.ladder} visible={visible} />;
+    case 'solution': return <SolutionLadderPanel rows={d.ladder} visible={visible} maxItems={compact ? PRIMARY_ITEMS : undefined} />;
     case 'deliverable': return <DeliverableDetail d={d} visible={visible} nameOf={nameOf} today={ctx.today} useCases={ctx.useCases} part="gantt" />;
   }
 }
@@ -774,6 +784,8 @@ export function StepDashboardScreen() {
   const audience = useSettings((s) => s.audience);
   const overview = useOverview((s) => s.value);
   const d = useMemo(() => stepDashboard(step, ctx), [step, ctx]);
+  const viewCtx = useMemo(() => stepBriefContext(ctx, audience), [ctx, audience]);
+  const viewDashboard = useMemo(() => stepDashboard(step, viewCtx), [step, viewCtx]);
   const visible = useMemo<Visible>(() => (id) => {
     const e = ctx.pack.byId.get(id);
     return !e || !isHidden(e, audience);
@@ -795,7 +807,7 @@ export function StepDashboardScreen() {
     <div className="screen proj-screen step-dash" data-testid="step-dash" data-step={step} data-view={view}>
       <PageHeader
         title={t('proj.dash.title', { n, total: IMPROVEMENT_STEPS.length, step: t(`proj.step.${step}`) })}
-        subtitle={t(`dlv.${step}.purpose` as MessageKey)}
+        subtitle={view === 'decision' ? undefined : t(`dlv.${step}.purpose` as MessageKey)}
         actions={(
           <Button as="a" href={hrefFor('/deliverables', { step })} appearance="primary" icon={<DocumentText20Regular />} data-testid="step-dash-open">
             {t('dlv.band.open')}
@@ -807,8 +819,14 @@ export function StepDashboardScreen() {
         {step === 'tobe' && <Tab value="outcomes" data-testid="step-dash-view-outcomes">{t('ck.view.outcomes')}</Tab>}
         <Tab value="details" data-testid="step-dash-view-details">{t('ck.view.details')}</Tab>
       </TabList>
-      {step === 'solution' && view !== 'details' && <SolutionProposalPanel ctx={ctx} />}
-      {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? <StepCockpit step={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf} /> : (
+      {view === 'outcomes' ? <OutcomesWorkspace ctx={ctx} /> : view === 'decision' ? (
+        <StepCockpit key={step} d={d} ctx={ctx} audience={audience} visible={visible} nameOf={nameOf}
+          figure={<PrimaryFigure d={viewDashboard.detail} visible={visible} nameOf={nameOf} ctx={viewCtx} compact />}
+          optionTools={step === 'solution' && audience === 'internal' && (
+            <Group step={step} id="proposal" title="ck.work.proposalTools"><SolutionProposalPanel ctx={ctx} /></Group>
+          )}
+        />
+      ) : (
         // Keyed by step: each step opens with its groups closed.
         <Fragment key={step}>
           <StepBriefPanel d={d} ctx={ctx} audience={audience} compact />

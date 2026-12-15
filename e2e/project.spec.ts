@@ -31,7 +31,7 @@ async function createCompanyAndProjects(page: Page, company: string, projects: s
   await page.getByRole('button', { name: '登録', exact: true }).click();
   for (const p of projects) {
     await page.getByTestId(`proj-project-name-${company}`).fill(p);
-    await page.getByRole('button', { name: 'Project を作成' }).click();
+    await page.getByTestId(`proj-company-${company}`).getByRole('button', { name: 'Project を作成' }).click();
     await expect(page.getByRole('rowheader', { name: p })).toBeVisible();
   }
 }
@@ -172,6 +172,55 @@ test.describe('project module', () => {
     await expect(page.getByRole('heading', { name: '企業を登録する' })).toHaveCount(0);
     await chooseTarget(page, /^デモ/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('サンプル企業-デモ');
+  });
+
+  test('company work only lists its own projects, persists after reload, and preserves other companies', async ({ page }) => {
+    await go(page, '/projects');
+    await createCompanyAndProjects(page, '青空精機', ['Other company project']);
+    await createCompanyAndProjects(page, 'Microsoft Corporation', []);
+    const microsoft = page.getByTestId('proj-company-Microsoft Corporation');
+    await expect(microsoft.getByRole('cell', { name: 'Project はまだありません。', exact: true })).toBeVisible();
+    await expect(microsoft.getByRole('rowheader')).toHaveCount(0);
+    for (const name of ['Microsoft project', 'Microsoft second project']) {
+      await microsoft.getByTestId('proj-project-name-Microsoft Corporation').fill(name);
+      await microsoft.getByRole('button', { name: 'Project を作成', exact: true }).click();
+    }
+
+    await chooseTarget(page, 'Microsoft project');
+    await nav(page, '/projects');
+    const checkCompany = async () => {
+      await expect(microsoft).toBeVisible();
+      await expect(page.getByTestId('proj-company-青空精機')).toHaveCount(0);
+      await expect(page.getByRole('rowheader', { name: 'Other company project' })).toHaveCount(0);
+      await page.getByTestId('proj-target-menu').click();
+      await expect(page.getByRole('menuitemradio', { name: 'Microsoft project', exact: true })).toBeVisible();
+      await expect(page.getByRole('menuitemradio', { name: 'Microsoft second project', exact: true })).toBeVisible();
+      await expect(page.getByRole('menuitemradio', { name: 'Other company project', exact: true })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    };
+    await checkCompany();
+    await page.reload();
+    await checkCompany();
+    await chooseTarget(page, 'Microsoft second project');
+    await expect(page.getByTestId('proj-target-menu')).toContainText('Microsoft Corporation-Microsoft second project');
+
+    // A company registered while working has no project; it is offered on the explicit company selection screen.
+    await page.getByTestId('proj-company-name').fill('Empty company');
+    await page.getByRole('button', { name: '登録', exact: true }).click();
+    const empty = page.getByTestId('launch-company-Empty company');
+    await expect(empty).toContainText('Project がありません');
+    await expect(empty.locator('[data-testid^="launch-project-"]')).toHaveCount(0);
+    await page.reload();
+    await expect(empty).toContainText('Project がありません');
+    await expect(empty.locator('[data-testid^="launch-project-"]')).toHaveCount(0);
+    await expect(page.getByTestId('launch-company-青空精機')).toContainText('Other company project');
+    await page.getByRole('button', { name: '青空精機-Other company project を開く', exact: true }).click();
+    await nav(page, '/projects');
+    await expect(page.getByTestId('proj-company-青空精機')).toBeVisible();
+    await expect(microsoft).toHaveCount(0);
+    await page.getByTestId('proj-target-menu').click();
+    await expect(page.getByRole('menuitemradio', { name: 'Other company project', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitemradio', { name: 'Microsoft project', exact: true })).toHaveCount(0);
   });
 
   test('app title opens the main screen by click and keyboard without losing project work', async ({ page }) => {

@@ -10,7 +10,7 @@ import {
 import { useLaunch } from '../../state/launch.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { useSettings } from '../../state/settings.ts';
-import { IMPROVEMENT_STEPS, useActiveProject, useProjects } from '../../state/projects.ts';
+import { IMPROVEMENT_STEPS, useActiveProject, useProjects, useWorkCompanies } from '../../state/projects.ts';
 import { navigate, hrefFor } from '../../state/router.ts';
 import { DraftDialog, StepTodoBand, useDeferredCheckContext } from './deliverablesUi.tsx';
 import { handoffViews } from './handoff.ts';
@@ -34,7 +34,7 @@ const ProjectDataReviewDialog = lazy(() => import('./ProjectDataReviewDialog.tsx
 /** FR-148 / FR-176: the work-target menu (demo or company → project) at the top of every screen. */
 function WorkTargetMenu() {
   const { t } = useI18n();
-  const companies = useProjects((s) => s.companies);
+  const companies = useWorkCompanies();
   const projects = useProjects((s) => s.projects);
   const target = useProjects((s) => s.target);
   const setTarget = useProjects((s) => s.setTarget);

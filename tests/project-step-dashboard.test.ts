@@ -49,6 +49,33 @@ function draftedCtx(): CheckContext {
 
 const contexts: [string, () => CheckContext][] = [['demo', () => demoCtx()], ['drafted', draftedCtx], ['empty project', emptyProjectCtx]];
 
+it('keeps alternative costs and benefits out of the solution decision summary rather than budgeting every candidate', () => {
+  const c = demoCtx();
+  const b = buildStepBrief(stepDashboard('solution', c), c, 'en', 'internal');
+  expect(b.answer).toContain('Compare each option separately');
+  expect(b.facts.filter((f) => f.format === 'yen')).toEqual([]);
+});
+
+it('asks for a disconfirming check and does not accept a live review lacking one', async () => {
+  const c = demoCtx();
+  const b = buildStepBrief(stepDashboard('asis', c), c, 'en', 'internal');
+  setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
+  let prompt = '';
+  setLiveTransport(async (call) => {
+    prompt = call.prompt;
+    return { text: '### findings\n- Could the delay be isolated?', inputTokens: 2, outputTokens: 4 };
+  });
+  try {
+    await expect(requestStepBrief(b, c, 'en', true)).rejects.toThrow('did not contain questions to check');
+    expect(prompt).toContain('MODE: DECISION REVIEW.');
+    expect(prompt).toContain('one original record or small check');
+  } finally {
+    setLiveTransport(null);
+    setRuntimeSettingsProvider(() => ({ liveEnabled: false, configured: false }));
+    writeLedger([]);
+  }
+});
+
 it('D-51: a live summary missing sections is repaired for those sections only', async () => {
   const c = demoCtx();
   const b = buildStepBrief(stepDashboard('kpi', c), c, 'en', 'internal');
@@ -298,13 +325,26 @@ describe('step executive summary (FR-319)', () => {
     const c = demoCtx();
     const before = buildStepBrief(stepDashboard('asis', c), c, 'en', 'internal');
     const raw = clone();
-    // The top cause loses its links: the Pareto (and so the answer) must re-rank.
+    // When the named cause loses its links, the answer must change.
     const top = before.refs.find((id) => c.pack.byId.get(id)?.kind === 'cause')!;
     for (const e of raw.entities) if (e.kind === 'issue') (e as { causeIds?: string[] }).causeIds = ((e as { causeIds?: string[] }).causeIds ?? []).filter((id) => id !== top);
     const c2 = demoCtx(loadPack(raw));
     const after = buildStepBrief(stepDashboard('asis', c2), c2, 'en', 'internal');
     expect(after.hash).not.toBe(before.hash);
     expect(after.answer).not.toBe(before.answer);
+  });
+
+  it('does not present a different issue’s cause as evidence for the top issue', () => {
+    const raw = clone();
+    const issue = raw.entities.find((e) => e.id === 'issue-lead-time');
+    if (issue?.kind !== 'issue') throw new Error('Missing lead time fixture');
+    issue.causeIds = [];
+    const c = demoCtx(loadPack(raw));
+    const d = stepDashboard('asis', c);
+    expect(d.detail.step === 'asis' && d.detail.causes.length).toBeGreaterThan(0);
+    const brief = buildStepBrief(d, c, 'en', 'internal');
+    expect(brief.answer).toContain('Long order-to-ship lead time');
+    expect(brief.answer).toContain('There is no visible proposed cause for this issue');
   });
 
   it('marks a saved brief stale when a referenced description changes without numeric changes', () => {

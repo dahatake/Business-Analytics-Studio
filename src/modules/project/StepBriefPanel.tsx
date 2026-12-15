@@ -82,12 +82,15 @@ export function BriefBody({ content, brief, prefix }: { content: BriefContent; b
 /** The calendar date (JST, as \mt.date\ expects) of an ISO timestamp. */
 const jstDate = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10);
 
-export function StepBriefPanel({ d, ctx, audience, compact = false }: { d: StepDashboard; ctx: AppCheckContext; audience: Audience; compact?: boolean }) {
+export function StepBriefPanel({ d, ctx, audience, compact = false, insight = false }: {
+  d: StepDashboard; ctx: AppCheckContext; audience: Audience; compact?: boolean; insight?: boolean;
+}) {
   const { t, lang, fmt } = useI18n();
   const scope = useCurrentScope();
-  const briefCtx = useMemo(() => stepBriefContext(ctx, audience), [ctx, audience]);
-  const brief = useMemo(() => buildStepBrief(audience === 'external' ? stepDashboard(d.step, briefCtx) : d, briefCtx, lang, audience), [d, briefCtx, lang, audience]);
-  const key = `${audience}:${d.step}`;
+  const contextAudience = insight ? 'external' : audience;
+  const briefCtx = useMemo(() => stepBriefContext(ctx, contextAudience), [ctx, contextAudience]);
+  const brief = useMemo(() => buildStepBrief(contextAudience === 'external' ? stepDashboard(d.step, briefCtx) : d, briefCtx, lang, contextAudience), [d, briefCtx, lang, contextAudience]);
+  const key = `${insight ? 'insight:' : ''}${audience}:${d.step}`;
   const generated = useStepBriefs((s) => s.value[key]);
   const live = useAiSettings((s) => liveReady(s));
   const [progress, setProgress] = useState<{ stage: AiStage; startedAt?: number } | null>(null);
@@ -109,7 +112,7 @@ export function StepBriefPanel({ d, ctx, audience, compact = false }: { d: StepD
         return;
       }
       setProgress({ stage: 'generate', startedAt: Date.now() });
-      const result = await requestStepBrief(brief, briefCtx, lang);
+      const result = await requestStepBrief(brief, briefCtx, lang, insight);
       if (currentScope() !== scope || useSettings.getState().audience !== audience || useSettings.getState().lang !== lang) {
         setCancelled(true);
         return;
@@ -125,6 +128,35 @@ export function StepBriefPanel({ d, ctx, audience, compact = false }: { d: StepD
   };
 
   const stale = !!generated && (generated.hash !== brief.hash || generated.lang !== lang);
+  if (insight) {
+    return (
+      <details className="step-brief-more" data-testid="ck-insight">
+        <summary>{t('ck.insight.title')}</summary>
+        <p className="muted">{t('ck.insight.hint')}</p>
+        <Button icon={<Sparkle20Regular />} disabled={busy} onClick={() => void generate()} data-testid="ck-insight-generate">
+          {t(generated ? 'ck.insight.regenerate' : 'ck.insight.generate')}
+        </Button>
+        {progress && <AiProgress stage={progress.stage} startedAt={progress.startedAt} limitMs={live ? STEP_DRAFT_TIMEOUT_MS : undefined} />}
+        {error && <p role="alert">{error}</p>}
+        {cancelled && <p role="status">{t('proj.dash.brief.cancelled')}</p>}
+        {generated && (
+          <div className="step-brief-ai" data-testid="ck-insight-result" data-mode={generated.mode} data-stale={stale}>
+            {generated.mode === 'mock' && <MockNotice reasons={generated.blockedReasons} />}
+            {generated.mode === 'mock' && <p className="muted">{t('ck.insight.mock')}</p>}
+            {stale ? <p role="status">{t('proj.dash.brief.stale')}</p> : generated.check.unverified.length > 0
+              ? <p role="alert">{t('proj.dash.brief.unverified', { list: generated.check.unverified.join(', ') })}</p>
+              : <>
+                <h3 className="step-dash-subhead">{t('ck.insight.hypothesis')}</h3>
+                <ul className="step-brief-list">
+                  {[...generated.content.findings.slice(0, 2), ...generated.content.actions.slice(0, 1)].map((item, i) => <li key={i}><PlainText text={item} /></li>)}
+                </ul>
+                {generated.content.caveats[0] && <p className="muted"><PlainText text={generated.content.caveats[0]} /></p>}
+              </>}
+          </div>
+        )}
+      </details>
+    );
+  }
   const approve = () => {
     try {
       const current = useStepBriefs.getState().value[key];

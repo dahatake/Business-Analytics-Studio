@@ -484,6 +484,17 @@ export function useCurrentScope(): string {
   return useProjects((s) => scopeOf(s.target));
 }
 
+/** Company work stays within its company; the demo remains an explicit entry to manage all companies. */
+export function companiesForTarget({ companies, projects, target }: Pick<ProjectsState, 'companies' | 'projects' | 'target'>): Company[] {
+  if (target.kind === 'demo') return companies;
+  const companyId = projects.find((p) => p.id === target.projectId)?.companyId;
+  return companies.filter((c) => c.id === companyId);
+}
+
+export function useWorkCompanies(): Company[] {
+  return useProjects(useShallow(companiesForTarget));
+}
+
 export function useActiveProject(): { project: Project | null; company: Company | null; step: ImprovementStep } {
   return useProjects(useShallow((s: ProjectsState) => {
     if (s.target.kind === 'demo') return { project: null, company: null, step: s.demoStep };

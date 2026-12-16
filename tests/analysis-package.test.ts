@@ -17,7 +17,7 @@ import { systemBundle } from '../src/modules/project/copilotInstruction.ts';
 import { buildProcess } from '../src/modules/process/model.ts';
 import { demoBusinessAnalysis, demoEventLog } from '../src/modules/bizanalysis/demo.ts';
 import { activitiesOf, autoMapping, guessColumns, mineEventLog, parseCsv, stageNamesOf } from '../src/modules/bizanalysis/mining.ts';
-import { applyDecisionDraft, buildDecisionReview, decisionDraftNumbers, decisionDraftPrompt, parseDecisionDraft, STATUS_QUO } from '../src/modules/project/decisionReview.ts';
+import { applyDecisionDraft, buildDecisionReview, decisionDraftNumbers, decisionDraftPrompt, decisionDraftTargets, mergeDecisionDrafts, parseDecisionDraft, STATUS_QUO } from '../src/modules/project/decisionReview.ts';
 import { emptyStrategy, setSolutionType } from '../src/modules/project/strategy.ts';
 
 type Pack = typeof samplePack;
@@ -219,6 +219,47 @@ describe('FR-401 business analysis decision package', () => {
     const internal = base.ctx.pack.pack.entities.find((e) => e.kind === 'issue' && e.classification === 'internal');
     expect(decisionDraftPrompt(base.ctx, 'en', internal!.id)).toBeNull();
     expect(decisionDraftPrompt(base.ctx, 'en', focus)?.prompt ?? '').not.toContain('Private question');
+  });
+
+  it('FR-411: the all-step batch drafts every shareable issue, counts the internal ones, and never replaces what a person entered', () => {
+    const base = input();
+    const ids = buildDecisionReview(base.ctx, 'en', 'internal').issues.map((x) => x.id);
+    const internal = ids.filter((id) => !decisionDraftPrompt(base.ctx, 'en', id));
+    const [first, second] = ids.filter((id) => !internal.includes(id));
+    expect(internal.length).toBeGreaterThan(0);
+    const full = { question: 'Human question', difference: 'Human gap', outlook: 'Human outlook', reason: 'Human reason', switchWhen: 'Human switch', reviewMeasure: 'Human measure' };
+    const state = { reviews: {
+      [first!]: { fields: { reason: 'Private reason' } },
+      [second!]: { fields: full },
+    } };
+    const diff = decisionDraftTargets(base.ctx, 'en', state, false);
+    expect(diff.withheld).toBe(internal.length);
+    expect(diff.issues).toBe(ids.length);
+    expect(diff.targets.map((x) => x.issueId)).toEqual(ids.filter((id) => !internal.includes(id) && id !== second));
+    expect(diff.targets.map((x) => x.prompt).join('\n')).not.toContain('Private reason');
+
+    const draft = parseDecisionDraft(JSON.stringify({
+      question: 'Draft question', difference: 'Draft gap', outlook: 'Draft outlook', reason: 'Draft reason', switchWhen: 'Draft switch', reviewMeasure: 'Draft measure',
+    }));
+    const merged = mergeDecisionDrafts(base.ctx, 'en', state, [{ issueId: first!, draft }, { issueId: second!, draft }], false);
+    expect(merged.applied).toBe(1);
+    expect(merged.state.reviews[first!]!.fields).toMatchObject({ reason: 'Private reason', question: 'Draft question', reviewMeasure: 'Draft measure' });
+    expect(merged.state.reviews[first!]!.fromDraft).not.toContain('reason');
+    expect(merged.state.reviews[second!]).toEqual({ fields: full });
+
+    // A diff update leaves an issue whose fields are all drafted; a full update redoes those drafts but still keeps the person's text.
+    const again = decisionDraftTargets(base.ctx, 'en', merged.state, false).targets.map((x) => x.issueId);
+    expect(again).not.toContain(first);
+    expect(decisionDraftTargets(base.ctx, 'en', merged.state, true).targets.map((x) => x.issueId)).toContain(first);
+    const redo = parseDecisionDraft(JSON.stringify({ ...draft, question: 'New question', reason: 'New reason' }));
+    const redone = mergeDecisionDrafts(base.ctx, 'en', merged.state, [{ issueId: first!, draft: redo }], true).state.reviews[first!]!;
+    expect(redone.fields).toMatchObject({ question: 'New question', reason: 'Private reason' });
+
+    // An approved framing question is the person's; the batch does not draft over it.
+    const framed = { ...base.ctx, deliverables: setFraming(emptyDeliverables(), first!, { question: 'Framed question?', owner: 'Plant manager', hypothesis: 'Central planning helps', falsifier: 'No shorter wait', frame: 'threat', control: 'full', reason: 'Plans differ by site', origin: 'human', at: AT, by: 'tester' }) };
+    const withFrame = mergeDecisionDrafts(framed, 'en', { reviews: {} }, [{ issueId: first!, draft }], true).state.reviews[first!]!;
+    expect(withFrame.fields?.question).toBeUndefined();
+    expect(withFrame.fromDraft).not.toContain('question');
   });
 
   it('shows each step the documents it feeds, and puts the package into the software bundle', () => {

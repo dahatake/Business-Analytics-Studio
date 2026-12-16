@@ -22,6 +22,9 @@ import { ProjectPackImportDialog } from './ProjectPackImportDialog.tsx';
 import type { CompanyMergePolicy } from '../../data/packLayers.ts';
 import { downloadProjectFile } from './ProjectMergeDialog.tsx';
 import { useProjectManagement } from './useProjectManagement.tsx';
+import { initialPersona, PersonaFieldsForm, personaForSave } from './PersonaFields.tsx';
+import type { PersonaFields } from '../../state/persona.ts';
+import { decisionMakerOf, viewpointOf } from '../../state/persona.ts';
 import './project.css';
 
 const PackGenerateDialog = lazy(() => import('./PackGenerateDialog.tsx').then((m) => ({ default: m.PackGenerateDialog })));
@@ -140,7 +143,7 @@ export function ProjectsScreen() {
           relations={relations.filter((r) => r.companyId === c.id)}
           packs={packs}
           activeId={target.kind === 'project' ? target.projectId : null}
-          onAddProject={(name, purpose) => addProject(c.id, name, purpose.trim() ? { purpose } : undefined)}
+          onAddProject={(name, purpose, persona) => addProject(c.id, name, { ...persona, ...(purpose.trim() ? { purpose } : {}) })}
           onEditCompany={() => setEditCompany(c)}
           onDeleteCompany={() => management.deleteCompany(c)}
           onEditProject={setEditProject}
@@ -184,7 +187,7 @@ function CompanyPanel({ company, projects, relations, packs, activeId, onAddProj
   relations: ProjectRelation[];
   packs: Record<string, ImportedPackMeta>;
   activeId: string | null;
-  onAddProject: (name: string, purpose: string) => AddProjectResult;
+  onAddProject: (name: string, purpose: string, persona: PersonaFields) => AddProjectResult;
   onEditCompany: () => void;
   onDeleteCompany: () => void;
   onEditProject: (p: Project) => void;
@@ -194,14 +197,15 @@ function CompanyPanel({ company, projects, relations, packs, activeId, onAddProj
   onExport: (p: Project) => void;
   date: (iso: string) => string;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
+  const [persona, setPersona] = useState(() => initialPersona(lang));
   const [error, setError] = useState<string | null>(null);
   const full = projects.length >= MAX_PROJECTS_PER_COMPANY;
 
   const add = () => {
-    const r = onAddProject(name, purpose);
+    const r = onAddProject(name, purpose, personaForSave(persona, lang));
     if (r.ok) {
       setName('');
       setPurpose('');
@@ -306,6 +310,12 @@ function CompanyPanel({ company, projects, relations, packs, activeId, onAddProj
         </Field>
         <Button type="submit" appearance="primary" icon={<Add20Regular />} disabled={full}>{t('proj.projects.addProject')}</Button>
       </form>
+      {!full && (
+        <details className="proj-persona-details">
+          <summary>{t('proj.persona.title')}</summary>
+          <PersonaFieldsForm value={persona} onChange={setPersona} auto testId={`proj-persona-${company.name}`} />
+        </details>
+      )}
       <ProjectRelationsPanel company={company} projects={projects} relations={relations} packs={packs} />
     </Panel>
   );
@@ -313,7 +323,7 @@ function CompanyPanel({ company, projects, relations, packs, activeId, onAddProj
 
 /** Every input of the project, as entered; empty ones are named so it is clear what is still missing. */
 function BriefView({ project }: { project: Project }) {
-  const { t, fmt } = useI18n();
+  const { t, fmt, lang } = useI18n();
   const b = project.brief ?? {};
   const unset = <span className="muted">{t('proj.company.unset')}</span>;
   return (
@@ -331,6 +341,11 @@ function BriefView({ project }: { project: Project }) {
         ].join(t('ai.listSep'))}
       </dd>
       <dt>{t('proj.gen.field.researchNote')}</dt><dd className="proj-prewrap">{b.researchNote || unset}</dd>
+      <dt>{t('proj.persona.bar')}</dt>
+      <dd data-testid={`proj-brief-persona-${project.id}`}>
+        {t('proj.persona.summary', { self: b.personaGeneralRole || b.personaRole || t('proj.persona.selfUnset'), decision: decisionMakerOf(b, lang) })}
+        {' · '}{t(`proj.persona.viewpoint.${viewpointOf(b)}`)}
+      </dd>
       {project.mergedFrom?.length ? (
         <>
           <dt>{t('proj.merge.history')}</dt>

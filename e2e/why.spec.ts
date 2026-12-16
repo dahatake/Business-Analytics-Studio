@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expandBrief, open, scan } from './helpers.ts';
+import { expandBrief, open, scan, seedDeviceData } from './helpers.ts';
 
 test.describe('FR-407 why explorer', () => {
   test('walks "why?" from the top issue to a cause and back, by click and by keyboard, at every zoom', async ({ page }) => {
@@ -133,5 +133,78 @@ test.describe('FR-407 why explorer', () => {
     await expect(page.getByTestId('step-priority')).toBeVisible();
     await guidance.scrollIntoViewIfNeeded();
     expect(await scan(page, '[data-testid="dlv-advice-details"]')).toEqual([]);
+  });
+
+  test('FR-414: digs into a cause with notes and Copilot, shows the sources on hover and leads to the deliverable', async ({ page }) => {
+    const MAIL = 'https://outlook.office.com/mail/id/AAMk-lead';
+    const DOC = 'https://contoso.sharepoint.com/sites/Ops/Shared%20Documents/schedule.xlsx';
+    await page.route('**/relay/status', (route) => route.fulfill({ json: {
+      secrets: { foundryKey: true }, connection: { endpoint: 'https://test.invalid', deployment: 'fixture', apiVersion: '2024-10-21' },
+      connectionVerifiedAt: '2026-01-01T00:00:00Z', workiq: { method: 'cli', signedIn: true, verifiedAt: '2026-01-01T00:00:00Z' },
+    } }));
+    await page.route('**/relay/workiq/ask', (route) => route.fulfill({ json: { sections: [{
+      key: 'topic-1', question: '理由', fetchedAt: '2026-11-01T00:00:00Z', sensitivity: 'General',
+      answer: '生産計画は毎週月曜に表計算で手作業で組み直している。[1] 急ぎの注文が入ると全体を組み直すため 2 日かかる[2]。',
+      citations: [{ title: 'Re: 今週の生産計画', url: MAIL }, { title: 'schedule.xlsx', url: DOC }],
+    }] } }));
+    const prompts: string[] = [];
+    await page.route('**/relay/ai', (route) => {
+      prompts.push(String(route.request().postDataJSON().prompt));
+      return route.fulfill({ json: { inputTokens: 100, outputTokens: 100, text: JSON.stringify({
+        summary: '計画を手作業で組み直すことが遅れにつながっている。',
+        facts: [{ text: '計画は毎週月曜に手作業で組み直している', sources: [1] }, { text: '担当者は 1 人だけ', sources: [] }],
+        whys: [{ text: '急ぎの注文の割り込み方が決まっていない', sources: [2] }],
+        unknowns: ['組み直しにかかる時間の実測'],
+      }) } });
+    });
+    await open(page, '/why?focus=cause:cause-manual-scheduling&zoom=detail');
+    await seedDeviceData(page, { 'bas.ai.settings': JSON.stringify({ state: { provider: 'foundry', liveEnabled: true, sendConsent: true, authMethod: 'apiKey' }, version: 1 }) });
+    await page.reload();
+    await expect(page.getByTestId('why-focus')).toHaveAttribute('data-key', 'cause:cause-manual-scheduling');
+    await expect(page.getByTestId('why-next').locator('li[data-action="deliverable"] a')).toHaveAttribute('href', /deliverables.*step=asis/);
+    await expect(page.getByTestId('why-next').locator('li[data-action="step"]')).toContainText('現状分析 の検討に使われます');
+
+    await page.getByTestId('why-dig-open').click();
+    const dig = page.getByTestId('why-dig');
+    await expect(dig).toBeVisible();
+    await page.getByTestId('why-dig-memo').fill('先月の会議で、計画担当が「月曜は計画で半日つぶれる」と言っていた');
+    await dig.getByRole('radio', { name: '聞いた話' }).check();
+    await page.getByTestId('why-dig-memo-save').click();
+    await expect(page.getByTestId('why-dig-notes').locator('li')).toHaveCount(1);
+    await expect(page.getByTestId('why-dig-notes')).toContainText('聞いた話');
+
+    await page.getByTestId('why-dig-run').click();
+    const result = page.getByTestId('why-dig-result');
+    await expect(result).toBeVisible();
+    expect(prompts.some((p) => p.includes('Re: 今週の生産計画'))).toBe(true);
+    await expect(page.getByTestId('why-dig-facts').locator('li')).toHaveCount(1);
+    // The fact the model gave no source for is not shown as a fact.
+    await expect(page.getByTestId('why-dig-unknowns')).toContainText('担当者は 1 人だけ（情報源で確かめられていません）');
+    const sources = page.getByTestId('why-dig-sources').getByTestId('why-cite-link');
+    await expect(sources).toHaveCount(2);
+    await expect(sources.first()).toHaveAttribute('data-kind', 'mail');
+    await expect(sources.nth(1)).toHaveAttribute('data-kind', 'excel');
+    await expect(sources.first()).toHaveAttribute('target', '_blank');
+
+    await sources.first().hover();
+    const card = page.getByTestId('why-cite-card');
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('メール');
+    await expect(card).toContainText('Outlook');
+    await expect(card).toContainText('Copilot が 2026');
+    await expect(card).toContainText('生産計画は毎週月曜に表計算で手作業で組み直している。');
+    expect(await scan(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(dig).toBeVisible();
+
+    await page.getByTestId('why-dig-add-why').first().click();
+    await page.getByTestId('why-dig-close').click();
+    await expect(dig).toHaveCount(0);
+    await expect(page.getByTestId('why-dig-open')).toContainText('メモ 1 件');
+    await expect(page.locator('.why-screen')).toContainText('急ぎの注文の割り込み方が決まっていない');
+    await expect(page.getByTestId('why-focus-cites').getByTestId('why-cite-link').first()).toBeVisible();
+    await page.getByTestId('why-next').locator('li[data-action="deliverable"] a').click();
+    await expect(page).toHaveURL(/deliverables.*step=asis/);
   });
 });

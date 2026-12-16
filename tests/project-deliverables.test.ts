@@ -229,7 +229,7 @@ describe('Copilot task repairs', () => {
     expect(preview.result!.done).toBe(true);
     expect(preview.changes.filter((c) => c.op === 'upsert' && c.entity.kind === 'kpi')).toHaveLength(5);
     expect(Object.values(draft.drafts).every((d) => d.description.ja.includes('規則による仮置き') && d.provisional?.length)).toBe(true);
-    expect(resolutionRequest(bareInput, bareOptions).prompt).toContain('you MUST still draft it from the issue');
+    expect(resolutionRequest(bareInput, bareOptions).prompt).toContain('still draft it from the issue');
   });
 
   it('registers existing linked KPIs in the project without duplicating entities or overwriting project values', () => {

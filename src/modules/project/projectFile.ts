@@ -14,6 +14,7 @@ import {
 import {
   MAX_PROJECTS_PER_COMPANY, RELATION_KINDS, SCOPE_PREFIX, scopedKey, useProjects, IMPROVEMENT_STEPS, migrateStep, type Company, type Project, type ProjectRelation,
 } from '../../state/projects.ts';
+import { PERSONA_LEVELS, VIEWPOINTS } from '../../state/persona.ts';
 
 const Brief = z.object({
   purpose: z.string().optional(),
@@ -26,6 +27,13 @@ const Brief = z.object({
   useWorkIq: z.boolean().optional(),
   workIqRounds: z.number().int().optional(),
   materialNames: z.array(z.string()).optional(),
+  personaRole: z.string().optional(),
+  personaGeneralRole: z.string().optional(),
+  personaLevel: z.enum(PERSONA_LEVELS).optional(),
+  personaSource: z.enum(['workiq', 'manual']).optional(),
+  personaEvidence: z.string().optional(),
+  decisionMaker: z.string().optional(),
+  viewpoint: z.enum(VIEWPOINTS).optional(),
 });
 
 const CompanyFields = z.object({

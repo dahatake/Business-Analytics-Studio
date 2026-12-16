@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Input, Select, Tooltip } from '@fluentui/react-components';
 import {
-  Add16Regular, ArrowLeft16Regular, Checkmark16Regular, Delete16Regular, ZoomIn16Regular, ZoomOut16Regular,
+  Add16Regular, ArrowLeft16Regular, Checkmark16Regular, Delete16Regular, Sparkle16Regular, ZoomIn16Regular, ZoomOut16Regular,
 } from '@fluentui/react-icons';
+import { isWorkIqSource, workIqCitations } from '../../data/workIqSources.ts';
+import type { Lang } from '../../i18n/core.ts';
 import { useI18n, type T } from '../../i18n/index.ts';
 import { hrefFor, navigate, useRoute } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
+import { loc } from '../../state/text.ts';
 import { PageHeader } from '../../ui/Panel.tsx';
 import { PlainText } from '../../ui/PlainText.tsx';
 import { useCheckContext } from '../project/deliverablesUi.tsx';
@@ -16,7 +19,13 @@ import {
   buildWhyGraph, consequencesOf, reasonsOf, resolveFocus, WHY_KINDS, WHY_RELS,
   type WhyEdge, type WhyGraph, type WhyMeter, type WhyNode, type WhyRel,
 } from './graph.ts';
+import { citationExcerpt, mergeCitations, type WhyCitation } from './citations.ts';
+import { CitationLinks } from './CitationLinks.tsx';
 import { WHY_ZOOMS, type WhyZoom } from './link.ts';
+import { NextActions } from './NextActions.tsx';
+import { nextActions } from './next.ts';
+import { useWhyNotes, type WhyNotes } from './notes.ts';
+import { WhyDigDialog } from './WhyDigDialog.tsx';
 import './why.css';
 
 type Move = 'why' | 'so' | 'jump';
@@ -33,6 +42,8 @@ export function WhyScreen() {
   const ctx = useCheckContext();
   const audience = useSettings((s) => s.audience);
   const chains = useWhyChains((s) => s.value);
+  const notes = useWhyNotes((s) => s.value);
+  const [digOpen, setDigOpen] = useState(false);
   const { query } = useRoute();
   const g = useMemo(() => buildWhyGraph({ ctx, chains, lang, audience }), [ctx, chains, lang, audience]);
   const focusKey = resolveFocus(g, query.get('focus'));
@@ -111,6 +122,8 @@ export function WhyScreen() {
   }
 
   const depth = whyDepth(g, [...trail, focusKey]);
+  const internal = audience === 'internal';
+  const cited = internal ? focusCitations(g, focus, ctx.pack, chains, notes, lang) : [];
   const ladderAnchor = audience === 'internal' ? (focus.kind === 'why' ? focus.anchor : focus.ladder ? focusKey : undefined) : undefined;
 
   return (
@@ -167,7 +180,13 @@ export function WhyScreen() {
                   ? <EdgeList edges={consequences} pick={(e) => e.from} g={g} onPick={toConsequence} t={t} side="so" previous={trail.at(-1)} />
                   : <p className="why-none">{t('why.none.so')}</p>}
               </Column>
-              <FocusCard node={focus} headingRef={headingRef} t={t} detail={zoom === 'detail'} onAnchor={focus.kind === 'why' && focus.anchor ? () => go(focus.anchor!, 'jump', [...trail, focusKey]) : undefined} />
+              <FocusCard
+                node={focus} headingRef={headingRef} t={t} detail={zoom === 'detail'}
+                onAnchor={focus.kind === 'why' && focus.anchor ? () => go(focus.anchor!, 'jump', [...trail, focusKey]) : undefined}
+                onDig={internal ? () => setDigOpen(true) : undefined}
+                citations={cited}
+                noteCount={internal ? (notes[focusKey]?.length ?? 0) : 0}
+              />
               <Column title={t('why.reasons')} testId="why-reasons">
                 {reasons.length
                   ? WHY_RELS.filter((r) => reasons.some((e) => e.rel === r)).map((rel) => (
@@ -182,10 +201,39 @@ export function WhyScreen() {
         {zoom !== 'map' && ladderAnchor && <LadderEditor anchor={ladderAnchor} g={g} t={t} />}
       </div>
 
+      <NextActions actions={nextActions(g, focus, notes, audience)} onResearch={internal ? () => setDigOpen(true) : undefined} />
+      {digOpen && internal && <WhyDigDialog key={focusKey} g={g} node={focus} onClose={() => setDigOpen(false)} />}
+
       <p className="why-keys">{t('why.keys')}</p>
       <div className="visually-hidden" aria-live="polite" data-testid="why-announce">{announce}</div>
     </div>
   );
+}
+
+type PackRef = Parameters<typeof workIqCitations>[1];
+type ChainsValue = ReturnType<typeof useWhyChains.getState>['value'];
+
+/**
+ * FR-414: the sources Copilot found for the item in focus: those kept with its notes, those given for its why steps
+ * (or for the why step itself), and the Work IQ citations of the pack sources that back it up, each with the words
+ * that rest on it when known.
+ */
+function focusCitations(g: WhyGraph, node: WhyNode, pack: PackRef, chains: ChainsValue, notes: WhyNotes, lang: Lang): WhyCitation[] {
+  const steps = node.kind === 'why' && node.anchor
+    ? (chains[node.anchor] ?? []).filter((s) => s.id === node.id)
+    : (chains[node.key] ?? []);
+  const sourceIds = [node, ...reasonsOf(g, node.key).filter((e) => e.rel === 'evidence').map((e) => g.nodes.get(e.to)!)]
+    .filter((n) => n.kind === 'source').map((n) => n.id);
+  const fromPack = sourceIds.flatMap((id) => {
+    const source = pack.byId.get(id);
+    if (!isWorkIqSource(source)) return [];
+    const about = loc(source.description, lang);
+    return workIqCitations([id], pack).citations.map((c, i) => {
+      const excerpt = citationExcerpt(about, c, i + 1);
+      return { ...c, ...(excerpt ? { excerpt } : {}), ...(source.accessedDate ? { fetchedAt: source.accessedDate } : {}) };
+    });
+  });
+  return mergeCitations((notes[node.key] ?? []).flatMap((n) => n.citations), steps.flatMap((s) => s.citations ?? []), fromPack);
 }
 
 /** How many "why?" steps the trail took: moves from an item to one of its reasons. */
@@ -257,8 +305,9 @@ function NodeChip({ node, onClick, side, t, isPrevious }: { node: WhyNode; onCli
   );
 }
 
-function FocusCard({ node, headingRef, t, detail, onAnchor }: {
+function FocusCard({ node, headingRef, t, detail, onAnchor, onDig, citations, noteCount }: {
   node: WhyNode; headingRef: React.RefObject<HTMLHeadingElement | null>; t: T; detail: boolean; onAnchor?: () => void;
+  onDig?: () => void; citations: readonly WhyCitation[]; noteCount: number;
 }) {
   return (
     <article className={`why-focus is-${node.kind} tone-${node.tone}`} aria-label={t('why.focus')} data-testid="why-focus" data-key={node.key}>
@@ -268,6 +317,17 @@ function FocusCard({ node, headingRef, t, detail, onAnchor }: {
       {node.status && <p className="why-focus-status"><PlainText text={node.status} /></p>}
       {node.meter && <Meter meter={node.meter} t={t} />}
       {onAnchor && <Button size="small" appearance="secondary" onClick={onAnchor}>{t('why.ladder.openAnchor')}</Button>}
+      {onDig && (
+        <Button size="small" appearance="primary" icon={<Sparkle16Regular />} onClick={onDig} data-testid="why-dig-open">
+          {noteCount ? t('why.dig.openWithNotes', { n: noteCount }) : t('why.dig.open')}
+        </Button>
+      )}
+      {citations.length > 0 && (
+        <section className="why-focus-cites" aria-label={t('why.cite.title')}>
+          <h3 className="why-lines-title">{t('why.cite.title')}</h3>
+          <CitationLinks citations={citations} testId="why-focus-cites" />
+        </section>
+      )}
       {(detail ? node.lines : node.lines.slice(0, 2)).length > 0 && (
         <section className="why-lines" aria-label={t('why.lines')} data-testid="why-lines">
           {detail && <h3 className="why-lines-title">{t('why.lines')}</h3>}

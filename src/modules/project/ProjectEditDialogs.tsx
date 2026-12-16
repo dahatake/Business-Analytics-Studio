@@ -3,7 +3,9 @@ import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Textarea,
 } from '@fluentui/react-components';
 import { useI18n } from '../../i18n/index.ts';
-import { useProjects, type Company, type Project } from '../../state/projects.ts';
+import { useProjects, type Company, type Project, type ProjectBrief } from '../../state/projects.ts';
+import type { PersonaFields } from '../../state/persona.ts';
+import { initialPersona, PersonaFieldsForm, personaForSave } from './PersonaFields.tsx';
 
 /** The shared company profile: entered once, used by every project's pack generation. */
 export function CompanyEditDialog({ company, onClose }: { company: Company | null; onClose: () => void }) {
@@ -63,29 +65,38 @@ export function CompanyEditDialog({ company, onClose }: { company: Company | nul
 
 /** Everything the project is about; pack generation and re-fetching start from these values. */
 export function ProjectEditDialog({ project, onClose }: { project: Project | null; onClose: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const companies = useProjects((s) => s.companies);
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [focus, setFocus] = useState('');
   const [asOf, setAsOf] = useState('');
   const [researchNote, setResearchNote] = useState('');
+  const [persona, setPersona] = useState<PersonaFields>({});
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!project) return;
+    const b = project.brief ?? {};
+    setPersona({
+      personaRole: b.personaRole, personaGeneralRole: b.personaGeneralRole, personaLevel: b.personaLevel, personaSource: b.personaSource,
+      personaEvidence: b.personaEvidence, decisionMaker: b.decisionMaker || initialPersona(lang).decisionMaker, viewpoint: b.viewpoint,
+    });
     setName(project.name);
     setPurpose(project.brief?.purpose ?? '');
     setFocus(project.brief?.focus ?? '');
     setAsOf(project.brief?.asOf ?? '');
     setResearchNote(project.brief?.researchNote ?? '');
     setError(null);
-  }, [project]);
+  }, [project, lang]);
   const save = () => {
     if (!project) return;
     const s = useProjects.getState();
     const r = s.renameProject(project.id, name);
     if (!r.ok) return setError(t(r.reason === 'emptyName' ? 'proj.err.required' : r.reason === 'notFound' ? 'proj.err.notFound' : 'proj.err.duplicateProject'));
-    s.updateProjectBrief(project.id, { purpose, focus, asOf, researchNote });
+    const p = personaForSave(persona, lang);
+    // Empty strings clear a field the person removed (updateProjectBrief drops undefined).
+    const personaPatch = Object.fromEntries((['personaRole', 'personaGeneralRole', 'personaLevel', 'personaSource', 'personaEvidence', 'decisionMaker', 'viewpoint'] as const).map((k) => [k, p[k] ?? ''])) as ProjectBrief;
+    s.updateProjectBrief(project.id, { purpose, focus, asOf, researchNote, ...personaPatch });
     onClose();
   };
   const company = project ? companies.find((c) => c.id === project.companyId)?.name ?? '' : '';
@@ -112,6 +123,7 @@ export function ProjectEditDialog({ project, onClose }: { project: Project | nul
               <Field label={t('proj.gen.field.researchNote')} hint={t('proj.gen.researchNoteHint')}>
                 <Textarea value={researchNote} onChange={(_, d) => setResearchNote(d.value)} resize="vertical" rows={3} data-testid="proj-edit-note" />
               </Field>
+              <PersonaFieldsForm value={persona} onChange={setPersona} testId="proj-edit-persona" />
             </DialogContent>
             <DialogActions>
               <Button type="submit" appearance="primary" data-testid="proj-edit-save">{t('proj.save')}</Button>

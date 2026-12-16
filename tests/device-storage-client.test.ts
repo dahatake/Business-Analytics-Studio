@@ -128,4 +128,24 @@ describe('device client save guarantees', () => {
     await saved;
     expect(client.deviceStatus()).toBe('saved');
   });
+
+  it('reads another window’s change that was announced while this window was saving', async () => {
+    const client = await import('../src/data/deviceStorage.ts');
+    await client.initializeDeviceStorage();
+    server.records['bas.scope.demo.other'] = { value: '"original"', revision: 1 };
+    let finishWrite: (() => void) | undefined;
+    post = (changes) => new Promise((resolve) => { finishWrite = () => resolve(commit(changes)); });
+    client.appStorage.setItem('bas.scope.demo.test', '"local edit"');
+    const saved = client.flushDeviceStorage();
+    await vi.waitFor(() => expect(finishWrite).toBeDefined());
+    server.records['bas.scope.demo.other'] = { value: '"from another window"', revision: 2 };
+    const changed: string[] = [];
+    window.addEventListener('bas-device-change', (event) => { if (event instanceof CustomEvent) changed.push(event.detail); });
+    window.dispatchEvent(new StorageEvent('storage', { key: 'bas.device.saved', storageArea: localStorage }));
+    finishWrite!();
+    await saved;
+    await vi.waitFor(() => expect(client.appStorage.getItem('bas.scope.demo.other')).toBe('"from another window"'));
+    expect(changed).toEqual(['bas.scope.demo.other']);
+    expect(client.appStorage.getItem('bas.scope.demo.test')).toBe('"local edit"');
+  });
 });

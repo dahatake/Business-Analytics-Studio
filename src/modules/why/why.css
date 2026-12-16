@@ -135,3 +135,86 @@ button.why-crumb:hover { background: var(--colorNeutralBackground1Hover); }
 .why-ladder-add .fui-Input { flex: 1 1 18em; }
 .why-ladder-left { font-size: var(--fontSizeBase200); color: var(--colorNeutralForeground2); }
 .why-ladder-full { margin: 0 0 0 16px; color: var(--colorPaletteGreenForeground2); }
+
+/* FR-414: sources Copilot found, with a hover card like Microsoft 365 Copilot's. */
+.why-focus-cites { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.why-cite-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.why-cite { position: relative; }
+.why-cite.is-inline { display: inline-block; margin-left: 4px; vertical-align: baseline; }
+.why-cite-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 24px; max-width: 26em; padding: 2px 10px 2px 4px;
+  border-radius: var(--borderRadiusCircular); border: 1px solid var(--colorNeutralStroke2); background: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1); text-decoration: none; font-size: var(--fontSizeBase200);
+  transition: background-color 120ms, border-color 120ms;
+}
+.why-cite-link:hover, .why-cite-link:focus-visible { background: var(--colorNeutralBackground1Hover); border-color: var(--colorBrandStroke1); }
+.why-cite-link:focus-visible { outline: 2px solid var(--colorStrokeFocus2); outline-offset: 1px; }
+.why-cite.is-inline .why-cite-link { min-width: 24px; justify-content: center; padding: 0 4px; }
+.why-cite-n {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--borderRadiusCircular);
+  background: var(--colorBrandBackground2); color: var(--colorBrandForeground1); font-size: var(--fontSizeBase100); font-weight: var(--fontWeightSemibold);
+}
+.why-cite-icon { display: inline-flex; color: var(--colorNeutralForeground2); }
+.why-cite-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.why-cite-card {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(320px, 80vw); padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 4px; text-align: left; white-space: normal;
+  border-radius: var(--borderRadiusLarge); border: 1px solid var(--colorNeutralStroke2); background: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1); box-shadow: var(--shadow8); font-size: var(--fontSizeBase200); line-height: 1.5;
+  animation: why-fade 120ms ease-out;
+}
+.why-cite-card.is-above { top: auto; bottom: calc(100% + 4px); }
+.why-cite-card p { margin: 0; }
+.why-cite-card-head { display: flex; align-items: center; gap: 6px; color: var(--colorNeutralForeground2); font-size: var(--fontSizeBase100); }
+.why-cite-where::before { content: '·'; margin-right: 6px; }
+.why-cite-card-title { font-weight: var(--fontWeightSemibold); font-size: var(--fontSizeBase300); overflow-wrap: anywhere; }
+.why-cite-card-excerpt { color: var(--colorNeutralForeground1); border-left: 3px solid var(--colorBrandStroke2); padding-left: 8px; }
+.why-cite-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--colorNeutralForeground2); font-size: var(--fontSizeBase100); }
+.why-cite-card-meta:empty { display: none; }
+.why-cite-card-open { display: flex; align-items: center; gap: 4px; color: var(--colorBrandForeground1); font-size: var(--fontSizeBase100); }
+
+/* FR-414: what to do next, each with the reason. */
+.why-next {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-radius: var(--borderRadiusLarge);
+  background: var(--colorNeutralBackground2); border: 1px solid var(--colorNeutralStroke2);
+}
+.why-next-title { margin: 0; font-size: var(--fontSizeBase300); font-weight: var(--fontWeightSemibold); }
+.why-next-list { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 8px; }
+.why-next-item { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.why-next-link { display: inline-flex; align-items: center; min-height: 24px; color: var(--colorBrandForeground1); font-weight: var(--fontWeightSemibold); }
+.why-next-why { color: var(--colorNeutralForeground2); font-size: var(--fontSizeBase200); line-height: 1.5; }
+
+/* FR-414: the dig-in window. */
+.why-dig { max-width: min(760px, 96vw); }
+.why-dig-body { display: flex; flex-direction: column; gap: 16px; max-height: 70vh; overflow-y: auto; }
+.why-dig-body > p { margin: 0; }
+.why-dig-sec { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--colorNeutralStroke2); }
+.why-dig-sec h3 { margin: 0; font-size: var(--fontSizeBase400); }
+.why-dig-sec h4 { margin: 4px 0 0; font-size: var(--fontSizeBase300); }
+.why-dig-sec p { margin: 0; }
+.why-dig-hint { color: var(--colorNeutralForeground2); font-size: var(--fontSizeBase200); }
+.why-dig-warn { padding: 6px 10px; border-left: 3px solid var(--colorPaletteMarigoldBorderActive); background: var(--colorNeutralBackground2); font-size: var(--fontSizeBase200); }
+.why-dig-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.why-dig-summary { font-size: var(--fontSizeBase300); line-height: 1.6; }
+.why-notes, .why-claims { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.why-note-item, .why-claims > li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 10px;
+  border-radius: var(--borderRadiusMedium); border: 1px solid var(--colorNeutralStroke2); background: var(--colorNeutralBackground1);
+}
+.why-note-text, .why-claims > li > span:not([class]) { flex: 1 1 16em; line-height: 1.5; }
+.why-note-kind {
+  display: inline-flex; align-items: center; min-height: 20px; padding: 0 8px; border-radius: var(--borderRadiusCircular);
+  font-size: var(--fontSizeBase100); font-weight: var(--fontWeightSemibold); border: 1px solid var(--colorNeutralStroke1);
+  background: var(--colorNeutralBackground3); color: var(--colorNeutralForeground1);
+}
+.why-note-kind.is-fact { background: var(--colorPaletteGreenBackground2); border-color: var(--colorPaletteGreenBorderActive); color: var(--colorNeutralForeground1); }
+.why-note-kind.is-heard { border-color: var(--colorBrandStroke1); background: var(--colorBrandBackground2); }
+.why-note-kind.is-idea { border-style: dashed; border-color: var(--colorPaletteMarigoldBorderActive); }
+.why-note-kind.is-open { border-style: dotted; }
+.why-note-origin { font-size: var(--fontSizeBase100); color: var(--colorNeutralForeground2); }
+.why-learn { border-radius: var(--borderRadiusMedium); border: 1px solid var(--colorNeutralStroke2); padding: 8px 12px; background: var(--colorNeutralBackground2); }
+.why-learn summary { cursor: pointer; font-weight: var(--fontWeightSemibold); min-height: 24px; }
+.why-learn dl { margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.why-learn dt { font-weight: var(--fontWeightSemibold); font-size: var(--fontSizeBase200); }
+.why-learn dd { margin: 0; font-size: var(--fontSizeBase200); line-height: 1.6; }
+@media (prefers-reduced-motion: reduce) { .why-cite-card { animation: none; } }

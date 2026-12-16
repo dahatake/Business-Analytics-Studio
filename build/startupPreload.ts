@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
 
-type OutputChunk = { type: 'chunk'; fileName: string; facadeModuleId: string | null; imports: string[]; isEntry: boolean };
+type OutputChunk = { type: 'chunk'; fileName: string; facadeModuleId: string | null; moduleIds?: string[]; imports: string[]; isEntry: boolean };
 type OutputItem = OutputChunk | { type: 'asset'; fileName: string };
 
 /** Static imports of the chunks, recursively (what the browser fetches before the first module runs). */
@@ -38,7 +38,9 @@ export function startupPreloadPlugin(startModules = ['/src/state/settings.ts', '
         if (!bundle) return html;
         const chunks = Object.values(bundle).filter((c): c is OutputChunk => c.type === 'chunk');
         const loadedByEntry = new Set(staticClosure(bundle, chunks.filter((c) => c.isEntry).map((c) => c.fileName)));
-        const roots = chunks.filter((c) => c.facadeModuleId && startModules.some((m) => c.facadeModuleId!.replace(/\\/g, '/').endsWith(m))).map((c) => c.fileName);
+        const isStart = (id: string | null) => Boolean(id) && startModules.some((m) => id!.replace(/\\/g, '/').endsWith(m));
+        // A start module grouped into a shared chunk (vite.config.ts) has no facade chunk of its own.
+        const roots = chunks.filter((c) => isStart(c.facadeModuleId) || (c.moduleIds ?? []).some(isStart)).map((c) => c.fileName);
         const files = staticClosure(bundle, roots).filter((f) => !loadedByEntry.has(f));
         // A list, not <link> tags: src/main.tsx adds the links after it has requested device storage, so the
         // entry script and that request are not slowed by the app's chunks competing for the network and main thread.

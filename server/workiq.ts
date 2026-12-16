@@ -2,8 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SecretVault } from './vault.ts';
-import { WORKIQ_MAX_ANSWER_CHARS, WORKIQ_SECTION_MAX_CHARS } from '../src/ai/policy.ts';
-import { appendAiPromptSuffix } from '../src/ai/promptSuffix.ts';
+import { DEFAULT_WORKIQ_GRAPH_DEPTH, WORKIQ_MAX_ANSWER_CHARS, WORKIQ_SECTION_MAX_CHARS, isWorkIqGraphDepth, type WorkIqGraphDepth } from '../src/ai/policy.ts';
 import { REQUIREMENTS, type ReadinessKey } from '../src/modules/project/analysisReadiness.ts';
 
 /**
@@ -55,6 +54,7 @@ export interface SavedWorkIq extends WorkIqSettings {
 /** The Work IQ CLI route (server/workiqCli.ts): no app registration in BAS; the CLI holds the sign-in. */
 export interface SavedWorkIqCli {
   method: 'cli';
+  graphDepth: WorkIqGraphDepth;
   verifiedAt?: string;
   verification?: string;
 }
@@ -98,7 +98,7 @@ export function removeWorkIqFoundry(dir: string) {
 export type WorkIqErrorCode =
   | 'invalidSettings' | 'notConfigured' | 'notSignedIn' | 'signInNotStarted' | 'signInExpired' | 'signInDeclined' | 'authFailed'
   | 'workiqForbidden' | 'workiqBusy' | 'workiqTimeout' | 'workiqUnavailable' | 'workiqModelLimit' | 'badWorkiqResponse' | 'workiqNoGrounding' | 'invalidQuestion'
-  | 'workiqEulaRequired' | 'workiqCliMissing' | 'workiqViaFoundry' | 'foundryEntraRequired';
+  | 'workiqEulaRequired' | 'workiqCliMissing' | 'workiqViaFoundry' | 'foundryEntraRequired' | 'workiqNoProfile' | 'profileUnsupported';
 
 export class WorkIqError extends Error {
   readonly code: WorkIqErrorCode;
@@ -120,11 +120,14 @@ export function validateWorkIqSettings(input: unknown): WorkIqSettings | null {
   return { tenantId, clientId };
 }
 
-/** PUT /relay/workiq body: `{ method: 'cli' }` or the app registration (`method` optional for older clients). */
-export function validateWorkIqInput(input: unknown): { method: 'cli' } | ({ method: 'app' } & WorkIqSettings) | null {
+/** PUT /relay/workiq: the CLI with an optional graph setting, or the app registration. */
+export function validateWorkIqInput(input: unknown): { method: 'cli'; graphDepth?: WorkIqGraphDepth } | ({ method: 'app' } & WorkIqSettings) | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const { method, ...rest } = input as Record<string, unknown>;
-  if (method === 'cli') return Object.keys(rest).length === 0 ? { method: 'cli' } : null;
+  if (method === 'cli') {
+    if (Object.keys(rest).length === 0) return { method: 'cli' };
+    return Object.keys(rest).length === 1 && isWorkIqGraphDepth(rest.graphDepth) ? { method: 'cli', graphDepth: rest.graphDepth } : null;
+  }
   if (method !== undefined && method !== 'app') return null;
   const s = validateWorkIqSettings(rest);
   return s ? { method: 'app', ...s } : null;
@@ -137,7 +140,10 @@ export function loadWorkIqSettings(dir: string): StoredWorkIq | null {
     const v = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
     const verified = typeof v.verifiedAt === 'string' && Number.isFinite(Date.parse(v.verifiedAt)) && typeof v.verification === 'string' && /^[a-f0-9]{64}$/.test(v.verification)
       ? { verifiedAt: v.verifiedAt, verification: v.verification } : {};
-    if (v.method === 'cli') return { method: 'cli', ...verified };
+    if (v.method === 'cli') {
+      const graphDepth = v.graphDepth === undefined ? DEFAULT_WORKIQ_GRAPH_DEPTH : v.graphDepth;
+      return isWorkIqGraphDepth(graphDepth) ? { method: 'cli', graphDepth, ...verified } : null;
+    }
     const s = validateWorkIqSettings({ tenantId: v.tenantId, clientId: v.clientId });
     if (!s) return null;
     return { method: 'app', ...s, account: typeof v.account === 'string' && v.account.length <= 320 ? v.account : null, ...verified };
@@ -853,7 +859,7 @@ export class WorkIqService {
         const id = created.body && typeof created.body === 'object' ? (created.body as { id?: unknown }).id : undefined;
         if (typeof id !== 'string' || !/^[\w-]{1,100}$/.test(id)) throw new WorkIqError('badWorkiqResponse');
         const chat = await this.post(`${CONVERSATIONS_URL}/${encodeURIComponent(id)}/chat`, token, {
-          message: { text: appendAiPromptSuffix(prompt) },
+          message: { text: prompt },
           locationHint: { timeZone },
           // Work IQ's own web grounding is off: public material comes from the relay's site and news readers.
           contextualResources: { webContext: { isWebEnabled: false } },

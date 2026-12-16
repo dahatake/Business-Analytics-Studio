@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge, Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, MessageBar, MessageBarBody,
-  Spinner, Textarea,
+  Textarea,
 } from '@fluentui/react-components';
 import {
-  ArrowUpload20Regular, BotSparkle20Regular, CheckmarkCircle20Filled, Delete20Regular, DismissCircle20Filled, Open20Regular, Settings20Regular,
+  ArrowUpload20Regular, BotSparkle20Regular, Delete20Regular, Open20Regular, Settings20Regular,
 } from '@fluentui/react-icons';
 import { AiLiveError, aiLive, preflight, readLedger, rebindLedgerScope } from '../../ai/client.ts';
 import { jstDay } from '../../ai/budget.ts';
@@ -18,6 +18,7 @@ import { anchorFreshness } from '../../data/companyAnchor.ts';
 import { NewsRequest } from '../../data/news.ts';
 import { importedPackMeta, loadCompanyLayer, loadImportedPack, saveImportedPack } from '../../data/packStore.ts';
 import { useI18n, type Lang } from '../../i18n/index.ts';
+import { ProgressStepMarker, progressClock } from '../../ui/Progress.tsx';
 import { MAX_PROJECTS_PER_COMPANY, useProjects } from '../../state/projects.ts';
 import { latestCompanyAnchor } from '../../state/companyAnchors.ts';
 import { useSettings } from '../../state/settings.ts';
@@ -397,7 +398,6 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
 
   const labelOf = (f: RequiredField) => t(`proj.gen.field.${f}`);
   const running = phase.kind === 'running';
-  const stepIcon = (s: StepStatus) => (s === 'done' ? <CheckmarkCircle20Filled className="gen-ok" /> : s === 'failed' ? <DismissCircle20Filled className="gen-fail" /> : s === 'running' ? <Spinner size="extra-tiny" aria-hidden /> : <span className="gen-dot" aria-hidden />);
 
   return (
     <>
@@ -598,17 +598,18 @@ export function PackGenerateDialog({ open, target, prefill, onClose, onOpenProje
                     stepElapsed={Math.max(0, elapsed - stepStart.at)}
                   />
                   <p className="muted gen-progress-now">
-                    {t('proj.gen.progressNow', { percent: fmt.percent(progress?.ratio ?? 0), elapsed: `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`, tokens: progress?.tokens === null ? t('ai.tokens.unavailable') : fmt.integer(progress?.tokens ?? 0) })}
+                    {t('proj.gen.progressNow', { percent: fmt.percent(progress?.ratio ?? 0), elapsed: progressClock(elapsed), tokens: progress?.tokens === null ? t('ai.tokens.unavailable') : fmt.integer(progress?.tokens ?? 0) })}
                   </p>
                   {/* Only step changes are announced; the clocks above tick every second and would be read out each time. */}
                   <span className="visually-hidden" aria-live="polite" data-testid="gen-announce">
                     {progress ? t(progress.status === 'done' ? 'proj.gen.announceDone' : 'proj.gen.announce', { step: t(`proj.gen.stepShort.${progress.step}`) }) : ''}
                   </span>
-                  <ol className="gen-steps">
+                  <ol className="progress-steps">
                     {STEPS.map((s) => (
-                      <li key={s} data-step={s} data-status={steps[s]}>
-                        {stepIcon(steps[s])}
+                      <li key={s} data-step={s} data-status={steps[s]} aria-current={steps[s] === 'running' ? 'step' : undefined}>
+                        <ProgressStepMarker status={steps[s]} />
                         <span>{t(`proj.gen.step.${s}`)}</span>
+                        <span className="visually-hidden">{t(`ai.progress.stepStatus.${steps[s]}`)}</span>
                         {s === 'verify' && progress?.step === 'verify' && progress.round ? <span className="muted">{t('proj.gen.round', { round: progress.round, errors: progress.errors ?? 0 })}</span> : null}
                         {s === progress?.step && progress.collectRound ? <span className="muted" data-testid="gen-collect-round">{t('proj.gen.collectRound', { round: progress.collectRound, unmet: progress.unmet?.length ?? 0 })}</span> : null}
                         {s === 'collect' && <CollectSources sources={collectSources} waitingSec={steps.collect === 'running' ? Math.max(0, elapsed - stepStart.at) : 0} />}

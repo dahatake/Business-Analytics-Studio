@@ -69,6 +69,7 @@ export const DECISION = {
   draft: { ja: 'Copilotで説明の草案を作る', en: 'Draft the explanation with Copilot' },
   draftInput: { ja: '社外共有できる課題・指標・候補の情報だけを使用します。入力した判断メモ、社内資料、採用記録は送信しません。', en: 'Only shareable issue, indicator and option information is sent. Decision notes, internal records and choices are not sent.' },
   draftUnavailable: { ja: 'この課題には送信できる情報がありません。入力欄に人が記録してください。', en: 'No information on this issue can be sent. Enter a manual note instead.' },
+  draftBatch: { ja: '［全てのステップに対してCopilotでドラフト作成］でも、同じ条件で全ての課題の空欄に草案を入れます。', en: '“Create drafts for all steps with Copilot” fills the empty fields of every issue under the same rules.' },
   draftReview: { ja: 'Copilotの提案（未検証）', en: 'Copilot proposal (unverified)' },
   draftApply: { ja: '空欄だけに草案を入れる', en: 'Put the draft into empty fields only' },
   draftApplied: { ja: '空欄に入れた草案を原資料と照合してください。', en: 'Check the inserted draft against the original records.' },
@@ -94,6 +95,8 @@ export const DECISION = {
   prd: { ja: '製品要求定義書（PRD）', en: 'Product Requirements Definition (PRD)' },
   prdRule: { ja: '採用を記録し、新規開発・設定が必要と確認したソフトウェアの案だけに添付します。', en: 'Attached only for a recorded choice confirmed to need new or configured software.' },
   prdDraft: { ja: '開発・受け入れのための草案です。未確認事項は着手前に確かめてください。', en: 'Draft for implementation and acceptance. Resolve unknowns before starting.' },
+  /** FR-415 / D-86: unlike every other deliverable, the PRD's reader does not follow the project's persona. */
+  prdReader: { ja: '想定読者: ソフトウェアエンジニア（固定。ほかの成果物と違い、読み手の切り替えの対象外です）', en: 'Intended reader: software engineer (fixed; unlike other deliverables, it does not follow the reader setting)' },
 } as const;
 
 const text = z.string().trim().max(800);
@@ -111,7 +114,7 @@ const decisionRecord = z.object({
   adoption: z.object({ optionId: z.string(), date: z.iso.date() }).optional(),
 });
 export type DecisionRecord = z.infer<typeof decisionRecord>;
-type DecisionState = { focus?: string; reviews: Record<string, DecisionRecord> };
+export type DecisionState = { focus?: string; reviews: Record<string, DecisionRecord> };
 export const useDecisionReviews = createScopedStore<DecisionState>('proj.decisionReview', () => ({ reviews: {} }));
 const validChoice = (id: string, options: DecisionOption[]) => options.some((x) => x.id === id);
 export const STATUS_QUO = 'status-quo';
@@ -241,13 +244,56 @@ export function decisionDraftNumbers(draft: DecisionDraft, names: string[]) {
   return verifyNumbers(Object.values(draft).join('\n'), { names, facts: [], dates: [] }).unverified;
 }
 
-export function applyDecisionDraft(review: DecisionReview, draft: DecisionDraft): DecisionRecord | null {
+/** Fields a draft may fill: empty ones, plus (when `replaceDrafts`) ones still holding an unconfirmed draft. */
+function openDraftFields(review: DecisionReview, replaceDrafts: boolean) {
+  const drafted = new Set(review.record.fromDraft ?? []);
+  return DRAFT_FIELDS.filter((key) => !review.fields[key]?.trim() || (replaceDrafts && drafted.has(key)));
+}
+
+export function applyDecisionDraft(review: DecisionReview, draft: DecisionDraft, replaceDrafts = false): DecisionRecord | null {
   if (!review.internal || !review.issue) return null;
   const fields = { ...review.record.fields };
-  const added = DRAFT_FIELDS.filter((key) => !review.fields[key]?.trim());
+  const added = openDraftFields(review, replaceDrafts);
   if (!added.length) return null;
   for (const key of added) fields[key] = draft[key];
   return { ...review.record, fields, fromDraft: [...new Set([...(review.record.fromDraft ?? []), ...added])] };
+}
+
+export interface DecisionDraftTarget { issueId: string; name: string; prompt: string; names: string[] }
+
+/**
+ * FR-411: the issues the all-step batch drafts. Same data rule as the screen (AC-1198): an issue that cannot be shared is
+ * not sent and only counted. A diff update takes issues with an empty draft field; a full update also redoes unconfirmed drafts.
+ */
+export function decisionDraftTargets(ctx: CheckContext, lang: Lang, state: DecisionState | undefined, replaceDrafts: boolean) {
+  const targets: DecisionDraftTarget[] = [];
+  let withheld = 0;
+  const base = buildDecisionReview(ctx, lang, 'internal', state);
+  for (const { id } of base.issues) {
+    const review = buildDecisionReview(ctx, lang, 'internal', { reviews: state?.reviews ?? {}, focus: id });
+    if (review.issue?.id !== id || !openDraftFields(review, replaceDrafts).length) continue;
+    const request = decisionDraftPrompt(ctx, lang, id, review.recommendation?.id ?? review.suggested?.id);
+    if (!request) withheld += 1;
+    else targets.push({ issueId: id, name: review.issue.name, ...request });
+  }
+  return { targets, withheld, issues: base.issues.length };
+}
+
+/** FR-411: puts batch drafts into the saved decision records (current data at save time; entered text is never replaced). */
+export function mergeDecisionDrafts(
+  ctx: CheckContext, lang: Lang, state: DecisionState, drafts: readonly { issueId: string; draft: DecisionDraft }[], replaceDrafts: boolean,
+): { state: DecisionState; applied: number } {
+  const reviews = { ...state.reviews };
+  let applied = 0;
+  for (const { issueId, draft } of drafts) {
+    const review = buildDecisionReview(ctx, lang, 'internal', { reviews, focus: issueId });
+    if (review.issue?.id !== issueId) continue;
+    const updated = applyDecisionDraft(review, draft, replaceDrafts);
+    if (!updated) continue;
+    reviews[issueId] = updated;
+    applied += 1;
+  }
+  return { state: { ...state, reviews }, applied };
 }
 
 export function recordDecisionChoice(review: DecisionReview, optionId: string, today: string): DecisionRecord | null {

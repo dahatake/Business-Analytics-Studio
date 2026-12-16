@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { Badge, Button, Caption1 } from '@fluentui/react-components';
 import { CheckmarkCircle16Filled, DocumentCheckmark16Regular, Person16Regular, Ruler16Regular, Sparkle16Regular } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
-import { useSettings } from '../../state/settings.ts';
+import { useSettings, type Audience } from '../../state/settings.ts';
 import { criterionMet, PAYBACK_MAX_YEARS, resultKey, todoKey, type CheckContext, type TodoResult } from './deliverables.ts';
 import { useProjTransient } from './stores.ts';
 import { approveTaskDrafts, TaskApprovalError } from './taskDraftCommit.ts';
@@ -66,8 +66,12 @@ export function DraftStateCounts({ draft, ctx, testId }: { draft: TaskDraft; ctx
 
 type Statuses = Map<string, TaskStatus>;
 type Drafts = Record<string, TaskDraft>;
-type Shared = { ctx: CheckContext; raw: unknown; audience: string; drafts: Drafts; statuses: Statuses };
-type TaskView = Pick<Shared, 'drafts' | 'statuses'>;
+/**
+ * `statuses` replays every draft over all five steps, so it is computed on first read. With no drafts for the audience
+ * every task is either done or has nothing to approve, which callers can tell from `hasDrafts` and the task's own result.
+ */
+type TaskView = { drafts: Drafts; hasDrafts: boolean; readonly statuses: Statuses };
+type Shared = TaskView & { ctx: CheckContext; raw: unknown; audience: Audience };
 let shared: Shared | undefined;
 
 /** Every task's draft status (one replay per data state, shared by all cards). */
@@ -77,7 +81,12 @@ export function useTaskStatuses(ctx: CheckContext): TaskView {
   return useMemo(() => {
     if (shared && shared.ctx === ctx && shared.raw === raw && shared.audience === audience) return shared;
     const drafts = normalizeTaskDrafts(raw);
-    shared = { ctx, raw, audience, drafts, statuses: taskStatuses(ctx, drafts, audience) };
+    const prefix = taskDraftKey(audience, '');
+    let statuses: Statuses | undefined;
+    shared = {
+      ctx, raw, audience, drafts, hasDrafts: Object.keys(drafts).some((key) => key.startsWith(prefix)),
+      get statuses() { return statuses ??= taskStatuses(ctx, drafts, audience); },
+    };
     return shared;
   }, [ctx, raw, audience]);
 }
@@ -94,17 +103,19 @@ export function approvalError(t: (k: MessageKey, v?: Record<string, string | num
 export function TaskDraftLine({ r, ctx }: { r: TodoResult; ctx: CheckContext }) {
   const { t, lang } = useI18n();
   const audience = useSettings((s) => s.audience);
-  const { drafts, statuses } = useTaskStatuses(ctx);
+  const view = useTaskStatuses(ctx);
   const openTaskDraft = useProjTransient((s) => s.openTaskDraft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const badge = <DataStateBadge state="confirmed" testId={`dlv-td-state-${r.todo.id}`} />;
+  const confirmed = () => (criterionMet(r) ? badge : null);
+  if (!view.hasDrafts) return confirmed();
+  const { drafts, statuses } = view;
   const status = statuses.get(r.todo.id);
   const draft = drafts[taskDraftKey(audience, r.todo.id)];
   const label = (id: string) => t(todoKey(id), { max: PAYBACK_MAX_YEARS });
   if (!status || status.state === 'none') return null;
-  if (status.state === 'done') {
-    return criterionMet(r) ? <DataStateBadge state="confirmed" testId={`dlv-td-state-${r.todo.id}`} /> : null;
-  }
+  if (status.state === 'done') return confirmed();
   const approve = async () => {
     setBusy(true);
     setError(null);

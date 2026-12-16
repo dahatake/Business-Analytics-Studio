@@ -5,7 +5,6 @@ import { evaluateGate } from '../src/ai/gate.ts';
 import { selectOutbound } from '../src/ai/redact.ts';
 import { aiComplete, aiRequestFits, aiRequestLength, preflight, readLedger, registerMock, setLiveTransport, setRuntimeSettingsProvider, type LiveCall } from '../src/ai/client.ts';
 import { loaded } from '../src/data/pack.ts';
-import { appendAiPromptSuffix } from '../src/ai/promptSuffix.ts';
 import { stripPromptScaffolding } from '../src/ai/promptScaffold.ts';
 
 const okBudget = checkBudget([], new Date('2026-11-09T00:00:00Z'), { use: 'explain', estimatedInputTokens: 10, maxOutputTokens: 100 });
@@ -185,7 +184,7 @@ describe('AI client', () => {
     const pf = preflight({ use: 'explain', lang: 'en', prompt: 'Explain', entities: loaded.pack.entities });
     expect(pf.internalCount).toBeGreaterThan(0);
     expect(pf.personCount).toBe(10);
-    expect(pf.estimatedInputTokens).toBe(estimateTokens(appendAiPromptSuffix('Explain' + pf.context)));
+    expect(pf.estimatedInputTokens).toBe(estimateTokens('Explain' + pf.context));
     expect(pf.reasons).toEqual([]);
   });
 

@@ -118,3 +118,11 @@ export function workIqRequiredFor(provider: Provider): boolean {
 export const WORKIQ_MAX_ANSWER_CHARS = 12_000;
 export const WORKIQ_SECTION_MAX_CHARS = 6_000;
 export const WORKIQ_ITEM_MAX_CHARS = 9_000;
+
+export const WORKIQ_GRAPH_DEPTHS = [5, 10, 15] as const;
+export type WorkIqGraphDepth = typeof WORKIQ_GRAPH_DEPTHS[number];
+export const DEFAULT_WORKIQ_GRAPH_DEPTH: WorkIqGraphDepth = WORKIQ_GRAPH_DEPTHS[0];
+
+export function isWorkIqGraphDepth(value: unknown): value is WorkIqGraphDepth {
+  return WORKIQ_GRAPH_DEPTHS.some((depth) => depth === value);
+}

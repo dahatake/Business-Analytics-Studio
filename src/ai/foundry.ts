@@ -12,7 +12,7 @@ export const CONNECTION_INPUT_ERRORS = ['invalidBody', 'invalidEndpoint', 'proje
 export type ConnectionInputError = (typeof CONNECTION_INPUT_ERRORS)[number];
 export const FOUNDRY_ERRORS = [
   'dnsFailure', 'networkError', 'tlsError', 'proxyAuthRequired', 'proxyError', 'unauthorized', 'forbidden', 'deploymentNotFound',
-  'invalidApiRequest', 'contentFiltered', 'providerBusy', 'providerError', 'badProviderResponse', 'outputLimit', 'timeout', 'aborted',
+  'invalidApiRequest', 'contentFiltered', 'providerBusy', 'rateBudgetTooSmall', 'providerError', 'badProviderResponse', 'outputLimit', 'timeout', 'aborted',
 ] as const;
 export type FoundryError = (typeof FOUNDRY_ERRORS)[number];
 

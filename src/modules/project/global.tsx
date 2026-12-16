@@ -98,7 +98,7 @@ export function Stepper() {
   const { step } = useActiveProject();
   const setStep = useProjects((s) => s.setStep);
   const ctx = useDeferredCheckContext();
-  const handoffs = useMemo(() => handoffViews(ctx, lang), [ctx, lang]);
+  const handoffs = useMemo(() => ctx ? handoffViews(ctx, lang) : null, [ctx, lang]);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = IMPROVEMENT_STEPS.indexOf(step);
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -108,12 +108,13 @@ export function Stepper() {
     refs.current[next]?.focus();
   };
   return (
-    <nav className="proj-stepper" aria-label={t('proj.stepper.label')} data-testid="proj-stepper">
+    <nav className="proj-stepper" aria-label={t('proj.stepper.label')} aria-busy={handoffs ? undefined : true} data-testid="proj-stepper">
       <ol role="list">
         {IMPROVEMENT_STEPS.map((s, i) => {
           const isCurrent = i === current;
           // handoffViews already judged every step's to-dos on this ctx; reuse it instead of evaluating each step again.
-          const complete = handoffs[i]!.todos.complete;
+          const view = handoffs?.[i];
+          const complete = view?.todos.complete ?? false;
           const Icon = STEP_ICONS[s][isCurrent ? 'filled' : 'regular'];
           return (
             <li key={s}>
@@ -123,9 +124,9 @@ export function Stepper() {
                 className="proj-step"
                 aria-current={isCurrent ? 'step' : undefined}
                 data-step={s}
-                data-complete={complete}
-                data-handoff={handoffs[i]?.status}
-                title={`${i + 1} ${t(`proj.step.${s}`)}${complete ? ` — ${t('dlv.status.done')}` : ''} — ${t(`dlv.handoff.status.${handoffs[i]?.status ?? 'none'}`)}`}
+                data-complete={view ? complete : undefined}
+                data-handoff={view?.status}
+                title={`${i + 1} ${t(`proj.step.${s}`)}${complete ? ` — ${t('dlv.status.done')}` : ''}${view ? ` — ${t(`dlv.handoff.status.${view.status}`)}` : ''}`}
                 onClick={() => { setStep(s); navigate(hrefFor('/step', { step: s })); }}
                 onKeyDown={(e) => onKey(e, i)}
               >
@@ -138,7 +139,7 @@ export function Stepper() {
                   </span>
                   <span className="proj-step-description">{t(`proj.stepper.description.${s}`)}</span>
                 </span>
-                <span className="visually-hidden">{t(complete ? 'dlv.status.done' : 'dlv.status.todo')}</span>
+                {view && <span className="visually-hidden">{t(complete ? 'dlv.status.done' : 'dlv.status.todo')}</span>}
               </button>
             </li>
           );

@@ -1,4 +1,5 @@
 import { createScopedStore } from '../../state/projects.ts';
+import { normalizeCitations, type WhyCitation } from './citations.ts';
 
 /**
  * FR-407: the "why?" ladder a person writes under an item (usually a cause): each step answers "why?" about the one
@@ -17,6 +18,8 @@ export interface WhyStep {
   evidence: string;
   /** A pack source the step rests on. */
   sourceId?: string;
+  /** FR-414: the sources Copilot gave for this step when it was suggested; a person still has to confirm it. */
+  citations?: WhyCitation[];
   at: string;
 }
 
@@ -36,10 +39,12 @@ const nextId = (chains: WhyChains) => {
 const confirmable = (s: Pick<WhyStep, 'evidence' | 'sourceId'>) => s.evidence.trim() !== '' || !!s.sourceId;
 
 /** Adds the next "why?" under the anchor; unchanged when the ladder is full or the text is blank. */
-export function addWhy(chains: WhyChains, anchor: string, text: string, at: string): WhyChains {
+export function addWhy(chains: WhyChains, anchor: string, text: string, at: string, citations: readonly WhyCitation[] = []): WhyChains {
   const steps = chains[anchor] ?? [];
   if (steps.length >= WHY_MAX_DEPTH || !text.trim()) return chains;
-  return { ...chains, [anchor]: [...steps, { id: nextId(chains), text: text.trim(), status: 'hypothesis', evidence: '', at }] };
+  const cited = normalizeCitations(citations);
+  const step: WhyStep = { id: nextId(chains), text: text.trim(), status: 'hypothesis', evidence: '', ...(cited.length ? { citations: cited } : {}), at };
+  return { ...chains, [anchor]: [...steps, step] };
 }
 
 export function updateWhy(chains: WhyChains, anchor: string, id: string, patch: Partial<Pick<WhyStep, 'text' | 'evidence' | 'sourceId'>>, at: string): WhyChains {
@@ -94,7 +99,12 @@ export function normalizeChains(raw: unknown): WhyChains {
           && (w.sourceId === undefined || typeof w.sourceId === 'string');
       })
       .slice(0, WHY_MAX_DEPTH)
-      .map((s) => (s.status === 'confirmed' && !confirmable(s) ? { ...s, status: 'hypothesis' as const } : s));
+      .map((s) => {
+        const { citations: rawCitations, ...rest } = s;
+        const citations = normalizeCitations(rawCitations);
+        const step: WhyStep = citations.length ? { ...rest, citations } : rest;
+        return step.status === 'confirmed' && !confirmable(step) ? { ...step, status: 'hypothesis' as const } : step;
+      });
     if (ok.length) out[anchor] = ok;
   }
   return out;

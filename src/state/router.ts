@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type MouseEvent } from 'react';
+import { useLayoutEffect, useSyncExternalStore, type MouseEvent } from 'react';
 
 export interface Route {
   path: string;
@@ -47,6 +47,12 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+function openRouteTargetGroups(id: string) {
+  for (let parent = document.getElementById(id)?.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+}
+
 /** Target ids belong to the main screen, never to the persistent header or an overlay. */
 export function focusRouteTarget(id: string) {
   const el = document.getElementById(id);
@@ -54,9 +60,7 @@ export function focusRouteTarget(id: string) {
     console.warn(`Navigation target not found in the current screen: ${id}`);
     return;
   }
-  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-    if (parent instanceof HTMLDetailsElement) parent.open = true;
-  }
+  openRouteTargetGroups(id);
   // An open modal owns the keyboard (Escape, Tab); moving focus behind it would leave the dialog unreachable.
   if (!document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]')) el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -65,9 +69,12 @@ export function focusRouteTarget(id: string) {
 /** Mount inside the screen's Suspense boundary, so lazy-loaded targets exist before focusing. */
 export function useRouteTarget() {
   const route = useRoute();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = route.query.get('target');
     if (!target) return;
+    // Its group opens in the commit that renders it, so a click on that group is not undone a frame later;
+    // focus and scroll wait a frame, for content rendered after mount above the target.
+    openRouteTargetGroups(target);
     const raf = requestAnimationFrame(() => focusRouteTarget(target));
     return () => cancelAnimationFrame(raf);
   }, [route]);

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Badge, Button } from '@fluentui/react-components';
-import { ArrowDownload20Regular, FolderArrowRight20Regular } from '@fluentui/react-icons';
+import { Badge, Button, Field, Select } from '@fluentui/react-components';
+import { ArrowDownload20Regular, Eye20Regular, FolderArrowRight20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
 import { hrefFor } from '../../state/router.ts';
@@ -12,14 +12,17 @@ import { effectiveBa, useBaEdits } from '../bizanalysis/store.ts';
 import { useWhyChains } from '../why/chains.ts';
 import { buildAnalysisPackage } from './analysisPackage.ts';
 import { packageEntries, packageHtml } from './analysisPackageHtml.ts';
+import { ArtifactPreview, ReportPreview } from './ArtifactPreview.tsx';
 import { docReadiness, docsForStep, LAYER_LABEL, QUALITY_GROUP_LABEL, QUALITY_GROUPS, type AnalysisPackage, type PkgDoc } from './analysisPackageModel.ts';
 import { completionPrompt, packageFileNames, packageMarkdown } from './analysisPackageRender.ts';
 import { useTargetNames } from './common.tsx';
 import type { CheckContext } from './deliverables.ts';
 import { DECISION, useDecisionReviews } from './decisionReview.ts';
 import { canChooseLocation, saveFilesToFolder, saveTextAs, type SaveResult } from './saveFile.ts';
+import { useDeliverables } from './stores.ts';
 
 type Saver = { (): Promise<SaveResult> };
+type Format = 'html' | 'md' | 'prd' | 'prompt';
 
 /** FR-401: the decision package of the project, built from the data in the language and for the audience on screen. */
 export function useAnalysisPackage(ctx: CheckContext): AnalysisPackage {
@@ -73,10 +76,13 @@ function DocCard({ doc }: { doc: PkgDoc }) {
 export function AnalysisPackagePanel({ step, ctx }: { step: ImprovementStep; ctx: CheckContext }) {
   const { t, lang } = useI18n();
   const pkg = useAnalysisPackage(ctx);
+  const scope = useDeliverables((s) => s.scope);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ pkg: AnalysisPackage; scope: string; step: ImprovementStep; format: Format } | null>(null);
   const files = packageFileNames(pkg);
   const docs = step === 'deliverable' ? pkg.docs : docsForStep(pkg, step);
+  const prd = pkg.prd;
   const ok = pkg.quality.filter((q) => q.ok).length;
   const report = (r: SaveResult, file: string) => setStatus(r === 'cancelled' ? t('dlv.pkg.cancelled') : t(r === 'saved' ? 'dlv.pkg.saved' : 'dlv.pkg.downloaded', { file }));
   const run = async (save: Saver, file: string) => {
@@ -89,6 +95,18 @@ export function AnalysisPackagePanel({ step, ctx }: { step: ImprovementStep; ctx
       setBusy(false);
     }
   };
+  const formats = {
+    html: { label: 'HTML', name: files.html, content: () => packageHtml(pkg), mime: 'text/html', kind: 'HTML' },
+    md: { label: 'Markdown', name: files.md, content: () => packageMarkdown(pkg), mime: 'text/markdown', kind: 'Markdown' },
+    prd: prd && { label: DECISION.prd[lang], name: prd.name, content: () => prd.content, mime: 'text/markdown', kind: 'Markdown' },
+    prompt: { label: t('dlv.preview.prompt'), name: files.prompt, content: () => completionPrompt(pkg), mime: 'text/plain', kind: 'Text' },
+  };
+  const save = ({ name, content, mime, kind }: NonNullable<(typeof formats)[Format]>) => {
+    void run(() => saveTextAs(name, content(), mime, kind), name);
+  };
+  const active = preview?.pkg === pkg && preview.scope === scope && preview.step === step ? preview : null;
+  const previewFile = active && formats[active.format];
+  const previewHtml = useMemo(() => active?.format === 'html' ? packageHtml(pkg, 'preview') : '', [active?.format, pkg]);
   return (
     <Panel title={t('dlv.pkg.title')} className="span-full" testId="dlv-pkg" id="dlv-pkg">
       <p>{t('dlv.pkg.intro')}</p>
@@ -119,18 +137,39 @@ export function AnalysisPackagePanel({ step, ctx }: { step: ImprovementStep; ctx
       )}
       <p className="muted">{t('dlv.pkg.audience', { audience: t(pkg.audience === 'internal' ? 'dlv.pkg.audience.internal' : 'dlv.pkg.audience.external') })}</p>
       <div className="proj-row">
-        <Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => void run(() => saveTextAs(files.html, packageHtml(pkg), 'text/html', 'HTML'), files.html)} data-testid="dlv-pkg-save-html">{t('dlv.pkg.saveHtml')}</Button>
-        {pkg.prd && <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => {
-          const prd = pkg.prd;
-          if (prd) void run(() => saveTextAs(prd.name, prd.content, 'text/markdown', 'Markdown'), prd.name);
-        }} data-testid="dlv-pkg-save-prd"><PlainText text={DECISION.prd[lang]} /></Button>}
-        <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => void run(() => saveTextAs(files.md, packageMarkdown(pkg), 'text/markdown', 'Markdown'), files.md)} data-testid="dlv-pkg-save-md">{t('dlv.pkg.saveMd')}</Button>
-        <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => void run(() => saveTextAs(files.prompt, completionPrompt(pkg), 'text/plain', 'Text'), files.prompt)} data-testid="dlv-pkg-save-prompt">{t('dlv.pkg.savePrompt')}</Button>
+        <Button appearance="primary" icon={<Eye20Regular />} disabled={busy} onClick={() => {
+          setStatus('');
+          setPreview({ pkg, scope, step, format: 'html' });
+        }} data-testid="dlv-pkg-preview">{t('dlv.preview.open')}</Button>
+        <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => save(formats.html)} data-testid="dlv-pkg-save-html">{t('dlv.pkg.saveHtml')}</Button>
+        {formats.prd && <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => { if (formats.prd) save(formats.prd); }} data-testid="dlv-pkg-save-prd"><PlainText text={DECISION.prd[lang]} /></Button>}
+        <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => save(formats.md)} data-testid="dlv-pkg-save-md">{t('dlv.pkg.saveMd')}</Button>
+        <Button icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => save(formats.prompt)} data-testid="dlv-pkg-save-prompt">{t('dlv.pkg.savePrompt')}</Button>
         <Button icon={<FolderArrowRight20Regular />} disabled={busy} onClick={() => void run(() => saveFilesToFolder(packageEntries(pkg), `${files.base}.zip`), files.base)} data-testid="dlv-pkg-save-folder">{t('dlv.pkg.saveFolder')}</Button>
       </div>
       {pkg.audience === 'internal' && <p className="muted"><PlainText text={DECISION.prdRule[lang]} /></p>}
       <p className="muted">{canChooseLocation() ? t('dlv.pkg.whereChoose') : t('dlv.pkg.whereDownload')} {t('dlv.pkg.promptHint')}</p>
       <p role="status" data-testid="dlv-pkg-status">{status}</p>
+      {active && previewFile && (
+        <ArtifactPreview title={t('dlv.preview.title', { name: pkg.title })} onClose={() => setPreview(null)}
+          onSave={() => save(previewFile)} busy={busy} status={status} testId="dlv-pkg-preview-dialog">
+          <Field label={t('dlv.preview.format')}>
+            <Select value={active.format} onChange={(_, d) => {
+              const format = d.value;
+              if (format === 'html' || format === 'md' || format === 'prompt' || (format === 'prd' && formats.prd)) {
+                setStatus('');
+                setPreview({ ...active, format });
+              }
+            }}>
+              <option value="html">{formats.html.label}</option>
+              <option value="md">{formats.md.label}</option>
+              {formats.prd && <option value="prd">{formats.prd.label}</option>}
+              <option value="prompt">{formats.prompt.label}</option>
+            </Select>
+          </Field>
+          {active.format === 'html' ? <ReportPreview html={previewHtml} title={pkg.title} onClose={() => setPreview(null)} /> : <pre className="dlv-preview-text">{previewFile.content()}</pre>}
+        </ArtifactPreview>
+      )}
     </Panel>
   );
 }

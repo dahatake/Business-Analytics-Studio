@@ -48,6 +48,7 @@ export function buildAnalysisPackage(input: PackageInput): AnalysisPackage {
     content: [
       `# ${L(DECISION.prd)} — ${k.text(selected.name)}`, '',
       `> ${L(DECISION.prdDraft)}`, '',
+      `- ${L(DECISION.prdReader)}`,
       `- ${L(DECISION.issue)}: ${decision.issue?.name ?? L(DECISION.unknown)}`,
       `- ${L(DECISION.question)}: ${decision.fields.question || L(DECISION.unknown)}`,
       `- ${L(DECISION.adoptedAt)}: ${decision.adoption?.date ?? L(DECISION.unknown)}`,

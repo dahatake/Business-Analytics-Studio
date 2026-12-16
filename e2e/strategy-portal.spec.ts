@@ -265,9 +265,8 @@ test('batch token labels identify business objectives and KPI/OKR pick and fill'
     await page.getByTestId('dlv-batch-generate').click();
     await expect(page.getByTestId('dlv-batch-objectives')).toHaveAttribute('data-status', 'done');
     await expect(page.getByTestId('dlv-batch-kpiOkr')).toHaveAttribute('data-status', 'done');
-    // FR-380: the business process is drafted after KPI/OKR and before the step fields.
+    // FR-380: the business process waits only for the objectives; the queue runs it alongside the step fields.
     await expect(page.getByTestId('dlv-batch-workflow')).toHaveAttribute('data-status', 'working');
-    await expect(page.getByTestId('dlv-batch-fields-asis')).toHaveAttribute('data-status', 'pending');
 
     const objective = page.locator('[data-testid="dlv-batch-tokens-row"][data-use="objectiveDraft"]');
     const pick = page.locator('[data-testid="dlv-batch-tokens-row"][data-step="kpiOkr:pick"]');

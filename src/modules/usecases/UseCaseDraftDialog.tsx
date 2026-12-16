@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, MessageBar, MessageBarBody, ProgressBar, Select, Spinner,
+  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, MessageBar, MessageBarBody, Select, Spinner,
 } from '@fluentui/react-components';
 import { Sparkle20Regular } from '@fluentui/react-icons';
 import { AiLiveError } from '../../ai/client.ts';
@@ -15,6 +15,7 @@ import { useSettings } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { reasonKey } from '../ai/AiCommon.tsx';
 import { AiProgress } from '../ai/AiProgress.tsx';
+import { ProgressHeader, ProgressStepMarker, ProgressTrack, progressClock, useProgressTime, type ProgressStatus } from '../../ui/Progress.tsx';
 import { openAiSettings } from '../ai/uiStore.ts';
 import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
 import { openCandidates } from './derive.ts';
@@ -213,6 +214,7 @@ function Surface({ initialSource, listed, onClose, onSave, onSaveListed, onOpen 
 }
 
 type JobStatus = 'pending' | 'working' | 'done' | 'failed' | 'skipped';
+const progressStatus = (value: JobStatus): ProgressStatus => value === 'working' ? 'running' : value;
 
 /** The listed use case as it is now: a registered one by id, a candidate while it is still open. */
 function currentBase(target: UseCase): UseCase | undefined {
@@ -232,13 +234,15 @@ function BatchBody({ header, listed, onBusy, onSaved, onOpen, onClose }: {
   onOpen: (id: string) => void;
   onClose: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t, lang, fmt } = useI18n();
   const [targets] = useState<UseCaseBatchTarget[]>(() => useCaseBatchTargets(listed, useUseCases.getState().value));
   const jobs = targets.filter((target) => !target.skip);
   const [statuses, setStatuses] = useState<Record<string, JobStatus>>(() => Object.fromEntries(targets.map((x) => [x.uc.id, x.skip ? 'skipped' : 'pending'])));
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [failures, setFailures] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [startedAt, setStartedAt] = useState<number>();
+  const { elapsed } = useProgressTime(startedAt ?? 0, busy);
   const [error, setError] = useState('');
   const [interrupted, setInterrupted] = useState(false);
   const [current, setCurrent] = useState<{ id: string; startedAt: number } | null>(null);
@@ -259,6 +263,7 @@ function BatchBody({ header, listed, onBusy, onSaved, onOpen, onClose }: {
     if (controller.current) return;
     const abort = new AbortController();
     controller.current = abort;
+    setStartedAt(Date.now());
     setBusy(true);
     onBusy(true);
     setError('');
@@ -343,7 +348,10 @@ function BatchBody({ header, listed, onBusy, onSaved, onOpen, onClose }: {
         <p>{t('uc.ai.batch.intro')}</p>
         {jobs.length === 0 ? <p role="status" data-testid="uc-ai-batch-none">{t('uc.ai.batch.none')}</p> : (
           <>
-            <ProgressBar value={done / jobs.length} aria-label={t('uc.ai.batch.progress', { done, total: jobs.length })} />
+            <ProgressHeader percent={fmt.percent(done / jobs.length)} label={currentName ? loc(currentName, lang) : undefined}
+              time={startedAt === undefined ? undefined : t('ai.progress.time.start', { elapsed: progressClock(elapsed) })} />
+            <ProgressTrack value={done / jobs.length} label={t('uc.ai.batch.progress', { done, total: jobs.length })}
+              segments={jobs.map(({ uc }) => ({ id: uc.id, status: progressStatus(statuses[uc.id] ?? 'pending') }))} />
             <p role="status" data-testid="uc-ai-batch-progress">{t('uc.ai.batch.progress', { done, total: jobs.length })}</p>
           </>
         )}
@@ -359,16 +367,16 @@ function BatchBody({ header, listed, onBusy, onSaved, onOpen, onClose }: {
         {jobs.length > 0 && done === jobs.length && <p role="status" data-testid="uc-ai-batch-complete">{t('uc.ai.batch.complete')}</p>}
         <section aria-label={t('uc.ai.batch.list')}>
           <h3>{t('uc.ai.batch.list')}</h3>
-          <ol className="uc-batch-list">
+          <ol className="progress-steps uc-batch-list">
             {targets.map((target) => {
               const id = target.uc.id;
               const value = statuses[id] ?? 'pending';
               return (
-                <li key={id} data-testid={`uc-ai-batch-${id}`} data-status={value}>
-                  <strong>{loc(target.uc.name, lang)}</strong>
-                  <span className="muted"> ({t(personaLabel(target.uc.persona))})</span>
-                  {' — '}{t(statusKey(target))}
-                  {value === 'working' && <Spinner size="tiny" aria-hidden />}
+                <li key={id} data-testid={`uc-ai-batch-${id}`} data-status={value} aria-current={value === 'working' ? 'step' : undefined}>
+                  <ProgressStepMarker status={progressStatus(value)} />
+                  <span><strong>{loc(target.uc.name, lang)}</strong>
+                    <small className="muted"> ({t(personaLabel(target.uc.persona))})</small>
+                    {' — '}{t(statusKey(target))}</span>
                   {failures[id] && <p className="uc-error">{failures[id]}</p>}
                   {!busy && drafts[id] && (
                     <Button size="small" appearance="transparent" onClick={() => onOpen(drafts[id]!)}>{t('uc.ai.batch.open')}</Button>

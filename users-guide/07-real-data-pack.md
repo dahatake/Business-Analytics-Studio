@@ -136,6 +136,16 @@ npm run workiq:check
 
 #### 3. BAS の画面で Work IQ CLI を選ぶ
 
+**AI 設定 → Work IQ → この PC の Work IQ CLI** にある **グラフの探索範囲** で **5・10・15** を選んで保存できます（初期値は **5**）。
+関係を調べる検索（Entity）では最大で何段のつながりをたどるか、資料を横断する検索（Topic）では話題の候補をいくつまで検討するかを指定します。
+10 や 15 は、複数の資料をまたぐ長いつながりを調べたいときに使います。根拠が足りなければ無理につなげず、返せる根拠だけを引用します。
+保存後の検索から適用され、Work IQ の接続検証はやり直す必要がありません。この設定は、この PC でグラフをたどる処理だけに使います。
+
+Copilot は、質問に応じて通常検索・関係検索・話題検索を使い分けます。**AI 設定で Microsoft Decision の検証済み接続**があれば判定に使います。
+現在の対応モデルは [Microsoft-Decision-1.1](https://learn.microsoft.com/ja-jp/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision) です。
+Decision に質問本文や資料は送らず、PC で見つけた質問の特徴だけを送ります。Decision を使えないときも、PC 上の判定で検索を続けます。
+関係検索で途中の根拠が足りなければ、Work IQ に原文資料を最大1回追加で探しに行きます。資料に書かれた別名・略称は、その出典と一緒に使います。
+
 1. `run.cmd` で BAS を起動し、最初の画面の **AI 設定** ボタン（またはアプリの左のメニューの **AI 設定**）を押し、AI 設定ダイアログを開きます。
 2. 「接続先」が **Microsoft Foundry** になっていることを確認します。下のほうに「Work IQ（Microsoft 365 の社内情報。Microsoft Foundry のときだけ）」の欄があります。
 3. 「中継プロセスから Work IQ への接続方法」で **この PC の Work IQ CLI（推奨…）** を選び、**Work IQ CLI を使う** を押します。「Work IQ CLI を選びました。…」と表示され、状態（「Work IQ のサインイン」の横の表示）が「Work IQ CLI を選択済み（未検証）」になります。すでに保存済みのときも押せます。押しても検証の結果は消えません。

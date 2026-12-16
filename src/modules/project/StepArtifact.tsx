@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Badge, Button, Field, Textarea } from '@fluentui/react-components';
-import { ArrowDownload20Regular, Checkmark16Regular, Sparkle20Regular } from '@fluentui/react-icons';
-import { useI18n } from '../../i18n/index.ts';
+import { ArrowDownload20Regular, Checkmark16Regular, Eye20Regular, Sparkle20Regular } from '@fluentui/react-icons';
+import { useI18n, type Lang } from '../../i18n/index.ts';
 import { glossaryMarkdown } from '../../i18n/plainTerms.ts';
 import type { ImprovementStep } from '../../state/projects.ts';
 import { Panel } from '../../ui/Panel.tsx';
@@ -8,6 +9,7 @@ import { PlainText } from '../../ui/PlainText.tsx';
 import { AuthorBadge, downloadText, useTargetNames } from './common.tsx';
 import { approveField, fieldHintKey, fieldIsVague, fieldKey, hasDate, hasNumber, normalizeDeliverables, setField, STEP_DEFS, type CheckContext, type FieldDef } from './deliverables.ts';
 import { safeFileStem } from './actionPlan.ts';
+import { ArtifactPreview } from './ArtifactPreview.tsx';
 import { deliverableNameKey, todayIn } from './deliverablesUi.tsx';
 import { useDeliverables, useFieldDrafts, useProjTransient, useProjUi } from './stores.ts';
 
@@ -78,6 +80,8 @@ export function StepArtifact({ step, ctx }: { step: ImprovementStep; ctx: CheckC
   const { t, lang } = useI18n();
   const names = useTargetNames();
   const doc = ctx.deliverables.docs[step];
+  const scope = useDeliverables((s) => s.scope);
+  const [preview, setPreview] = useState<{ scope: string; step: ImprovementStep; lang: Lang; body: string; filename: string } | null>(null);
   const openDraft = useProjTransient((s) => s.openDraft);
   const savedDraft = useFieldDrafts((s) => s.value[`internal:${step}`]);
   const ids = ESSENTIAL_FIELDS[step];
@@ -88,7 +92,7 @@ export function StepArtifact({ step, ctx }: { step: ImprovementStep; ctx: CheckC
   });
   const count = notes.filter((n) => n.text).length;
   const title = t(deliverableNameKey(step));
-  const save = () => {
+  const artifact = () => {
     const body = [
       `# ${title} — ${t('ck.artifact.title')}`, '', `> ${t('ck.artifact.note')}`, '',
       ...notes.flatMap(({ field, text }) => [
@@ -98,8 +102,9 @@ export function StepArtifact({ step, ctx }: { step: ImprovementStep; ctx: CheckC
       ]),
     ].join('\n');
     const filename = `${safeFileStem(`${names.project}-${title}-${t('ck.artifact.title')}`)}.md`;
-    downloadText(filename, body + glossaryMarkdown(body, lang), 'text/markdown');
+    return { scope, step, lang, body: body + glossaryMarkdown(body, lang), filename };
   };
+  const save = ({ filename, body }: ReturnType<typeof artifact>) => downloadText(filename, body, 'text/markdown');
   return (
     <Panel title={t('ck.artifact.title')} testId="ck-artifact" className="span-full">
       <p className="ck-lead"><strong><PlainText text={title} /></strong> — {t('ck.artifact.note')}</p>
@@ -108,11 +113,18 @@ export function StepArtifact({ step, ctx }: { step: ImprovementStep; ctx: CheckC
       </div>
       <p className="muted ck-small" role="status" data-testid="ck-artifact-count">{t('ck.artifact.count', { count, total: fields.length })}</p>
       <div className="ck-actions">
-        <Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={!count} onClick={save} data-testid="ck-artifact-save">{t('ck.artifact.save')}</Button>
+        <Button appearance="primary" icon={<Eye20Regular />} onClick={() => setPreview(artifact())} data-testid="ck-artifact-preview">{t('dlv.preview.open')}</Button>
+        <Button icon={<ArrowDownload20Regular />} disabled={!count} onClick={() => save(artifact())} data-testid="ck-artifact-save">{t('ck.artifact.save')}</Button>
         <Button icon={<Sparkle20Regular />} onClick={() => openDraft(step)} data-testid="ck-artifact-draft">
           {t(savedDraft?.lang === lang || savedDraft?.fills?.length ? 'dlv.draft.review' : 'ck.artifact.draft')}
         </Button>
       </div>
+      {preview?.scope === scope && preview.step === step && preview.lang === lang && (
+        <ArtifactPreview title={t('dlv.preview.title', { name: t('ck.artifact.title') })} onClose={() => setPreview(null)}
+          busy={!count} onSave={() => save(preview)} testId="ck-artifact-preview-dialog">
+          <pre className="dlv-preview-text">{preview.body}</pre>
+        </ArtifactPreview>
+      )}
     </Panel>
   );
 }

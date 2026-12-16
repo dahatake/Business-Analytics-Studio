@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Field, Input, Select, Textarea } from '@fluentui/react-components';
 import { aiLive } from '../../ai/client.ts';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
@@ -8,6 +8,7 @@ import { hrefFor } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
 import { PageHeader } from '../../ui/Panel.tsx';
 import { PlainText } from '../../ui/PlainText.tsx';
+import { AiProgress } from '../ai/AiProgress.tsx';
 import { useWhyChains } from '../why/chains.ts';
 import { whyHref } from '../why/link.ts';
 import {
@@ -111,7 +112,7 @@ function OptionList({ options, lens }: { options: DecisionReview['options']; len
 }
 
 export function DecisionScreen() {
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const label = (k: keyof typeof DECISION) => DECISION[k][lang];
   const ctx = useCheckContext();
   const scope = useCurrentScope();
@@ -125,6 +126,8 @@ export function DecisionScreen() {
   const [choice, setChoice] = useState<{ issue: string | undefined; id: string }>();
   const [draft, setDraft] = useState<{ value: DecisionDraft; requestKey: string }>();
   const [busy, setBusy] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => abortRef.current?.abort(), []);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const compareId = useId();
@@ -140,13 +143,16 @@ export function DecisionScreen() {
     }));
   };
   const generate = async () => {
-    if (!request || busy) return;
+    if (!request || abortRef.current) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setDraft(undefined);
     setStatus('');
     setError('');
     try {
-      const response = await aiLive({ use: 'deliverableDraft', lang, prompt: request.prompt, scope, maxOutputTokens: 8000, timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS });
+      const response = await aiLive({ use: 'deliverableDraft', lang, prompt: request.prompt, scope, maxOutputTokens: 8000, timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS }, controller.signal);
+      controller.signal.throwIfAborted();
       if (latest.current !== requestKey || currentScope() !== scope || useSettings.getState().audience !== audience) {
         setError(label('draftChanged'));
         return;
@@ -159,8 +165,10 @@ export function DecisionScreen() {
         setError(label('draftInvalid'));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (controller.signal.aborted) setStatus(t('ai.progress.cancelled'));
+      else setError(e instanceof Error ? e.message : String(e));
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -279,7 +287,12 @@ export function DecisionScreen() {
               <details className="decision-detail">
                 <summary>{label('draft')}</summary>
                 <p>{label(request ? 'draftInput' : 'draftUnavailable')}</p>
+                <p><small>{label('draftBatch')}</small></p>
                 <Button appearance="primary" disabled={!request || busy} aria-busy={busy} onClick={() => void generate()}>{label('draft')}</Button>
+                {busy && <>
+                  <AiProgress stage="generate" result="process" limitMs={DELIVERABLE_DRAFT_TIMEOUT_MS} testId="decision-draft-progress" />
+                  <Button onClick={() => abortRef.current?.abort()}>{t('ai.progress.cancel')}</Button>
+                </>}
                 {draftValue && <div>
                   <h3>{label('draftReview')}</h3>
                   <dl>{DRAFT_FIELDS.map((key) => <div key={key}><dt>{label(key)}</dt><dd><PlainText text={draftValue[key]} /></dd></div>)}</dl>

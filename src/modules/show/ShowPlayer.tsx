@@ -7,6 +7,7 @@ import {
   Record20Regular, RecordStop20Regular,
 } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
+import { ProgressHeader, ProgressTrack } from '../../ui/Progress.tsx';
 import { loaded } from '../../data/pack.ts';
 import { useSettings } from '../../state/settings.ts';
 import { usePackVersion } from '../../state/packEdits.ts';
@@ -353,9 +354,9 @@ export function ShowPlayer({ program }: { program: Program }) {
       onPointerDown={activity}
     >
       <nav className="show-progress" aria-label={t('show.progress.label')}>
-        <div className="show-progress-track" role="progressbar" aria-label={t('show.progress.label')} aria-valuemin={1} aria-valuemax={total} aria-valuenow={index + 1} aria-valuetext={progressText}>
-          <span className="show-progress-fill" style={{ width: `${((index + 1) / total) * 100}%` }} />
-        </div>
+        <ProgressHeader label={progressText} decorative />
+        <ProgressTrack className="show-progress-track" label={t('show.progress.label')} min={1} max={total} value={index + 1} valueText={progressText}
+          segments={slides.map((s, i) => ({ id: s.id, status: i < index ? 'done' : i === index ? 'current' : 'pending', fill: i <= index ? 1 : 0 }))} />
         <ol className="show-markers">
           {slides.map((s, i) => (
             <li key={s.id}>

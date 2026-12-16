@@ -53,10 +53,11 @@ export function outcomeItems(visible: ReturnType<typeof visibleOutcomes>): Outco
   ];
 }
 
-export function useOutcomeItems(ctx: AppCheckContext, lang: Lang, audience: Audience) {
-  const data = useMemo(() => expectedOutcomes(ctx, lang), [ctx, lang]);
-  const visible = useMemo(() => visibleOutcomes(data, audience), [data, audience]);
-  const items = useMemo(() => outcomeItems(visible), [visible]);
+/** `ctx` is null while the shell's first render is pending (useDeferredCheckContext): no items yet. */
+export function useOutcomeItems(ctx: AppCheckContext | null, lang: Lang, audience: Audience) {
+  const data = useMemo(() => ctx ? expectedOutcomes(ctx, lang) : null, [ctx, lang]);
+  const visible = useMemo(() => data ? visibleOutcomes(data, audience) : null, [data, audience]);
+  const items = useMemo(() => visible ? outcomeItems(visible) : [], [visible]);
   return { data, visible, items };
 }
 

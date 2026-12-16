@@ -143,6 +143,8 @@ class DeviceStorage implements Storage {
   private stopped = false;
   private readonly failedBinary = new Map<string, unknown>();
   private binaryWrites = 0;
+  /** Another window saved while this one was saving; read its changes once this window's saves finish. */
+  private refreshWanted = false;
   private readonly binaryTasks = new Set<Promise<void>>();
   constructor(private state: DeviceSnapshot, private readonly token: string) {
     for (const [key, record] of Object.entries(state.records)) if (record.value !== null) this.values.set(key, record.value);
@@ -200,7 +202,7 @@ class DeviceStorage implements Storage {
         localStorage.setItem(SAVED, crypto.randomUUID());
         report(this.binaryWrites ? 'saving' : 'saved');
       } catch (error) { this.fail(error); }
-    })().finally(() => { this.running = null; });
+    })().finally(() => { this.running = null; this.refreshIfWanted(); });
     return this.running;
   }
   async flushAll(): Promise<void> {
@@ -236,14 +238,23 @@ class DeviceStorage implements Storage {
     } catch (error) {
       this.failedBinary.set(key, value);
       this.fail(error);
-    } finally { this.binaryWrites--; }
+    } finally { this.binaryWrites--; this.refreshIfWanted(); }
   }
   recovery() { return { current: Object.fromEntries(this.values), pendingChanges: [...this.pending.values()], failedBinary: Object.fromEntries(this.failedBinary) }; }
+  private busy() { return this.pending.size > 0 || this.running !== null || this.binaryWrites > 0; }
+  private refreshIfWanted() {
+    if (!this.refreshWanted || this.stopped || this.busy()) return;
+    this.refreshWanted = false;
+    void this.refresh().catch(() => { /* Status is visible in the storage guard. */ });
+  }
   async refresh(): Promise<void> {
-    if (this.stopped || this.pending.size || this.running || this.binaryWrites) return;
+    if (this.stopped) return;
+    // Skipping would lose the other window's change: no further notice comes for it.
+    if (this.busy()) { this.refreshWanted = true; return; }
     try {
       const next = snapshot(await request('state', this.token, undefined, this.state.id));
-      if (this.stopped || this.pending.size || this.running || this.binaryWrites) return;
+      if (this.stopped) return;
+      if (this.busy()) { this.refreshWanted = true; return; }
       validateApplicationData(next.records);
       for (const [key, record] of Object.entries(next.records)) {
         if (record.revision === this.state.records[key]?.revision) continue;

@@ -4,6 +4,7 @@ import { CONNECTION_INPUT_ERRORS, CONNECTION_TEST_TIMEOUT_MS, FOUNDRY_ERRORS, ty
 import { FOUNDRY_SERVICES_CHECK_TIMEOUT_MS, FoundryServices, MEDIA_TEST_TIMEOUT_MS, type FoundryServicesInfo, type MediaService, type MediaUnavailable, type SpeechRoute } from '../../ai/mediaConnection.ts';
 import { DECISION_INPUT_ERRORS, DECISION_TEST_TIMEOUT_MS, DECISION_TIMEOUT_MS, validateDecisionConnection, type DecisionConnection, type DecisionRequest, type DecisionResult } from '../../ai/decision.ts';
 import { isConfidentialLabel } from '../../ai/sensitivity.ts';
+import { DEFAULT_WORKIQ_GRAPH_DEPTH, isWorkIqGraphDepth, type WorkIqGraphDepth } from '../../ai/policy.ts';
 import { stripPromptScaffolding } from '../../ai/promptScaffold.ts';
 
 /** Browser side of the localhost relay (FR-011). Secret values only travel in PUT bodies and are never read back. */
@@ -92,6 +93,7 @@ export interface WorkIqStatus {
   account: string | null;
   signedIn: boolean;
   verifiedAt: string | null;
+  graphDepth?: WorkIqGraphDepth;
   /** The Foundry route's saved project and connection, and its own check (null when not saved). */
   foundry?: { endpoint: string; connection: string; verifiedAt: string | null; refusedAt?: string | null } | null;
 }
@@ -139,7 +141,10 @@ function asWorkIq(v: unknown): WorkIqStatus | null {
     ? { endpoint: f.endpoint, connection: f.connection, verifiedAt: typeof f.verifiedAt === 'string' ? f.verifiedAt : null, refusedAt: typeof f.refusedAt === 'string' ? f.refusedAt : null } : null;
   const common = { account: typeof w.account === 'string' ? w.account : null, signedIn: w.signedIn === true, verifiedAt: typeof w.verifiedAt === 'string' ? w.verifiedAt : null, foundry };
   if (w.method === 'foundry') return foundry ? { method: 'foundry', tenantId: null, clientId: null, ...common } : null;
-  if (w.method === 'cli') return { method: 'cli', tenantId: null, clientId: null, ...common };
+  if (w.method === 'cli') {
+    const graphDepth = w.graphDepth === undefined ? DEFAULT_WORKIQ_GRAPH_DEPTH : w.graphDepth;
+    return isWorkIqGraphDepth(graphDepth) ? { method: 'cli', tenantId: null, clientId: null, graphDepth, ...common } : null;
+  }
   return typeof w.tenantId === 'string' && typeof w.clientId === 'string' ? { method: 'app', tenantId: w.tenantId, clientId: w.clientId, ...common } : null;
 }
 
@@ -403,6 +408,7 @@ async function errorCode(res: Response): Promise<string> {
  * 'liveFailed'. Cancelling closes the request, which also stops the relay's upstream call.
  */
 export const relayTransport: LiveTransport = async (call: LiveCall, signal?: AbortSignal): Promise<LiveResult> => {
+  signal?.throwIfAborted();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), call.timeoutMs + TRANSPORT_GRACE_MS);
   const onAbort = () => controller.abort();
@@ -416,6 +422,7 @@ export const relayTransport: LiveTransport = async (call: LiveCall, signal?: Abo
         ...(call.media?.length ? { media: call.media } : {}),
         // Metadata for the relay's diagnostics log of a failed call; the relay accepts only short ids.
         ...(call.stage && /^[\w:.-]{1,80}$/.test(call.stage) ? { stage: call.stage } : {}),
+        ...(call.reader ? { reader: call.reader } : {}),
       }),
       signal: controller.signal,
     });
@@ -709,7 +716,7 @@ export async function decisionScreen(req: DecisionRequest, signal?: AbortSignal)
 /** The provider the Work IQ material goes to; the relay refuses any other. */
 export type WorkIqProvider = 'foundry' | 'copilotSdk';
 
-export type WorkIqSettingsInput = { method: 'cli' } | { method: 'app'; tenantId: string; clientId: string };
+export type WorkIqSettingsInput = { method: 'cli'; graphDepth?: WorkIqGraphDepth } | { method: 'app'; tenantId: string; clientId: string };
 
 /** Saves the route: the Work IQ CLI, or the tenant and public-client app (client) ID. A change signs the user out in the relay. */
 export async function saveWorkIqSettings(input: WorkIqSettingsInput): Promise<{ ok: true; workiq: WorkIqStatus } | { ok: false; error: string }> {
@@ -903,4 +910,24 @@ export async function askWorkIq(q: WorkIqQuestionInput & { provider?: WorkIqProv
   if (!a) throw new RelayError(502, 'badRelayAnswer');
   if (isConfidentialLabel(a.sensitivity) && !confidentialGate(q.company, [a.sensitivity!])) throw new RelayError(403, 'confidentialNotAllowed');
   return a;
+}
+
+/** FR-415: the directory fields Work IQ reads for the persona draft (Work IQ CLI route only). */
+export interface WorkIqProfileInfo {
+  jobTitle?: string;
+  department?: string;
+  companyName?: string;
+  managerTitle?: string;
+  managerDepartment?: string;
+  fetchedAt: string;
+}
+
+export async function fetchWorkIqProfile(signal?: AbortSignal): Promise<WorkIqProfileInfo> {
+  const res = await relayFetch('/relay/workiq/profile', { ...jsonInit('POST', {}), signal });
+  if (!res.ok) throw new RelayError(res.status, await errorCode(res));
+  const b = (await res.json()) as Record<string, unknown>;
+  const str = (k: string) => (typeof b[k] === 'string' && (b[k] as string).trim() ? { [k]: (b[k] as string).trim().slice(0, 120) } : {});
+  const out = { ...str('jobTitle'), ...str('department'), ...str('companyName'), ...str('managerTitle'), ...str('managerDepartment') } as Omit<WorkIqProfileInfo, 'fetchedAt'>;
+  if (!out.jobTitle && !out.department) throw new RelayError(404, 'workiqNoProfile');
+  return { ...out, fetchedAt: typeof b.fetchedAt === 'string' ? b.fetchedAt : new Date().toISOString() };
 }

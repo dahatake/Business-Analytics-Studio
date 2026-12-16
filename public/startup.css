@@ -22,21 +22,21 @@ html, body { margin: 0; }
 }
 .startup h1 { margin: 20px 0 28px; font-size: clamp(1.3rem, 5vw, 1.8rem); line-height: 1.3; }
 .startup p { margin: 14px 0 0; color: #d3d9ee; font-size: 0.95rem; line-height: 1.5; }
-.startup-indicator { height: 4px; overflow: hidden; border-radius: 4px; background: #505a78; }
+.startup-indicator { height: 14px; margin-block-start: 8px; overflow: hidden; border-radius: 4px; background: #505a78; box-shadow: inset 0 0 0 1px #a4bcff; }
 .startup-indicator span {
   display: block;
   width: 40%;
   height: 100%;
   border-radius: inherit;
-  background: #a4bcff;
-  animation: startup-progress 1.5s ease-in-out infinite alternate;
+  background: repeating-linear-gradient(-45deg, #a4bcff 0 6px, #c0d0ff 6px 12px);
+  animation: startup-progress 1.8s ease-in-out infinite;
 }
-@keyframes startup-progress { to { transform: translateX(150%); } }
+@keyframes startup-progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) {
-  .startup-indicator span { animation: none; width: 100%; }
+  .startup-indicator span { animation: none; }
 }
-.startup[data-reduce-motion='true'] .startup-indicator span { animation: none; width: 100%; }
+.startup[data-reduce-motion='true'] .startup-indicator span { animation: none; }
 @media (forced-colors: active) {
-  .startup-indicator { border: 1px solid CanvasText; height: 6px; }
+  .startup-indicator { border: 1px solid CanvasText; }
   .startup-indicator span { background: Highlight; }
 }

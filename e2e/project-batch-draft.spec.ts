@@ -35,6 +35,10 @@ function answer(request: RelayRequest): string {
     return JSON.stringify({ items });
   }
   if (request.prompt.startsWith('[bas-proj:workflowDraft]')) return JSON.stringify(workflowAnswer(request.prompt));
+  if (request.prompt.startsWith('[bas-proj:decisionReview]')) return JSON.stringify({
+    question: '試す案を決める', difference: '差を確かめる', outlook: '現状の傾向を確認する',
+    reason: '試行と現状を比べる', switchWhen: '結果が変われば見直す', reviewMeasure: '手戻りを測る',
+  });
   // FR-385: the issue diagnosis gets a complete answer (the app's own deterministic mock).
   if (request.prompt.startsWith(DIAGNOSIS_MARK)) return diagnosisMockAnswer(request.prompt);
   if (request.prompt.startsWith('[bas-proj:solution:')) {
@@ -72,7 +76,7 @@ async function setupBatch(page: Page, provider: Provider, failOnce?: string, aud
   await page.route('**/relay/ai', async (route) => {
     const request = route.request().postDataJSON() as RelayRequest;
     // FR-376: the task phase's calls (stage tasks:<todo>) are counted by the task-draft test, not here.
-    if (!request.stage?.startsWith('tasks:') && !request.stage?.startsWith('projectData:')) requests.push(request);
+    if (!request.stage?.startsWith('tasks:') && !request.stage?.startsWith('projectData:') && !request.stage?.startsWith('decision:')) requests.push(request);
     if (shouldFail && request.prompt.includes(failOnce!)) {
       shouldFail = false;
       await route.fulfill({ status: 504, json: { error: 'fixtureTimeout' } });
@@ -265,12 +269,12 @@ test.describe('all-step live drafts', () => {
       // D-68: a diff update is the default; nothing is drafted yet, so no job is skipped. copilotSdk checks the full update.
       const diff = provider === 'foundry';
       await expect(page.getByTestId('dlv-batch-mode-diff')).toBeChecked();
-      await expect(page.getByTestId('dlv-batch-plan')).toHaveText('作成 21 項目・作成済みのため省略 0 項目');
+      await expect(page.getByTestId('dlv-batch-plan')).toHaveText('作成 22 項目・作成済みのため省略 0 項目');
       if (!diff) await page.getByTestId('dlv-batch-mode-full').check();
       await confirmBatch(page);
       await expect(page.getByTestId('dlv-batch-mode-full')).toBeDisabled();
       await expect(page.getByRole('dialog', { name: '全ステップと分析データのドラフトを一括作成' })).toBeVisible();
-      await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 110_000 });
+      await expect(page.getByTestId('dlv-batch-progress')).toContainText('22/22', { timeout: 110_000 });
       // D-44: the As-Is deliverable (22 sections) is drafted as a fields call and a tasks call.
       expect(requests).toHaveLength(20);
       expect(requests.every((request) => request.provider === provider)).toBe(true);
@@ -279,7 +283,17 @@ test.describe('all-step live drafts', () => {
       expect(requests.filter((request) => request.prompt.startsWith('[bas-proj:solution:'))).toHaveLength(6);
       expect(requests.filter((request) => request.use === 'stepBrief')).toHaveLength(5);
       expect(requests.filter((request) => request.use === 'strategyOverview')).toHaveLength(1);
-
+      // FR-411: the decision screen's issues are drafted too, as unconfirmed Copilot suggestions.
+      await expect(page.getByTestId('dlv-batch-decision')).toHaveAttribute('data-status', 'done');
+      await expect(page.getByTestId('dlv-batch-decision-summary')).toContainText('件の課題の空欄に草案を入れました');
+      await expect(page.getByTestId('dlv-batch-decision-summary')).toContainText('社内限定の課題');
+      const reviews = JSON.parse((await deviceSnapshot(page)).records['bas.scope.demo.proj.decisionReview']!.value!).reviews as Record<string, { fields: Record<string, string>; fromDraft: string[] }>;
+      expect(Object.keys(reviews).length).toBeGreaterThan(0);
+      for (const review of Object.values(reviews)) {
+        expect(review.fields.reason).toBe('試行と現状を比べる');
+        expect(review.fromDraft).toEqual(expect.arrayContaining(['difference', 'outlook', 'reason', 'switchWhen', 'reviewMeasure']));
+        expect(review.fields.decider).toBeUndefined();
+      }
       const saved = (await deviceSnapshot(page)).records;
       const deliverables = JSON.parse(saved['bas.scope.demo.proj.deliverables']!.value!);
       const drafts = JSON.parse(saved['bas.scope.demo.proj.fieldDrafts']!.value!);
@@ -356,9 +370,9 @@ test.describe('all-step live drafts', () => {
       if (lang === 'ja') await openBatch(page);
       else await page.getByTestId('dlv-draft').click();
       await confirmBatch(page);
-      await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 110_000 });
+      await expect(page.getByTestId('dlv-batch-progress')).toContainText('22/22', { timeout: 110_000 });
       // FR-376: the task phase adds one row per task it asked Copilot about (tasks:<todo>).
-      expect(calls.filter((call) => !call.stage.startsWith('tasks:') && !call.stage.startsWith('projectData:'))).toHaveLength(20);
+      expect(calls.filter((call) => !call.stage.startsWith('tasks:') && !call.stage.startsWith('projectData:') && !call.stage.startsWith('decision:'))).toHaveLength(20);
       await expect(page.getByTestId('dlv-batch-tokens-row')).toHaveCount(calls.length);
 
       const unknown = lang === 'ja' ? '不明' : 'unknown';
@@ -417,7 +431,7 @@ test.describe('all-step live drafts', () => {
     await expect(page.locator('main#main')).toBeVisible();
     await openBatch(page);
     await confirmBatch(page);
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 60_000 });
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('22/22', { timeout: 60_000 });
     await expect(page.getByTestId('dlv-batch-error')).toHaveCount(0);
     expect(requests).toHaveLength(20);
   });
@@ -426,7 +440,7 @@ test.describe('all-step live drafts', () => {
     await setupBatch(page, 'foundry');
     await openBatch(page);
     await confirmBatch(page);
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 110_000 });
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('22/22', { timeout: 110_000 });
     await expect(page.getByTestId('dlv-batch-tasks-summary')).toContainText('件のタスクにドラフトを保存しました');
     // Nothing is applied by the batch: the sign-off still waits.
     let saved = JSON.parse((await deviceSnapshot(page)).records['bas.scope.demo.proj.deliverables']!.value!);
@@ -481,7 +495,7 @@ test.describe('all-step live drafts', () => {
     await expect(page.getByTestId('dlv-approve-all-drafts')).toHaveText('全てのドラフトを承認');
     await openBatch(page);
     await confirmBatch(page);
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 110_000 });
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('22/22', { timeout: 110_000 });
     await page.getByTestId('dlv-batch-dialog').getByRole('button', { name: '閉じる' }).click();
     await expect(page.getByTestId('dlv-batch-dialog')).toHaveCount(0);
 
@@ -524,7 +538,7 @@ test.describe('all-step live drafts', () => {
     const requests = await setupBatch(page, 'foundry', '[bas-proj:deliverable:tobe]');
     await openBatch(page);
     await confirmBatch(page);
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('20/21', { timeout: 110_000 });
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/22', { timeout: 110_000 });
     await expect(page.getByTestId('dlv-batch-error')).toContainText('1 件を作成できませんでした');
     await expect(page.getByTestId('dlv-batch-failure-fields-tobe')).toContainText('実接続に失敗');
     await expect(page.getByTestId('dlv-batch-fields-asis')).toHaveAttribute('data-status', 'done');
@@ -532,7 +546,7 @@ test.describe('all-step live drafts', () => {
     await expect(page.getByTestId('dlv-batch-fields-kpi')).toHaveAttribute('data-status', 'done');
     await page.getByTestId('dlv-batch-generate').click();
     await expect(page.getByTestId('ai-live-confirm')).toHaveCount(0);
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 110_000 });
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('22/22', { timeout: 110_000 });
     await expect(page.getByTestId('dlv-batch-error')).toHaveCount(0);
     expect(requests.filter((request) => request.prompt.includes('[bas-proj:deliverable:asis]'))).toHaveLength(2);
     expect(requests.filter((request) => request.prompt.includes('[bas-proj:deliverable:tobe]'))).toHaveLength(2);
@@ -548,7 +562,7 @@ test.describe('all-step live drafts', () => {
     });
     await openBatch(page);
     await confirmBatch(page);
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('20/21', { timeout: 110_000 });
+    await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/22', { timeout: 110_000 });
     await expect(page.getByTestId('dlv-batch-failure-fields-kpi')).toContainText('出力上限');
     const kpi = requests.filter((request) => request.prompt.includes('[bas-proj:deliverable:kpi]'));
     expect(kpi).toHaveLength(2);
@@ -589,8 +603,10 @@ test.describe('all-step live drafts', () => {
       await expect(progress).toContainText('成果物の各項目を作成しています');
       await expect(progress.getByTestId('dlv-batch-current-progress-detail')).toContainText('2 回のうち 1 回目');
       await expect(progress.getByTestId('dlv-batch-current-progress-status')).toContainText('この処理の開始から 0:02 経過', { timeout: 5000 });
-      await expect(page.getByTestId('dlv-batch-progress')).toContainText('1/21');
-      await expect(page.getByTestId('dlv-batch-progress-bar')).toHaveAttribute('aria-valuenow', String(1 / 21));
+      // Another draft can finish while both calls for the As-Is draft are still gated.
+      await expect(page.getByTestId('dlv-batch-fields-tobe')).toHaveAttribute('data-status', 'done');
+      await expect(page.getByTestId('dlv-batch-fields-asis')).toHaveAttribute('data-status', 'working');
+      await expect(page.getByTestId('dlv-batch-tasks')).toHaveAttribute('data-status', 'pending');
       await expect(progress.getByTestId('dlv-batch-current-progress-bar')).toHaveAttribute('aria-valuetext', '3 段階中 1 段階完了');
       const scan = await new AxeBuilder({ page } as unknown as ConstructorParameters<typeof AxeBuilder>[0])
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -601,7 +617,7 @@ test.describe('all-step live drafts', () => {
       await expect(progress).toHaveAttribute('data-activity', 'tasks');
       await expect(progress).toContainText('タスク別の推奨案を作成しています');
       await expect(progress.getByTestId('dlv-batch-current-progress-detail')).toContainText('2 回のうち 2 回目');
-      await expect(page.getByTestId('dlv-batch-progress')).toContainText('1/21');
+      await expect(page.getByTestId('dlv-batch-tasks')).toHaveAttribute('data-status', 'pending');
 
       await page.setViewportSize({ width: 390, height: 844 });
       const mobile = await dialog.boundingBox();
@@ -619,8 +635,7 @@ test.describe('all-step live drafts', () => {
       await expect(cancelled.locator('th')).toContainText('推定を含む');
 
       await page.getByTestId('dlv-batch-generate').click();
-      await expect(page.getByTestId('dlv-batch-progress')).toContainText('21/21', { timeout: 110_000 });
-      await expect(page.getByTestId('dlv-batch-progress-bar')).toHaveAttribute('aria-valuenow', '1');
+      await expect(page.getByTestId('dlv-batch-progress-bar')).toHaveAttribute('aria-valuenow', '1', { timeout: 110_000 });
       await expect(page.getByTestId('dlv-batch-progress-bar')).toHaveAttribute('aria-valuemax', '1');
     } finally {
       releaseFields();
@@ -634,11 +649,11 @@ test.describe('all-step live drafts', () => {
     await openBatch(page);
     await confirmBatch(page);
     await expect(page.getByTestId('dlv-batch-fields-tobe')).toHaveAttribute('data-status', 'working', { timeout: 30_000 });
+    await expect(page.getByTestId('dlv-batch-fields-asis')).toHaveAttribute('data-status', 'done');
     await page.getByTestId('dlv-batch-stop').click();
     release();
-    await expect(page.getByTestId('dlv-batch-progress')).toContainText('3/21');
     await expect(page.getByTestId('dlv-batch-fields-tobe')).toHaveAttribute('data-status', 'pending');
-    expect(requests).toHaveLength(4);
+    expect(requests.filter(({ stage }) => stage?.startsWith('fields-asis:'))).toHaveLength(2);
     await page.getByTestId('dlv-batch-fields-asis').getByRole('button', { name: 'この成果物のドラフトを確認' }).click();
     await expect(page.getByTestId('dlv-draft-mode')).toHaveAttribute('data-mode', 'live');
     const key = 'bas.scope.demo.proj.fieldDrafts';
@@ -657,11 +672,12 @@ test.describe('all-step live drafts', () => {
   });
 
   test('stops rather than overwriting a draft changed in another device session', async ({ page }) => {
-    const requests = await setupBatch(page, 'foundry');
+    await setupBatch(page, 'foundry');
     const release = await holdTobe(page);
     await openBatch(page);
     await confirmBatch(page);
     await expect(page.getByTestId('dlv-batch-fields-tobe')).toHaveAttribute('data-status', 'working', { timeout: 30_000 });
+    await expect(page.getByTestId('dlv-batch-fields-asis')).toHaveAttribute('data-status', 'done');
     const key = 'bas.scope.demo.proj.fieldDrafts';
     const current = JSON.parse((await deviceSnapshot(page)).records[key]!.value!);
     current['internal:asis'].fields.problem = '別の作業で更新';
@@ -676,7 +692,6 @@ test.describe('all-step live drafts', () => {
     release();
     await expect(page.getByTestId('dlv-batch-error')).toContainText('変更されたため停止', { timeout: 30_000 });
     await expect(page.getByTestId('dlv-batch-generate')).toBeDisabled();
-    expect(requests).toHaveLength(4);
     const saved = JSON.parse((await deviceSnapshot(page)).records[key]!.value!);
     expect(saved['internal:asis'].fields.problem).toBe('別の作業で更新');
   });

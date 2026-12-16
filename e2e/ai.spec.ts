@@ -711,16 +711,20 @@ test.describe('AI settings and relay (FR-275, FR-282, FR-168, NFR-SEC-001/005/01
 
     test(`${lang}: Work IQ CLI route needs no app registration; the user accepts the EULA and retrieval is still verified`, async ({ page }) => {
       let saved = false;
+      let graphDepth = 5;
+      const newDepth = lang === 'ja' ? 10 : 15;
       let eula = 0;
       let verifiedAt: string | null = null;
-      const state = () => (saved ? { method: 'cli', tenantId: null, clientId: null, account: null, signedIn: verifiedAt !== null, verifiedAt } : null);
+      const state = () => (saved ? { method: 'cli', graphDepth, tenantId: null, clientId: null, account: null, signedIn: verifiedAt !== null, verifiedAt } : null);
       await page.route('**/relay/status', async (route) => {
         const response = await route.fetch();
         await route.fulfill({ json: { ...await response.json(), workiq: state() } });
       });
       await page.route('**/relay/workiq', async (route) => {
         expect(route.request().method()).toBe('PUT');
-        expect(route.request().postDataJSON()).toEqual({ method: 'cli' });
+        const body = route.request().postDataJSON();
+        expect(body).toEqual(saved ? { method: 'cli', graphDepth: newDepth } : { method: 'cli' });
+        graphDepth = body.graphDepth ?? graphDepth;
         saved = true;
         await route.fulfill({ json: { workiq: state() } });
       });
@@ -738,6 +742,9 @@ test.describe('AI settings and relay (FR-275, FR-282, FR-168, NFR-SEC-001/005/01
       await expect(page.getByTestId('ai-workiq-route-cli')).toBeChecked();
       await expect(page.getByTestId('ai-workiq-tenant')).toHaveCount(0);
       await expect(page.getByTestId('ai-workiq-eula')).toHaveCount(0);
+      const depthSelect = page.getByTestId('ai-workiq-graph-depth');
+      await expect(depthSelect).toHaveValue('5');
+      await expect(depthSelect.locator('option')).toHaveText(['5', '10', '15']);
       await page.getByTestId('ai-workiq-save').click();
       await expect(page.getByTestId('ai-workiq-msg')).toContainText(lang === 'en' ? 'Work IQ CLI is selected' : 'Work IQ CLI を選びました');
       await expect(page.getByTestId('ai-workiq-state')).toContainText(lang === 'en' ? 'not verified yet' : '未検証');
@@ -756,6 +763,13 @@ test.describe('AI settings and relay (FR-275, FR-282, FR-168, NFR-SEC-001/005/01
       await page.getByTestId('ai-workiq-check').click();
       await expect(page.getByTestId('ai-workiq-verification')).toContainText('2026-11-11T06:00:00.000Z');
       await expect(page.getByTestId('ai-workiq-state')).toContainText(lang === 'en' ? 'Work IQ CLI ready' : 'Work IQ CLI を利用可能');
+      await depthSelect.selectOption(String(newDepth));
+      await page.getByTestId('ai-workiq-save').click();
+      await expect(page.getByTestId('ai-workiq-msg')).toContainText(lang === 'en' ? 'Graph search depth saved' : 'グラフの探索範囲を保存しました');
+      await page.reload();
+      await reopenAiSettings(page);
+      await expect(depthSelect).toHaveValue(String(newDepth));
+      await expect(page.getByTestId('ai-workiq-verification')).toContainText('2026-11-11T06:00:00.000Z');
       expect(await scan(page)).toEqual([]);
     });
 

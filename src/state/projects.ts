@@ -6,6 +6,7 @@ import type { CompanyAnchor } from '../data/companyAnchor.ts';
 import { companyAnchorKey, deleteCompanyAnchor, saveCompanyAnchor } from './companyAnchors.ts';
 import { AlignmentSchema, alignmentEvaluationKey, type Alignment } from '../modules/project/companyAlignment.ts';
 import { deleteCompanyLayer, setPackCompanyResolver } from '../data/packStore.ts';
+import { isViewpoint, viewpointOf, type PersonaFields, type Viewpoint } from './persona.ts';
 
 /** PARAM-031: projects per company. */
 export const MAX_PROJECTS_PER_COMPANY = 50;
@@ -40,8 +41,11 @@ export interface Company extends CompanyProfile {
   createdAt: string;
 }
 
-/** What the project is about, as the user entered it; the pack generator starts from this. */
-export interface ProjectBrief {
+/**
+ * What the project is about, as the user entered it; the pack generator starts from this. FR-415: the persona fields
+ * say who works on the project and which business decision maker it serves.
+ */
+export interface ProjectBrief extends PersonaFields {
   purpose?: string;
   focus?: string;
   /** FR-341: the business unit the project is about; empty lets generation estimate it from the material. */
@@ -142,6 +146,8 @@ interface ProjectsState {
   /** The last project opened, offered first on the launch screen. */
   lastProjectId: string | null;
   demoStep: ImprovementStep;
+  /** FR-415: the view the demo is read in (projects keep theirs in the brief). */
+  demoViewpoint: Viewpoint;
   addCompany: (name: string, profile?: CompanyProfile) => { ok: true; id: string } | { ok: false; reason: 'emptyName' | 'duplicate' };
   renameCompany: (id: string, name: string) => RenameResult;
   /** Merges the given fields into the company profile; empty strings clear a field. */
@@ -162,6 +168,8 @@ interface ProjectsState {
   restoreMergeWarning: (id: string) => void;
   setTarget: (target: WorkTarget) => void;
   setStep: (step: ImprovementStep) => void;
+  /** FR-415: switches the active target between the worker's and the decision maker's view. */
+  setViewpoint: (viewpoint: Viewpoint) => void;
 }
 
 export const PROJECTS_STORAGE_KEY = 'bas.projects';
@@ -253,6 +261,7 @@ export const useProjects = create<ProjectsState>()(
       target: { kind: 'demo' },
       lastProjectId: null,
       demoStep: 'asis',
+      demoViewpoint: 'worker',
       addCompany: (raw, profile) => {
         const name = raw.trim();
         if (!name) return { ok: false, reason: 'emptyName' };
@@ -418,6 +427,12 @@ export const useProjects = create<ProjectsState>()(
         if (t.kind === 'demo') set({ demoStep: step });
         else set((s) => ({ projects: s.projects.map((p) => (p.id === t.projectId ? { ...p, step } : p)) }));
       },
+      setViewpoint: (viewpoint) => {
+        if (!isViewpoint(viewpoint)) return;
+        const t = get().target;
+        if (t.kind === 'demo') set({ demoViewpoint: viewpoint });
+        else get().updateProjectBrief(t.projectId, { viewpoint });
+      },
     }),
     {
       name: PROJECTS_STORAGE_KEY,
@@ -428,9 +443,11 @@ export const useProjects = create<ProjectsState>()(
         const s = { ...((persisted ?? {}) as Partial<ProjectsState>) } as { projects?: { step?: unknown }[]; demoStep?: unknown };
         if (Array.isArray(s.projects)) s.projects = s.projects.map((p) => ({ ...p, step: migrateStep(p.step) }));
         if ('demoStep' in s) s.demoStep = migrateStep(s.demoStep);
+        const v = s as { demoViewpoint?: unknown };
+        if ('demoViewpoint' in v && !isViewpoint(v.demoViewpoint)) delete v.demoViewpoint;
         return { ...current, ...(s as Partial<ProjectsState>) };
       },
-      partialize: ({ companies, projects, relations, mergeDismissals, target, lastProjectId, demoStep }) => ({ companies, projects, relations, mergeDismissals, target, lastProjectId, demoStep }),
+      partialize: ({ companies, projects, relations, mergeDismissals, target, lastProjectId, demoStep, demoViewpoint }) => ({ companies, projects, relations, mergeDismissals, target, lastProjectId, demoStep, demoViewpoint }),
     },
   ),
 );
@@ -503,6 +520,18 @@ export function useActiveProject(): { project: Project | null; company: Company 
     const company = project ? s.companies.find((c) => c.id === project.companyId) ?? null : null;
     return { project, company, step: project?.step ?? 'asis' };
   }));
+}
+
+/** FR-415: the active target's persona fields and the view it is read in. */
+export function personaOf(s: Pick<ProjectsState, 'target' | 'projects' | 'demoViewpoint'>): { brief: PersonaFields | undefined; viewpoint: Viewpoint } {
+  if (s.target.kind === 'demo') return { brief: undefined, viewpoint: s.demoViewpoint ?? 'worker' };
+  const projectId = s.target.projectId;
+  const brief = s.projects.find((p) => p.id === projectId)?.brief;
+  return { brief, viewpoint: viewpointOf(brief) };
+}
+
+export function useActivePersona(): { brief: PersonaFields | undefined; viewpoint: Viewpoint } {
+  return useProjects(useShallow(personaOf));
 }
 
 export interface ScopedState<T> {

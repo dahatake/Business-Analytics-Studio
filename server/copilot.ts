@@ -38,19 +38,31 @@ export interface CopilotCompletion {
   outputTokens: number | null;
 }
 
-export type CopilotErrorCode = 'sdkUnavailable' | 'startFailed' | 'notSignedIn' | 'unknownModel' | 'timeout' | 'aborted' | 'providerError' | 'emptyAnswer' | 'unsupportedAttachment';
+export type CopilotErrorCode = 'sdkUnavailable' | 'startFailed' | 'notSignedIn' | 'unknownModel' | 'timeout' | 'aborted' | 'providerBusy' | 'providerError' | 'emptyAnswer' | 'unsupportedAttachment';
 
 export class CopilotError extends Error {
   readonly code: CopilotErrorCode;
 
-  constructor(code: CopilotErrorCode) {
+  constructor(code: CopilotErrorCode, readonly retryAfterMs?: number, readonly retryable = true) {
     super(code);
     this.code = code;
   }
 }
 
+function copilotThrottle(data: unknown): CopilotError | undefined {
+  if (typeof data !== 'object' || data === null) return;
+  const code = 'errorCode' in data ? data.errorCode : 'code' in data ? data.code : undefined;
+  if (!(('errorType' in data && data.errorType === 'rate_limit') ||
+      ('status' in data && data.status === 429) || ('statusCode' in data && data.statusCode === 429) ||
+      code === 429 || code === 'rateLimited' || code === 'rate_limit_exceeded')) return;
+  const delay = 'retryAfterMs' in data ? data.retryAfterMs : undefined;
+  return new CopilotError('providerBusy',
+    typeof delay === 'number' && Number.isFinite(delay) && delay >= 0 ? Math.min(delay, 604_800_000) : undefined,
+    code !== 'user_weekly_rate_limited');
+}
+
 /* The small part of the SDK the relay uses (tests inject a fake with the same shape). */
-interface SdkEvent { data?: Record<string, unknown> }
+interface SdkEvent { agentId?: string; data?: Record<string, unknown> }
 export interface SdkSession {
   sessionId: string;
   on(eventType: string, handler: (event: SdkEvent) => void): () => void;
@@ -213,6 +225,11 @@ export class CopilotService {
         tokensAvailable = false;
       }
     });
+    // Older runtimes deliver session.error but the SDK rejects sendAndWait with only its message.
+    let sessionThrottle: CopilotError | undefined;
+    const offError = session.on('session.error', (event) => {
+      if (!event.agentId) sessionThrottle = copilotThrottle(event.data);
+    });
     const onAbort = () => void session.abort().catch(() => undefined);
     input.signal?.addEventListener('abort', onAbort, { once: true });
     try {
@@ -221,6 +238,10 @@ export class CopilotService {
         ...(input.media?.length ? { attachments: input.media.map((m) => ({ type: 'blob' as const, data: m.data, mimeType: m.mimeType, displayName: m.name })) } : {}),
       }, input.timeoutMs).catch((err: unknown) => {
         if (input.signal?.aborted) throw new CopilotError('aborted');
+        const data = typeof err === 'object' && err !== null && 'data' in err ? err.data : undefined;
+        const throttle = sessionThrottle?.retryable === false ? sessionThrottle
+          : copilotThrottle(data) ?? copilotThrottle(err) ?? sessionThrottle;
+        if (throttle) throw throttle;
         if (/timeout|timed out/i.test(String((err as Error)?.message))) throw new CopilotError('timeout');
         throw new CopilotError('providerError');
       });
@@ -236,6 +257,7 @@ export class CopilotService {
       throw new CopilotError('providerError');
     } finally {
       off();
+      offError();
       input.signal?.removeEventListener('abort', onAbort);
       await session.disconnect().catch(() => undefined);
       await client.deleteSession?.(session.sessionId).catch(() => undefined);

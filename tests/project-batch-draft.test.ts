@@ -10,8 +10,9 @@ import { useCatalogImport } from '../src/modules/usecases/catalog.ts';
 import { deriveDataModel } from '../src/modules/usecases/catalogModel.ts';
 import { loc } from '../src/state/text.ts';
 import { demoAnalyses } from '../src/modules/project/analysis.ts';
-import { batchIntervalMs, batchSourceStamp, createBatchPlan, runBatchJob, saveBatchResult, waitForBatchInterval, type BatchJobProgress } from '../src/modules/project/batchDraft.ts';
+import { batchIntervalMs, batchJobId, batchSourceStamp, createBatchPlan, runBatchJob, runBatchQueue, saveBatchResult, waitForBatchInterval, type BatchJobProgress } from '../src/modules/project/batchDraft.ts';
 import { demoDiscussion } from '../src/modules/project/discussion.ts';
+import { useDecisionReviews } from '../src/modules/project/decisionReview.ts';
 import { emptyDeliverables, setField, setSignOff, STEP_DEFS, type AppCheckContext } from '../src/modules/project/deliverables.ts';
 import { demoKpis } from '../src/modules/project/kpiOkr.ts';
 import { overviewBaseline, stepBriefContext, useOverview } from '../src/modules/project/overviewModel.ts';
@@ -40,11 +41,13 @@ const taskText = [
   '事実・根拠: 事実', '不足情報: 要確認', '仮説: 仮説', '選択肢: 比較',
   '推奨: 検証', '理由: 根拠', '検証: 照合', '影響: 評価',
 ].join('\n');
+const decisionAnswer = JSON.stringify({ question: 'どれを選ぶか?', difference: '待ち時間の差', outlook: '遅れが続く', reason: '手間を比べる', switchWhen: '改善しなければ見直す', reviewMeasure: '経過時間' });
 
 function response(call: LiveCall, ctx: AppCheckContext): string {
   if (call.prompt.startsWith(PROJECT_DATA_MARK)) return '{"items":[]}';
   if (call.prompt.startsWith('[bas-proj:workflowDraft]')) return JSON.stringify(workflowAnswer(call.prompt));
   if (call.prompt.startsWith(DIAGNOSIS_MARK)) return diagnosisMockAnswer(call.prompt);
+  if (call.prompt.startsWith('[bas-proj:decisionReview]')) return decisionAnswer;
   if (call.prompt.startsWith('[bas-proj:solution:')) {
     return JSON.stringify(mockSolutionDraft(JSON.parse(call.prompt.slice(call.prompt.indexOf('CONTEXT: ') + 9)), 'ja'));
   }
@@ -82,6 +85,50 @@ afterEach(() => {
   useDiagnosisDrafts.getState().reset();
   useTaskDrafts.getState().reset();
   useCatalogImport.getState().reset();
+  useDecisionReviews.getState().reset();
+});
+
+describe('FR-411: decision drafts in the all-step batch', () => {
+  it('asks once more for an answer with figures, reports an issue that still fails, and keeps the others', async () => {
+    const ctx = context();
+    const job = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value).find((item) => item.kind === 'decision')!;
+    if (job.kind !== 'decision') throw new Error('no decision job');
+    expect(job.targets.length).toBeGreaterThan(1);
+    const [bad, retried] = job.targets;
+    setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: true, configured: true }));
+    const stages: string[] = [];
+    setLiveTransport(async (call) => {
+      stages.push(call.stage ?? '');
+      const withFigure = JSON.stringify({ ...JSON.parse(decisionAnswer), outlook: '損失は 90% になる' });
+      if (call.stage === `decision:${bad!.issueId}`) return { text: withFigure, inputTokens: 10, outputTokens: 10 };
+      if (call.stage === `decision:${retried!.issueId}` && stages.filter((s) => s === call.stage).length === 1) return { text: 'not JSON', inputTokens: 10, outputTokens: 10 };
+      return { text: decisionAnswer, inputTokens: 10, outputTokens: 10 };
+    });
+    const result = await runBatchJob(job, new AbortController().signal);
+    if (result.kind !== 'decision') throw new Error('wrong result');
+    expect(stages.filter((s) => s === `decision:${bad!.issueId}`)).toHaveLength(2);
+    expect(stages.filter((s) => s === `decision:${retried!.issueId}`)).toHaveLength(2);
+    expect(result.failed).toEqual([{ name: bad!.name, message: expect.stringContaining('数') }]);
+    expect(result.drafts.map((d) => d.issueId)).toEqual(job.targets.slice(1).map((t) => t.issueId));
+    saveBatchResult(job, result, ctx, 'internal', 'foundry');
+    const reviews = useDecisionReviews.getState().value.reviews;
+    expect(reviews[bad!.issueId]).toBeUndefined();
+    expect(reviews[retried!.issueId]?.fromDraft).toContain('switchWhen');
+  });
+
+  it('skips the job in a diff update when every shareable issue is already filled, and stops on a consent problem', async () => {
+    const ctx = context();
+    const all = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value).find((item) => item.kind === 'decision')!;
+    if (all.kind !== 'decision') throw new Error('no decision job');
+    const fields = JSON.parse(decisionAnswer) as Record<string, string>;
+    useDecisionReviews.getState().set({ reviews: Object.fromEntries(all.targets.map((t) => [t.issueId, { fields }])) });
+    expect(createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value, 'diff').find((item) => item.kind === 'decision')?.skipped).toBe(true);
+    setRuntimeSettingsProvider(() => ({ provider: 'foundry', liveEnabled: true, sendConsent: false, configured: true }));
+    const calls: LiveCall[] = [];
+    setLiveTransport(async (call) => { calls.push(call); return { text: decisionAnswer, inputTokens: 1, outputTokens: 1 }; });
+    await expect(runBatchJob(all, new AbortController().signal)).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
 });
 
 describe('all-step drafts', () => {
@@ -118,13 +165,16 @@ describe('all-step drafts', () => {
     const ctx = context();
     const jobs = createBatchPlan(ctx, 'ja', 'internal', 'demo', useOverview.getState().value);
     const solutions = ctx.pack.pack.entities.filter((e) => e.kind === 'solution').map((e) => e.id);
-    expect(jobs).toHaveLength(15 + solutions.length);
+    expect(jobs).toHaveLength(16 + solutions.length);
     expect(jobs.filter((job) => job.kind === 'fields').map((job) => job.step)).toEqual(IMPROVEMENT_STEPS);
     expect(jobs.filter((job) => job.kind === 'brief').map((job) => job.step)).toEqual(IMPROVEMENT_STEPS);
     expect(jobs.at(0)?.kind).toBe('workflow');
     expect(jobs.at(11)?.kind).toBe('strategy');
-    expect(jobs.slice(12, -3).map((job) => (job.kind === 'solution' ? job.solutionId : job.kind))).toEqual(solutions);
-    expect(jobs.slice(-3).map((job) => job.kind)).toEqual(['diagnosis', 'tasks', 'projectData']);
+    expect(jobs.slice(12, -4).map((job) => (job.kind === 'solution' ? job.solutionId : job.kind))).toEqual(solutions);
+    expect(jobs.slice(-4).map((job) => job.kind)).toEqual(['diagnosis', 'decision', 'tasks', 'projectData']);
+    const decisionJob = jobs.find((job) => job.kind === 'decision')!;
+    const decisionTargets = decisionJob.kind === 'decision' ? decisionJob.targets : [];
+    expect(decisionTargets.length).toBeGreaterThan(0);
 
     setRuntimeSettingsProvider(() => ({ provider, liveEnabled: true, sendConsent: true, configured: true }));
     const calls: LiveCall[] = [];
@@ -141,11 +191,19 @@ describe('all-step drafts', () => {
 
     // D-44: asis (22 sections) is drafted as separate fields and tasks calls, so there is one call more than jobs.
     // FR-376: the task phase's calls are tagged tasks:<todo> and counted separately.
-    const before = calls.filter((call) => !call.stage?.startsWith('tasks:') && !call.stage?.startsWith('projectData:'));
+    const before = calls.filter((call) => !call.stage?.startsWith('tasks:') && !call.stage?.startsWith('projectData:') && !call.stage?.startsWith('decision:'));
     expect(before.map((call) => call.provider)).toEqual(Array(14 + solutions.length).fill(provider));
     expect(calls.every((call) => call.provider === provider)).toBe(true);
     expect(before.filter((call) => call.use === 'deliverableDraft').map((call) => call.stage))
       .toEqual(['workflow', 'fields-asis:fields', 'fields-asis:tasks', 'fields-tobe', 'fields-kpi', 'fields-solution', 'fields-deliverable', 'diagnosis']);
+    // FR-411: one call per shareable issue, each saved as an unconfirmed Copilot suggestion on the decision screen.
+    expect(calls.filter((call) => call.stage?.startsWith('decision:')).map((call) => call.stage))
+      .toEqual(decisionTargets.map((target) => `decision:${target.issueId}`));
+    const decisions = useDecisionReviews.getState().value.reviews;
+    for (const target of decisionTargets) {
+      expect(decisions[target.issueId]?.fields).toMatchObject({ reason: '手間を比べる', reviewMeasure: '経過時間' });
+      expect(decisions[target.issueId]?.fromDraft).toContain('reason');
+    }
     // FR-385: the diagnosis is a draft covering every candidate issue, not confirmed data.
     const diagnosis = useDiagnosisDrafts.getState().value.internal;
     expect(diagnosis).toMatchObject({ mock: false, lang: 'ja', placeholders: [] });
@@ -506,6 +564,30 @@ describe('all-step drafts', () => {
     const waiting = waitForBatchInterval(interval, abort.signal);
     abort.abort();
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('overlaps independent drafts without starting dependent work until all prerequisite saves finish', async () => {
+    const jobs = createBatchPlan(context(), 'ja', 'internal', 'demo', useOverview.getState().value)
+      .filter((job) => job.kind === 'tasks' || (job.kind === 'fields' || job.kind === 'brief') && ['asis', 'tobe'].includes(job.step));
+    const ids = new Set(jobs.map(batchJobId));
+    expect(ids.size).toBe(5);
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      const started = new Map<string, number>();
+      const finished = new Map<string, number>();
+      const done = runBatchQueue(jobs, new AbortController().signal, async (job) => {
+        started.set(batchJobId(job), Date.now() - start);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        finished.set(batchJobId(job), Date.now() - start);
+      }, 2);
+      await vi.advanceTimersByTimeAsync(3000);
+      await done;
+      expect(started.get('fields-asis')).toBe(0);
+      expect(started.get('brief-asis')).toBe(0);
+      expect(started.get('tasks')).toBeGreaterThanOrEqual(Math.max(finished.get('fields-asis')!, finished.get('fields-tobe')!));
+      expect(Date.now() - start).toBe(3000); // Five sequential 1-second jobs take 5000 ms.
+    } finally { vi.useRealTimers(); }
   });
 
   it('D-41: runs at any time — no daily count, interval or input-size limit on any batch job', async () => {

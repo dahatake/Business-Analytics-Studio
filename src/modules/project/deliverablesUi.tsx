@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-  Badge, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, ProgressBar,
+  Badge, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
 } from '@fluentui/react-components';
 import {
   CheckmarkCircle20Filled, DatabaseSearch20Regular, DocumentText20Regular, ErrorCircle20Regular, Sparkle20Regular,
@@ -19,7 +19,8 @@ import { CollapsePanel, CollapseToggle } from '../../ui/Collapsible.tsx';
 import { useCaseVisible, useUseCases } from '../usecases/store.ts';
 import { catalogForScope, useCatalogImport } from '../usecases/catalog.ts';
 import { reasonKey, TokensInline } from '../ai/AiCommon.tsx';
-import { AiProgress, type AiActivity, type AiStage } from '../ai/AiProgress.tsx';
+import { AiProgress, type AiActivity } from '../ai/AiProgress.tsx';
+import { ProgressTrack } from '../../ui/Progress.tsx';
 import { DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { aiRequestFits } from '../../ai/client.ts';
 import { MockBadge } from './common.tsx';
@@ -109,9 +110,10 @@ export function liveCheckContext(): AppCheckContext {
  * The check context for read-only status bands shown on every screen (the stepper and the expected outcomes). While someone types, the bands keep the
  * last results and re-evaluate in an interruptible background render, so judging every step never delays a keystroke.
  * Never use it where a control shows the data (inputs, sign-off checkboxes): it would show the old value after a change.
+ * On mount it returns null, so the app shell and the screen appear first and the bands fill in right after.
  */
-export function useDeferredCheckContext(): AppCheckContext {
-  return useDeferredValue(useCheckContext());
+export function useDeferredCheckContext(): AppCheckContext | null {
+  return useDeferredValue<AppCheckContext | null>(useCheckContext(), null);
 }
 
 /** The company's stated objectives (company anchor), the top of the company → OKR → KPI → solution chain. */
@@ -469,8 +471,8 @@ export function StepTodoBand() {
   const openBatchDraft = useProjTransient((s) => s.openBatchDraft);
   const openTaskReview = useProjTransient((s) => s.openTaskReview);
   const openApproveAll = useProjTransient((s) => s.openApproveAll);
-  const { statuses } = useTaskStatuses(ctx);
-  const awaiting = [...statuses.values()].filter((s) => s.state === 'ready' || s.state === 'open' || s.state === 'viaOther');
+  const taskView = useTaskStatuses(ctx);
+  const awaiting = taskView.hasDrafts ? [...taskView.statuses.values()].filter((s) => s.state === 'ready' || s.state === 'open' || s.state === 'viaOther') : [];
   const awaitingHere = awaiting.filter((s) => s.step === step).length;
   const applied = useProjTransient((s) => s.draftApplied);
   const listId = useId();
@@ -483,7 +485,7 @@ export function StepTodoBand() {
           <span className="dlv-band-deliverable">{t('dlv.band.deliverable', { name: t(deliverableNameKey(step)) })}</span>
         </div>
         <div className="dlv-band-progress">
-          <ProgressBar value={p.total ? p.done / p.total : 0} thickness="large" color={p.complete ? 'success' : 'brand'} aria-hidden className="dlv-progressbar" />
+          <ProgressTrack decorative className="dlv-progressbar" segments={results.map((r) => ({ id: r.todo.id, status: r.done ? 'done' : 'pending' }))} />
           <span data-testid="dlv-progress">{p.complete ? t(unresolved ? 'dlv.band.completePending' : 'dlv.band.complete') : t('dlv.band.progress', { done: p.done, total: p.total })}</span>
           {unresolved > 0 && <span className="dlv-band-awaiting" data-testid="dlv-band-unresolved">{t('dlv.taskCompletion.unresolvedCount', { n: unresolved })}</span>}
           {awaitingHere > 0 && <span className="dlv-band-awaiting" data-testid="dlv-band-awaiting">{t('dlv.td.awaiting', { n: awaitingHere })}</span>}
@@ -534,9 +536,9 @@ export function StepTodoBand() {
 type DraftTextMap = Record<string, string>;
 type DraftState =
   | { status: 'idle' }
-  | { status: 'working'; stage: AiStage; startedAt?: number; activity?: AiActivity; phase?: { current: number; total: number }; retry?: boolean }
-  | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string; draftError?: string }
-  | { status: 'cancelled' }
+  | { status: 'working'; startedAt: number; stepStartedAt: number; activity: AiActivity; work: { activities: readonly AiActivity[]; index: number }; retry?: boolean }
+  | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string; draftError?: string; fresh?: boolean }
+  | { status: 'cancelled'; processSaved: boolean }
   | { status: 'error'; message: string };
 
 function sameFieldDraft(saved: SavedFieldDraft | undefined, ready: Pick<SavedFieldDraft, 'fields' | 'at' | 'fills'>, lang: Lang): boolean {
@@ -635,15 +637,22 @@ export function DraftDialog() {
       setState({ status: 'error', message: t('dlv.draft.noneMissing') });
       return;
     }
-    const phases: AiActivity[] = [...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...parts.map((p) => p ?? 'generate')];
-    const working = (activity: AiActivity, index: number, retry?: boolean) => setState({
-      status: 'working', stage: 'generate', activity, startedAt: Date.now(), ...(phases.length > 1 ? { phase: { current: index + 1, total: phases.length } } : {}), ...(retry ? { retry } : {}),
-    });
-    working(phases[0]!, 0);
+    let phases: AiActivity[] = [...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...parts.map((p) => p ?? 'generate')];
+    const startedAt = Date.now();
+    const working = (activity: AiActivity, index: number, retry?: boolean) => {
+      const stepStartedAt = Date.now();
+      const activities = phases;
+      setState((previous) => ({
+        status: 'working', activity, startedAt, work: { activities, index }, retry,
+        stepStartedAt: previous.status === 'working' && previous.activity === activity && previous.work.index === index
+          ? previous.stepStartedAt : stepStartedAt,
+      }));
+    };
     const controller = new AbortController();
     let proposals = fill?.kept ?? savedProposals(saved?.fills);
     let fillError: string | undefined;
     let generatedFills = false;
+    let processSaved = false;
     const save = (fields: DraftTextMap, at: string) => useFieldDrafts.getState().set((value) => ({
       ...value, [`${audience}:${step}`]: { fields, lang, at, ...(proposals.length ? { fills: proposals } : {}) },
     }));
@@ -675,12 +684,17 @@ export function DraftDialog() {
       if (process) {
         if (!targetCurrent() || useProcessEdits.getState().value !== originalProcess) throw new Error(t('bp.ai.changed'));
         saveWorkflow(process);
+        processSaved = true;
       }
       const first = phases.length - parts.length;
       const r = await requestDeliverableDraft(input, input.ctx === ctx && !process ? request : draftRequest(input), controller.signal, (progress) => {
-        // A repair round (D-51) belongs to the last phase; an outputLimit split (D-44) may add a call beyond the plan.
-        const index = progress.retry && progress.total === 1 ? phases.length - 1 : Math.min(phases.length - 1, first + progress.current - 1);
-        if (!controller.signal.aborted && targetCurrent()) working(progress.part ?? 'generate', index, progress.retry);
+        if (controller.signal.aborted || !targetCurrent()) return;
+        if (progress.repair) {
+          working('repair', phases.length - 1);
+          return;
+        }
+        if (progress.retry && progress.total === 2) phases = [...phases.slice(0, first), 'fields', 'tasks'];
+        working(progress.part ?? 'generate', first + progress.current - 1, progress.retry);
       });
       controller.signal.throwIfAborted();
       if (targetCurrent()) {
@@ -706,13 +720,13 @@ export function DraftDialog() {
           ...value, [`${audience}:${step}`]: withDraftFills(saved, lang, at, proposals),
         }));
         setState({
-          status: 'ready', ...r, fields, at, fills: proposals, ...(fillError ? { fillError } : {}),
+          status: 'ready', ...r, fields, at, fills: proposals, fresh: true, ...(fillError ? { fillError } : {}),
           ...(r.warning ? { draftError: t('dlv.draft.liveFailed', { detail: r.warning }) } : {}),
         });
       }
     } catch (error) {
       if (controller.signal.aborted) {
-        if (targetCurrent()) setState({ status: 'cancelled' });
+        if (targetCurrent()) setState({ status: 'cancelled', processSaved });
       } else if (targetCurrent()) {
         const message = error instanceof AiLiveError
           ? error.reasons.includes('liveFailed')
@@ -813,11 +827,13 @@ export function DraftDialog() {
         <DialogBody>
           <DialogTitle>{t('dlv.draft.title', { name: t(deliverableNameKey(step)) })}</DialogTitle>
           <DialogContent>
-            {state.status === 'working' && <AiProgress stage={state.stage} activity={state.activity} startedAt={state.startedAt} limitMs={DELIVERABLE_DRAFT_TIMEOUT_MS}
-              detail={[state.phase ? t('ai.progress.phase', state.phase) : '', state.retry ? t('ai.progress.retry') : ''].filter(Boolean).join(' ')}
+            {state.status === 'working' && <AiProgress stage="generate" activity={state.activity} startedAt={state.startedAt} stepStartedAt={state.stepStartedAt}
+              elapsedKind="start" work={state.work} limitMs={state.activity === 'workiq' ? undefined : DELIVERABLE_DRAFT_TIMEOUT_MS}
+              detail={[t('ai.progress.phase', { total: state.work.activities.length, current: state.work.index + 1 }), state.retry ? t('ai.progress.retry') : ''].filter(Boolean).join(' ')}
               testId="dlv-draft-progress" />}
-            {state.status === 'cancelled' && <p role="status" data-testid="dlv-draft-cancelled">{t('ai.progress.cancelled')}</p>}
+            {state.status === 'cancelled' && <p role="status" data-testid="dlv-draft-cancelled">{t(state.processSaved ? 'dlv.draft.cancelledAfterProcess' : 'ai.progress.cancelled')}</p>}
             {state.status === 'error' && <p role="alert">{t('dlv.draft.failed')} {state.message}</p>}
+            {ready?.fresh && !ready.draftError && !ready.fillError && <p role="status" data-testid="dlv-draft-ready">{t('dlv.draft.ready')}</p>}
             {state.status !== 'working' && (
               <div className="dlv-mode-option">
                 <DraftModeChoice mode={mode} onChange={setMode} testId="dlv-draft-mode-choice" />
@@ -912,7 +928,7 @@ export function DraftDialog() {
             )}
           </DialogContent>
           <DialogActions>
-            {state.status === 'working' && state.stage === 'generate'
+            {state.status === 'working'
               ? <Button onClick={cancel} data-testid="dlv-draft-cancel">{t('ai.progress.cancel')}</Button>
               : <Button appearance="primary" disabled={!ready || draftChanged || applying || (willApply === 0 && !ready.fills.length)} onClick={() => void apply()} data-testid="dlv-draft-apply">{t('dlv.draft.apply')}</Button>}
             {ready && <Button disabled={draftChanged} onClick={discard} data-testid="dlv-draft-discard">{t('dlv.draft.discard')}</Button>}

@@ -32,22 +32,29 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   );
 }
 
+/** A bookmark of the former /ai-settings screen opens the AI tab over Home. Returns whether it redirected. */
+export function redirectLegacySettingsRoute(path: string): boolean {
+  if (path !== '/ai-settings') return false;
+  openSettings('ai');
+  window.location.replace(hrefFor('/home'));
+  return true;
+}
+
 /**
  * Mounted once by the App, at every start-up stage. Moving to another route closes it; on the /settings screen the
- * same tabs are shown inline, so the dialog stays closed there. A bookmark of the former /ai-settings screen opens
- * the AI tab over Home.
+ * same tabs are shown inline, so the dialog stays closed there. Start-up resolves /ai-settings before the first
+ * render (one render of Home with the dialog, not a second full render after it); this host handles later visits.
  */
 export function SettingsDialogHost() {
   const open = useSettingsDialog((s) => s.open);
   const path = useRoute().path;
-  const redirected = useRef(false);
+  const previous = useRef<string | null>(null);
   useEffect(() => {
-    if (path === '/ai-settings') {
-      redirected.current = true;
-      openSettings('ai');
-      window.location.replace(hrefFor('/home'));
-    } else if (redirected.current) redirected.current = false;
-    else closeSettings();
+    const from = previous.current;
+    previous.current = path;
+    if (redirectLegacySettingsRoute(path)) return;
+    // Only a real move closes it: not the first mount, and not the redirect from /ai-settings itself.
+    if (from !== null && from !== '/ai-settings') closeSettings();
   }, [path]);
   return <SettingsDialog open={open && path !== '/settings'} onClose={closeSettings} />;
 }

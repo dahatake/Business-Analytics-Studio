@@ -17,10 +17,12 @@ import { effectiveWorkflow, useProcessEdits } from '../src/modules/process/store
 import { workflowAnswer } from './fixtures/workflow.ts';
 
 const taskText = ['事実・根拠: 事実', '不足情報: 要確認', '仮説: 仮説', '選択肢: 比較', '推奨: 検証', '理由: 根拠', '検証: 照合', '影響: 評価'].join('\n');
+const decisionAnswer = JSON.stringify({ question: 'どれを選ぶか?', difference: '待ち時間の差', outlook: '遅れが続く', reason: '手間を比べる', switchWhen: '改善しなければ見直す', reviewMeasure: '経過時間' });
 
 function response(call: LiveCall, ctx: AppCheckContext): string {
   if (call.prompt.startsWith('[bas-proj:workflowDraft]')) return JSON.stringify(workflowAnswer(call.prompt));
   if (call.prompt.startsWith(DIAGNOSIS_MARK)) return diagnosisMockAnswer(call.prompt);
+  if (call.prompt.startsWith('[bas-proj:decisionReview]')) return decisionAnswer;
   if (call.prompt.startsWith('[bas-proj:solution:')) return JSON.stringify(mockSolutionDraft(JSON.parse(call.prompt.slice(call.prompt.indexOf('CONTEXT: ') + 9)), 'ja'));
   if (call.use === 'deliverableDraft') {
     const step = /\[bas-proj:deliverable:([a-z]+)\]/.exec(call.prompt)?.[1] as ImprovementStep;

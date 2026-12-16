@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, ProgressBar, Spinner } from '@fluentui/react-components';
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle } from '@fluentui/react-components';
 import { AiLiveError, liveErrorCode, preflight, readLedger, type Preflight } from '../../ai/client.ts';
 import { type AiUse } from '../../ai/policy.ts';
 import { aiRequestFits } from '../../ai/client.ts';
 import { deviceStatus, flushDeviceStorage } from '../../data/deviceStorage.ts';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
+import { ProgressHeader, ProgressStepMarker, ProgressTrack, progressClock, useProgressTime, type ProgressStatus } from '../../ui/Progress.tsx';
 import { currentScope, useProjects } from '../../state/projects.ts';
 import { hrefFor } from '../../state/router.ts';
 import { useSettings } from '../../state/settings.ts';
@@ -12,7 +13,7 @@ import { recordsOfJob, summarizeTokens, tokenLineLabel, type TokenLine, type Tok
 import { reasonKey, TokenTable } from '../ai/AiCommon.tsx';
 import { AiProgress, type AiStage } from '../ai/AiProgress.tsx';
 import { useAiSettings } from '../ai/settingsStore.ts';
-import { BATCH_FILL_STEP, batchIntervalMs, batchJobId, batchSourceStamp, createBatchPlan, runBatchJob, saveBatchResult, waitForBatchInterval, type BatchJob, type BatchJobProgress } from './batchDraft.ts';
+import { BATCH_FILL_STEP, batchIntervalMs, batchJobId, batchSourceStamp, createBatchPlan, runBatchJob, runBatchQueue, saveBatchResult, waitForBatchInterval, type BatchJob, type BatchJobProgress } from './batchDraft.ts';
 import { useCheckContext } from './deliverablesUi.tsx';
 import type { DraftMode } from './deliverableDraft.ts';
 import { DraftModeChoice } from './DraftModeChoice.tsx';
@@ -22,11 +23,12 @@ import { useOverview } from './overviewModel.ts';
 import { useProjTransient, useProjUi } from './stores.ts';
 
 type JobStatus = 'pending' | 'working' | 'waiting' | 'done' | 'failed' | 'skipped';
+const progressStatus = (status: JobStatus): ProgressStatus => status === 'working' || status === 'waiting' ? 'running' : status;
 type JobStatuses = Record<string, JobStatus>;
 type ActiveProgress = BatchJobProgress & { job: BatchJob; stage: AiStage; startedAt: number };
 
 export function BatchDraftDialog() {
-  const { t, lang } = useI18n();
+  const { t, lang, fmt } = useI18n();
   const ctx = useCheckContext();
   const audience = useSettings((s) => s.audience);
   const close = useProjTransient((s) => s.closeBatchDraft);
@@ -42,16 +44,19 @@ export function BatchDraftDialog() {
   const [jobs, setJobs] = useState(() => plan('diff'));
   const [statuses, setStatuses] = useState<JobStatuses>(() => initialStatuses(jobs));
   const [started, setStarted] = useState(false);
+  const [runStartedAt, setRunStartedAt] = useState(Date.now);
   const [busy, setBusy] = useState(false);
+  const { elapsed } = useProgressTime(runStartedAt, busy);
   const [invalid, setInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failures, setFailures] = useState<{ id: string; name: string; message: string }[]>([]);
   const [interrupted, setInterrupted] = useState(false);
-  const [activeProgress, setActiveProgress] = useState<ActiveProgress | null>(null);
+  const [activeProgress, setActiveProgress] = useState<Record<string, ActiveProgress>>({});
   const [objectiveNotice, setObjectiveNotice] = useState<string | null>(null);
   const [fillNotice, setFillNotice] = useState<{ n: number; unacquired: number; warning?: string } | null>(null);
   const [fieldWarnings, setFieldWarnings] = useState<Record<string, string>>({});
   const [taskSummary, setTaskSummary] = useState<{ drafts: number; failed: string[] } | null>(null);
+  const [decisionSummary, setDecisionSummary] = useState<{ n: number; failed: string[] } | null>(null);
   const [dataSummary, setDataSummary] = useState<{ n: number; open: number; warning?: string } | null>(null);
   const completed = useRef(new Set<string>());
   const attempts = useRef(new Map<AiUse, number>());
@@ -72,6 +77,7 @@ export function BatchDraftDialog() {
     if (job.kind === 'fill') return t('dlv.batch.fill');
     if (job.kind === 'workflow') return t('bp.title');
     if (job.kind === 'diagnosis') return t('dlv.batch.diagnosis');
+    if (job.kind === 'decision') return t('dlv.batch.decision');
     if (job.kind === 'strategy') return t('dlv.batch.strategy');
     if (job.kind === 'objectives') return t('dlv.batch.objectives');
     if (job.kind === 'kpiOkr') return t('dlv.batch.kpiOkr');
@@ -87,6 +93,7 @@ export function BatchDraftDialog() {
     if (!job) return tokenLineLabel(line, lang);
     let partKey: MessageKey | undefined;
     if (job.kind === 'tasks' && part) return `${nameOf(job)} — ${t(todoKey(part), { max: PAYBACK_MAX_YEARS })}`;
+    if (job.kind === 'decision' && part) return `${nameOf(job)} — ${job.targets.find((x) => x.issueId === part)?.name ?? part}`;
     if (job.kind === 'fields' && part === 'fields') partKey = 'dlv.batch.tokenFields';
     else if (job.kind === 'fields' && part === 'tasks') partKey = 'dlv.batch.tokenTasks';
     else if (job.kind === 'kpiOkr' && part === 'pick') partKey = 'dlv.batch.tokenPick';
@@ -99,6 +106,9 @@ export function BatchDraftDialog() {
     setTokens(summary.total.calls > 0 ? summary : null);
   };
   const setStatus = (job: BatchJob, status: JobStatus) => setStatuses((current) => ({ ...current, [batchJobId(job)]: status }));
+  const showProgress = (job: BatchJob, progress: BatchJobProgress, stage: AiStage = 'generate') =>
+    setActiveProgress((current) => ({ ...current, [batchJobId(job)]: { job, stage, startedAt: Date.now(), ...progress } }));
+  const clearProgress = (id: string) => setActiveProgress(({ [id]: _done, ...rest }) => rest);
   const assertCurrent = () => {
     if (batchSourceStamp() !== source.current) {
       setInvalid(true);
@@ -107,6 +117,7 @@ export function BatchDraftDialog() {
   };
   const errorText = (value: unknown) => {
     if (liveErrorCode(value) === 'outputLimit') return t('dlv.batch.outputLimit');
+    if (liveErrorCode(value) === 'rateBudgetTooSmall') return t('ai.conn.msg.rateBudgetTooSmall');
     if (value instanceof AiLiveError) {
       return value.reasons.includes('liveFailed')
         ? t('dlv.batch.liveFailed', { detail: value.message })
@@ -150,13 +161,15 @@ export function BatchDraftDialog() {
     if (running.current || invalid) return;
     running.current = true;
     setStarted(true);
+    setRunStartedAt(Date.now());
     setBusy(true);
     setError(null);
     setFailures([]);
     setInterrupted(false);
     const abort = new AbortController();
     controller.current = abort;
-    let active: BatchJob | undefined;
+    let saveTail: Promise<void> = Promise.resolve();
+    let fatal: { value: unknown } | undefined;
     // D-44: a job the model could not answer is marked failed and the batch goes on; a changed source or a storage error still stops it.
     const failed: { id: string; name: string; message: string }[] = [];
     try {
@@ -164,77 +177,94 @@ export function BatchDraftDialog() {
       const pending = jobs.filter((job) => !job.skipped && !completed.current.has(batchJobId(job)));
       prepare(pending);
       assertCurrent();
-      for (const job of pending) {
-        active = job;
-        if (job.kind === 'objectives') setObjectiveNotice(null);
-        assertCurrent();
-        const delay = batchIntervalMs(job.request.use, attempts.current);
-        if (delay > 0) setStatus(job, 'waiting');
-        await waitForBatchInterval(delay, abort.signal);
-        assertCurrent();
-        setStatus(job, 'working');
-        attempts.current.set(job.request.use, Date.now());
-        let result;
+      await runBatchQueue(pending, abort.signal, async (job) => {
+        const id = batchJobId(job);
         try {
-          result = await runBatchJob(job, abort.signal, (progress) => {
-            if (!abort.signal.aborted) {
-              if (progress.objectiveSearch) setObjectiveNotice(searchNotice(progress.objectiveSearch));
-              setActiveProgress({ job, stage: 'generate', startedAt: Date.now(), ...progress });
-            }
-          }).finally(refreshTokens);
+          abort.signal.throwIfAborted();
+          if (job.kind === 'objectives') setObjectiveNotice(null);
+          assertCurrent();
+          for (let delay = batchIntervalMs(job.request.use, attempts.current); delay > 0; delay = batchIntervalMs(job.request.use, attempts.current)) {
+            setStatus(job, 'waiting');
+            await waitForBatchInterval(delay, abort.signal);
+          }
+          assertCurrent();
+          setStatus(job, 'working');
+          attempts.current.set(job.request.use, Date.now());
+          let result;
+          try {
+            result = await runBatchJob(job, abort.signal, (progress) => {
+              if (!abort.signal.aborted) {
+                if (progress.objectiveSearch) setObjectiveNotice(searchNotice(progress.objectiveSearch));
+                showProgress(job, progress);
+              }
+            }).finally(refreshTokens);
+          } catch (value) {
+            abort.signal.throwIfAborted();
+            assertCurrent();
+            failed.push({ id, name: nameOf(job), message: errorText(value) });
+            setFailures([...failed]);
+            setStatus(job, 'failed');
+            return;
+          }
+          const save = saveTail.then(async () => {
+            abort.signal.throwIfAborted();
+            assertCurrent();
+            showProgress(job, { activity: 'generate' }, 'verify');
+            saveBatchResult(job, result, ctx, audience, provider);
+            source.current = batchSourceStamp();
+            await flushDeviceStorage();
+            if (deviceStatus() !== 'saved') throw new Error(t('dlv.batch.storageError'));
+            assertCurrent();
+            completed.current.add(id);
+            setStatus(job, 'done');
+          });
+          saveTail = save;
+          await save;
+          if (result.kind === 'objectives') setObjectiveNotice(searchNotice(result.collection));
+          if (result.kind === 'fill') setFillNotice({
+            n: result.proposals.length,
+            unacquired: result.proposals.filter((p) => p.basis === 'unacquired').length,
+            ...(result.warning ? { warning: result.warning } : {}),
+          });
+          if ((result.kind === 'fields' || result.kind === 'workflow') && result.warning) {
+            const detail = result.warning;
+            setFieldWarnings((current) => ({ ...current, [id]: detail }));
+          }
+          if (result.kind === 'tasks') setTaskSummary({ drafts: result.drafts.length, failed: result.failed.map((f) => `${t(todoKey(f.todoId), { max: PAYBACK_MAX_YEARS })}: ${f.message}`) });
+          if (result.kind === 'decision') setDecisionSummary({ n: result.drafts.length, failed: result.failed.map((f) => `${f.name}: ${f.message}`) });
+          if (result.kind === 'projectData') setDataSummary({ n: result.drafts.length, open: result.drafts.filter((draft) => draft.patch === null).length, warning: result.warning });
         } catch (value) {
-          if (abort.signal.aborted) throw value;
-          setActiveProgress(null);
-          failed.push({ id: batchJobId(job), name: nameOf(job), message: errorText(value) });
-          setFailures([...failed]);
-          setStatus(job, 'failed');
-          active = undefined;
-          continue;
+          const cancelled = abort.signal.aborted;
+          if (!cancelled) {
+            fatal = { value };
+            abort.abort();
+          }
+          if (!completed.current.has(id)) setStatus(job, cancelled ? 'pending' : 'failed');
+          throw value;
+        } finally {
+          clearProgress(id);
         }
-        if (abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        assertCurrent();
-        setActiveProgress({ job, stage: 'verify', activity: 'generate', startedAt: Date.now() });
-        saveBatchResult(job, result, ctx, audience, provider);
-        source.current = batchSourceStamp();
-        await flushDeviceStorage();
-        if (deviceStatus() !== 'saved') throw new Error(t('dlv.batch.storageError'));
-        assertCurrent();
-        if (result.kind === 'objectives') setObjectiveNotice(searchNotice(result.collection));
-        if (result.kind === 'fill') setFillNotice({
-          n: result.proposals.length,
-          unacquired: result.proposals.filter((p) => p.basis === 'unacquired').length,
-          ...(result.warning ? { warning: result.warning } : {}),
-        });
-        if ((result.kind === 'fields' || result.kind === 'workflow') && result.warning) {
-          const detail = result.warning;
-          setFieldWarnings((current) => ({ ...current, [batchJobId(job)]: detail }));
-        }
-        if (result.kind === 'tasks') setTaskSummary({ drafts: result.drafts.length, failed: result.failed.map((f) => `${t(todoKey(f.todoId), { max: PAYBACK_MAX_YEARS })}: ${f.message}`) });
-        if (result.kind === 'projectData') setDataSummary({ n: result.drafts.length, open: result.drafts.filter((draft) => draft.patch === null).length, warning: result.warning });
-        completed.current.add(batchJobId(job));
-        setStatus(job, 'done');
-        setActiveProgress(null);
-        active = undefined;
-      }
+      });
       if (failed.length) setError(t('dlv.batch.someFailed', { n: failed.length }));
     } catch (value) {
-      if (abort.signal.aborted) {
-        if (active) setStatus(active, 'pending');
-        setInterrupted(true);
-      } else {
-        if (active) setStatus(active, 'failed');
-        setError(errorText(value));
-      }
+      if (fatal) setError(errorText(fatal.value));
+      else if (abort.signal.aborted) setInterrupted(true);
+      else setError(errorText(value));
     } finally {
       controller.current = null;
       running.current = false;
-      setActiveProgress(null);
+      setActiveProgress({});
       setBusy(false);
     }
   };
 
   const skipped = jobs.filter((job) => job.skipped).length;
   const done = Object.values(statuses).filter((status) => status === 'done' || status === 'skipped').length;
+  const ratio = jobs.length ? done / jobs.length : 0;
+  const runningJobs = jobs.filter((job) => progressStatus(statuses[batchJobId(job)] ?? 'pending') === 'running');
+  const currentJob = runningJobs[0];
+  const activeDetails = jobs.flatMap((job) => activeProgress[batchJobId(job)] ?? []);
+  const progressLabel = t('dlv.batch.progress', { done, total: jobs.length });
   const strategySkipped = !jobs.some((job) => job.kind === 'strategy');
   const review = (job: BatchJob) => {
     if (job.kind !== 'fields' && job.kind !== 'fill') return;
@@ -255,10 +285,13 @@ export function BatchDraftDialog() {
               <p>{t('dlv.batch.note')}</p>
               <p className="muted">{t('dlv.batch.limits')}</p>
               {strategySkipped && <p role="status">{t('dlv.batch.strategySkipped')}</p>}
-              <ProgressBar value={jobs.length ? done / jobs.length : 0} aria-label={t('dlv.batch.progress', { done, total: jobs.length })} data-testid="dlv-batch-progress-bar" />
-              <p role="status" data-testid="dlv-batch-progress">{t('dlv.batch.progress', { done, total: jobs.length })}</p>
-              {activeProgress && (
-                <section className="dlv-batch-current" aria-label={t('dlv.batch.current', { name: nameOf(activeProgress.job) })} data-testid="dlv-batch-current">
+              <ProgressHeader percent={fmt.percent(ratio)} label={runningJobs.length > 1 ? t('dlv.batch.concurrent', { n: runningJobs.length }) : currentJob ? nameOf(currentJob) : undefined}
+                time={started ? t('ai.progress.time.start', { elapsed: progressClock(elapsed) }) : undefined} />
+              <ProgressTrack value={ratio} label={progressLabel} testId="dlv-batch-progress-bar"
+                segments={jobs.map((job) => ({ id: batchJobId(job), status: progressStatus(statuses[batchJobId(job)] ?? 'pending') }))} />
+              <p role="status" data-testid="dlv-batch-progress">{progressLabel}</p>
+              {activeDetails.map((activeProgress, i) => (
+                <section key={batchJobId(activeProgress.job)} className="dlv-batch-current" aria-label={t('dlv.batch.current', { name: nameOf(activeProgress.job) })} data-testid={i === 0 ? 'dlv-batch-current' : `dlv-batch-current-${batchJobId(activeProgress.job)}`}>
                   <strong>{t('dlv.batch.current', { name: nameOf(activeProgress.job) })}</strong>
                   <AiProgress stage={activeProgress.stage} activity={activeProgress.activity} startedAt={activeProgress.startedAt} elapsedKind="stage"
                     limitMs={activeProgress.activity === 'workiq' ? undefined : activeProgress.job.request.timeoutMs}
@@ -266,9 +299,9 @@ export function BatchDraftDialog() {
                       activeProgress.part ? t('ai.progress.part', activeProgress.part) : '',
                       activeProgress.retry ? t('ai.progress.retry') : '',
                     ].filter(Boolean).join(' ')}
-                    testId="dlv-batch-current-progress" />
+                    testId={i === 0 ? 'dlv-batch-current-progress' : `dlv-batch-current-progress-${batchJobId(activeProgress.job)}`} />
                 </section>
-              )}
+              ))}
               {error && (
                 <div role="alert" data-testid="dlv-batch-error">
                   <p>{error}</p>
@@ -278,16 +311,16 @@ export function BatchDraftDialog() {
               {interrupted && <p role="status">{t('dlv.batch.interrupted')}</p>}
               {started && done === jobs.length && !strategySkipped && <p role="status">{t('dlv.batch.complete')}</p>}
               {tokens && <TokenTable summary={tokens} testId="dlv-batch-tokens" caption={t('ai.tokens.job')} lineLabel={tokenNameOf} />}
-              <ol className="dlv-batch-list">
+              <ol className="progress-steps dlv-batch-list">
                 {jobs.map((job) => {
                   const id = batchJobId(job);
                   const status = statuses[id] ?? 'pending';
                   const statusKey = `dlv.batch.${status}` as MessageKey;
                   const ready = status === 'done' || status === 'skipped';
                   return (
-                    <li key={id} data-testid={`dlv-batch-${id}`} data-status={status}>
-                      <strong>{nameOf(job)}</strong>{' — '}{t(statusKey)}
-                      {(status === 'working' || status === 'waiting') && <Spinner size="tiny" aria-hidden />}
+                    <li key={id} data-testid={`dlv-batch-${id}`} data-status={status} aria-current={job === currentJob ? 'step' : undefined}>
+                      <ProgressStepMarker status={progressStatus(status)} />
+                      <span><strong>{nameOf(job)}</strong>{' — '}{t(statusKey)}</span>
                       {job.kind === 'objectives' && objectiveNotice && <p role="status" data-testid="dlv-batch-objectives-note">{objectiveNotice}</p>}
                       {job.kind === 'fill' && fillNotice && (
                         <>
@@ -306,12 +339,20 @@ export function BatchDraftDialog() {
                         </>
                       )}
                       {!busy && ready && job.kind === 'diagnosis' && <a href={hrefFor('/step', { step: 'asis', view: 'details', target: 'step-diagnosis' })} onClick={close}>{t('dlv.batch.diagnosisLink')}</a>}
+                      {job.kind === 'decision' && (decisionSummary || job.withheld > 0) && (
+                        <div role="status" className="progress-step-details" data-testid="dlv-batch-decision-summary">
+                          {decisionSummary && <p>{t('dlv.batch.decisionSummary', { n: decisionSummary.n })}</p>}
+                          {decisionSummary && decisionSummary.failed.length > 0 && <ul>{decisionSummary.failed.map((f) => <li key={f}>{f}</li>)}</ul>}
+                          {job.withheld > 0 && <p>{t('dlv.batch.decisionWithheld', { n: job.withheld })}</p>}
+                        </div>
+                      )}
+                      {!busy && ready && job.kind === 'decision' && <a href={hrefFor('/decision')} onClick={close} data-testid="dlv-batch-decision-link">{t('dlv.batch.decisionLink')}</a>}
                       {!busy && ready && job.kind === 'strategy' && <a href={hrefFor('/', { draft: 'shared' })} onClick={close}>{t('dlv.batch.strategyLink')}</a>}
                       {!busy && ready && job.kind === 'objectives' && <a href={hrefFor('/')} onClick={close}>{t('dlv.batch.objectivesLink')}</a>}
                       {!busy && ready && job.kind === 'kpiOkr' && <a href={hrefFor('/analysis', { tab: 'kpi' })} onClick={close}>{t('dlv.batch.kpiOkrLink')}</a>}
                       {!busy && ready && job.kind === 'solution' && <a href={`${hrefFor('/deliverables', { step: 'deliverable' })}`} onClick={close}>{t('dlv.batch.solutionLink')}</a>}
                       {job.kind === 'tasks' && taskSummary && (
-                        <div role="status" data-testid="dlv-batch-tasks-summary">
+                        <div role="status" className="progress-step-details" data-testid="dlv-batch-tasks-summary">
                           <p>{t('dlv.batch.tasksSummary', { n: taskSummary.drafts })}</p>
                           {taskSummary.failed.length > 0 && <ul>{taskSummary.failed.map((f) => <li key={f}>{f}</li>)}</ul>}
                         </div>

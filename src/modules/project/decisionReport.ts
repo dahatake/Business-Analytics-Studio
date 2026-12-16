@@ -32,45 +32,14 @@ export const DECISION_HTML_CSS = `
 .decision-panel .table-wrap{overflow:visible}.decision-panel table{font-size:11px}}
 `;
 
-const REPORT_SCRIPT = `
-(() => {
-  const form = document.getElementById('decision-simulation');
-  if (!form) return;
-  const table = document.getElementById('decision-simulation-table');
-  const alert = document.getElementById('decision-simulation-error');
-  const output = document.getElementById('decision-simulation-output');
-  const money = new Intl.NumberFormat(document.documentElement.lang === 'ja' ? 'ja-JP' : 'en-US',
-    { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 });
-  const refresh = () => {
-    const values = ['years', 'benefit', 'cost'].map((key) => form.elements.namedItem(key));
-    const valid = values.every((input) => input.validity.valid && Number.isFinite(input.valueAsNumber));
-    const [years, benefit, cost] = values.map((input) => input.valueAsNumber);
-    alert.hidden = valid;
-    for (const cell of table.querySelectorAll('[data-net]')) {
-      const { annual, upfront, unknown } = cell.dataset;
-      const net = annual === '' || upfront === '' ? NaN : Number(annual) * benefit / 100 * years - Number(upfront) * cost / 100;
-      cell.textContent = valid && Number.isFinite(net) ? money.format(net) : unknown;
-    }
-    output.textContent = valid ? values.map((input) => input.value).join(' / ') : '';
-  };
-  form.addEventListener('input', refresh);
-  form.addEventListener('submit', (event) => event.preventDefault());
-  document.getElementById('decision-lens').addEventListener('change', (event) => {
-    const division = event.target.value === 'headquarters';
-    for (const element of document.querySelectorAll('[data-lens]')) element.hidden = division !== (element.dataset.lens === 'headquarters');
-  });
-  refresh();
-})();
-`;
-
 type Table = (head: string[], rows: Cell[][]) => string;
-export function decisionHtml(pkg: AnalysisPackage, prose: (s: string) => string, esc: (s: string) => string, table: Table): string {
+export function decisionHtml(pkg: AnalysisPackage, prose: (s: string) => string, esc: (s: string) => string, table: Table, preview: boolean): string {
   const d = pkg.decision;
   const { l, value, recommendation, reasons, owner } = decisionSections(d);
   const fmt = makeFormatters(d.lang);
   const p = (key: DecisionField) => `<p>${esc(l(key))}: ${prose(value(key))}</p>`;
   const sources = (ss: NonNullable<DecisionReview['issue']>['sources']) => ss.length ? `<ul>${ss.map((s) => `
-    <li>${s.url ? `<a href="${esc(s.url)}" rel="noreferrer">${prose(s.name)}</a>` : prose(s.name)}
+    <li>${s.url && !preview ? `<a href="${esc(s.url)}" rel="noreferrer">${prose(s.name)}</a>` : prose(s.name)}
     <small>${esc([s.publisher, s.date, s.locator].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>` : `<small>${esc(l('unknown'))}</small>`;
   const why = (chain: NonNullable<DecisionReview['issue']>['chain']) => chain.length ? `<ol>${chain.map((w) => `
     <li>${prose(w.text)} <small>${esc(l(w.status === 'confirmed' ? 'checkedByUser' : 'hypothesis'))}</small>
@@ -92,7 +61,7 @@ export function decisionHtml(pkg: AnalysisPackage, prose: (s: string) => string,
   }).join('');
   const input = (key: string, label: string, start: number, min: number, max: number) =>
     `<label>${esc(label)} (${min}–${max})<input type="number" name="${key}" value="${start}" min="${min}" max="${max}" required></label>`;
-  const annex = pkg.prd ? `<p><a download="${esc(pkg.prd.name)}" href="data:text/markdown;charset=utf-8,${esc(encodeURIComponent(pkg.prd.content))}">${prose(l('prd'))}</a></p>` : '';
+  const annex = pkg.prd ? `<p>${preview ? prose(l('prd')) : `<a download="${esc(pkg.prd.name)}" href="data:text/markdown;charset=utf-8,${esc(encodeURIComponent(pkg.prd.content))}">${prose(l('prd'))}</a>`}</p>` : '';
   const comparison = (options: DecisionReview['options']) => `<ul>${options.map((o) => `<li><strong>${prose(o.name)}</strong>:
     <span data-lens="business">${prose(o.customers || l('unknown'))}</span><span data-lens="headquarters" hidden>${prose(o.resources || l('unknown'))}</span></li>`).join('')}</ul>`;
   const other = d.options.filter((o) => !d.featured.includes(o));
@@ -133,5 +102,5 @@ export function decisionHtml(pkg: AnalysisPackage, prose: (s: string) => string,
   ${d.internal ? `<details class="decision-detail"><summary>${esc(l('missing'))}</summary>${table([l('missing')], [
     ...d.missing.map((key) => [l(key)]), ...(!d.comparisonReady ? [[l('comparisonEdit')]] : []), ...(!d.checkSource ? [[l('source')]] : []),
   ])}</details><p><small>${prose(l('prdRule'))}</small></p>${annex}` : `<p><small>${esc(l('external'))}</small></p>`}
-</div><script>${REPORT_SCRIPT}</script>`;
+</div>`;
 }

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, type ReactNode } from 'react';
-import { Badge, Button, ProgressBar, Tab, TabList } from '@fluentui/react-components';
+import { Badge, Button, Tab, TabList } from '@fluentui/react-components';
 import { DocumentText20Regular } from '@fluentui/react-icons';
 import { useI18n, type MessageKey } from '../../i18n/index.ts';
 import { IMPROVEMENT_STEPS, useActiveProject, useProjects, type ImprovementStep } from '../../state/projects.ts';
@@ -9,6 +9,7 @@ import { loc } from '../../state/text.ts';
 import { isHidden } from '../../ui/cardSpecs.ts';
 import { EntityRef } from '../../ui/EntityRef.tsx';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
+import { ProgressTrack } from '../../ui/Progress.tsx';
 import { kpiProgress } from '../../domain/kpi.ts';
 import { ScrollRegion } from './common.tsx';
 import { criterionMet, inputKey, unresolvedApprovals, type CheckContext, type TodoResult } from './deliverables.ts';
@@ -33,6 +34,7 @@ import { StepCockpit } from './StepCockpit.tsx';
 import { SolutionProposalPanel } from './SolutionProposalPanel.tsx';
 import { SolutionLadderPanel } from './SolutionLadderPanel.tsx';
 import { rungKey } from './solutionLadder.ts';
+import { PersonaBar } from './PersonaBar.tsx';
 import './project.css';
 
 const isStep = (s: string | null): s is ImprovementStep => !!s && (IMPROVEMENT_STEPS as readonly string[]).includes(s);
@@ -105,7 +107,7 @@ function Tile({ tile, results }: { tile: DashTile; results: TodoResult[] }) {
         <span className="step-dash-tile-label">{label}</span>
         <span className="step-dash-tile-value">{value}</span>
         {tile.kind === 'ratio' && tone !== 'empty' && (
-          <ProgressBar value={tile.total ? tile.value / tile.total : 0} color={tone === 'ok' ? 'success' : 'warning'} thickness="large" aria-hidden />
+          <ProgressTrack value={tile.total ? tile.value / tile.total : 0} decorative />
         )}
         {tile.kind === 'problems' && tone !== 'empty' && <span className="step-dash-tile-sub">{t('proj.dash.ofChecked', { total: fmt.number(tile.total) })}</span>}
         <Badge size="small" appearance="tint" color={color} className="step-dash-tile-state">{state}</Badge>
@@ -814,6 +816,7 @@ export function StepDashboardScreen() {
           </Button>
         )}
       />
+      <PersonaBar step={step} />
       <TabList selectedValue={view} onTabSelect={(_, data) => replaceQuery({ view: data.value === 'details' || data.value === 'outcomes' ? data.value : undefined })} aria-label={t('ck.views')} data-testid="step-dash-views">
         <Tab value="decision" data-testid="step-dash-view-decision">{t('ck.view.decision')}</Tab>
         {step === 'tobe' && <Tab value="outcomes" data-testid="step-dash-view-outcomes">{t('ck.view.outcomes')}</Tab>}

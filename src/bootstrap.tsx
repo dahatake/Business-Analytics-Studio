@@ -2,7 +2,9 @@ import { StrictMode } from 'react';
 import { reloadAfterDeviceSave } from './data/deviceStorage.ts';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
-import { preloadScreensWhenIdle } from './app/modules.ts';
+import { preloadScreenFor, preloadScreensWhenIdle } from './app/modules.ts';
+import { parseHash } from './state/router.ts';
+import { redirectLegacySettingsRoute } from './screens/SettingsDialog.tsx';
 import { exposeFeedDiagnostics } from './state/feed.ts';
 import { activatePack, loaded, packKey, packOrigin } from './data/pack.ts';
 import { deleteImportedPack, importedPackMeta, loadImportedPackWithProvenance } from './data/packStore.ts';
@@ -64,6 +66,10 @@ export async function boot() {
     const overlay = hasPackEdits(scopeOf(s.target)) || hasPackEdits(scopeOf(prev.target));
     if (neededKey(s.target) !== packKey(packOrigin) || (neededKey(s.target) === 'base' && overlay)) reloadAfterDeviceSave();
   });
+  // After the pack is active (screen modules read it when they first run). The splash waits briefly for the route's
+  // screen, so the first render usually shows it at once; a heavy screen shows the app shell first.
+  redirectLegacySettingsRoute(parseHash(window.location.hash).path);
+  await preloadScreenFor(parseHash(window.location.hash).path);
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

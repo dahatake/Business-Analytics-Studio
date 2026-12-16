@@ -68,6 +68,10 @@ export const PLAIN_TERMS_JA: readonly PlainTerm[] = [
   { term: '経営者保証', pattern: /経営者保証|個人保証/, plain: ['社長個人が返済を約束'], meaning: '会社の借金を、社長個人も返すと約束すること。' },
   { term: '減価償却', plain: ['何年かに分けて'], meaning: '設備などを買った費用を、使う年数に分けて少しずつ費用にすること。' },
   { term: 'どんぶり勘定', plain: ['大まかな'], meaning: '細かく分けずに大まかに計算すること。どこでもうけ、どこで損しているかが見えなくなる。' },
+  // Terms of a "why?" investigation (FR-414).
+  { term: '5 Whys', pattern: /5 Whys|なぜなぜ分析/, plain: ['「なぜ？」を'], meaning: '「なぜ？」を 5 回ほど繰り返して、おおもとの原因までたどる方法（なぜなぜ分析）。' },
+  { term: '一次情報', plain: ['元の'], meaning: '人の手で要約される前の、元のメール・資料・会議の記録や、本人の言葉。' },
+  { term: '三角測量', pattern: /三角測量|トライアンギュレーション/, plain: ['別々の情報源'], meaning: '同じことが別々の情報源でも言えるかを確かめ、思い込みや一人の見方に頼るのを防ぐ方法。' },
 ];
 
 /** Internal requirement and parameter ids (PARAM-170, FR-132, D-7…) mean nothing to the reader and never appear on screen. */

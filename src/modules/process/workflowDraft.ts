@@ -9,7 +9,7 @@ import { dropRejectedNulls } from '../../ai/modelJson.ts';
 export const WORKFLOW_DRAFT_MARK = '[bas-proj:workflowDraft]';
 export const WORKFLOW_REPAIR_MARK = '[bas-proj:workflowRepair]';
 export const MAX_WORKFLOW_REPAIRS = 2;
-export interface WorkflowEvidence { ref: string; text: string; title?: string; url?: string }
+export interface WorkflowEvidence { ref: string; text: string; title?: string; url?: string; referenceOnly?: true }
 
 export class WorkflowDraftError extends Error {
   constructor(message: string) {
@@ -47,6 +47,7 @@ export function workflowPrompt(existing: WorkflowExtension | null, purpose: stri
     'Each toBe needs change, note describing the desired state, basis:"hypothesis" unless a source states the plan, and complete metrics when present.',
     'When a number is absent from evidence, propose a context-specific provisional estimate, basis:"estimate", with evidence[field]={status:"estimate",method:"assumption and validation needed in lang",sourceIds:[]}. Never present a generated number as measured.',
     'For a sourced number use status:"stated", a verbatim quote containing the number and sourceIds from evidence. A calendar appointment is NOT actual work time. Do not use an individual time allocation as team volume or per-item effort.',
+    ...(evidence.some((item) => item.referenceOnly) ? ['Evidence marked referenceOnly is public background. Use it for hypotheses only, never for project facts or stated numbers.'] : []),
     'Include laborCostPerHourJpy (a positive number, never null) and laborCostEvidence with the same evidence rules; if absent propose a clearly labelled provisional rate with an assumption. Set draftNote in lang explaining all provisional structural assumptions and that empty arrays are not verified absence.',
   ].join('\n');
 }
@@ -62,7 +63,7 @@ function groundedMetrics(m: StepMetrics | undefined, evidence: readonly Workflow
 }
 
 export function groundEvidence(proof: MetricEvidence | undefined, value: number, evidence: readonly WorkflowEvidence[], lang: Lang): MetricEvidence {
-  const cited = evidence.filter((e) => proof?.sourceIds.includes(e.ref) && proof.quote && e.text.includes(proof.quote));
+  const cited = evidence.filter((e) => !e.referenceOnly && proof?.sourceIds.includes(e.ref) && proof.quote && e.text.includes(proof.quote));
   const numbers = proof?.quote?.normalize('NFKC').replace(/,/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
   if (proof?.status === 'stated' && cited.length && numbers.some((n) => Number(n) === value)) {
     return { ...proof, status: 'stated', sourceIds: cited.map((e) => e.ref) };

@@ -54,8 +54,9 @@ function foundryStub(mode: () => Mode) {
     }
     const choice = body.tool_choice as { name: string };
     const input = String(body.input);
-    expect(input.endsWith(`\n\n${AI_PROMPT_SUFFIX}`)).toBe(true);
-    const args = JSON.parse(input.split('Arguments: ')[1]!.slice(0, -(`\n\n${AI_PROMPT_SUFFIX}`.length))) as Record<string, unknown>;
+    // D-82: the relayed tool call is the arguments only; a prompt-rewrite suffix would contradict "reply only done".
+    expect(input).not.toContain(AI_PROMPT_SUFFIX);
+    const args = JSON.parse(input.split('Arguments: ')[1]!) as Record<string, unknown>;
     if (mode() === 'contextLimit' || (mode() === 'partialLimit' && JSON.stringify(args).includes('oversized-only'))) {
       return Response.json({ error: { code: 'context_length_exceeded' } }, { status: 400 });
     }
@@ -89,7 +90,7 @@ describe('Work IQ through a Microsoft Foundry project connection (transport)', (
     const call = stub.sent.find((s) => typeof s.body?.input === 'string' && s.body.tool_choice !== 'none')!;
     expect(String(call.body!.input)).toContain(query);
     const list = stub.sent.find((s) => s.body?.tool_choice === 'none')!;
-    expect(String(list.body!.input).endsWith(AI_PROMPT_SUFFIX)).toBe(true);
+    expect(String(list.body!.input)).toBe('List the tools only.');
     expect(stub.sent.some((s) => Array.isArray(s.body?.input))).toBe(true);
     session.close();
   });

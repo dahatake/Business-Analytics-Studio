@@ -40,7 +40,6 @@
 .uc-draft-content > p { margin: 0; }
 .uc-draft-preview { border: 1px solid var(--colorNeutralStroke2); border-radius: 8px; padding: 16px; }
 .uc-draft-preview > h3 { margin-top: 0; }
-.uc-batch-list { margin: 0; padding-left: 24px; display: flex; flex-direction: column; gap: 6px; }
 .uc-batch-list > li > p { margin: 2px 0 0; }
 .uc-overview { display: flex; flex-direction: column; gap: 18px; }
 .uc-overview h3 { margin: 0 0 8px; }
@@ -86,7 +85,6 @@
 .uc-shape { fill: var(--colorBrandBackground); stroke: var(--colorNeutralForeground1); stroke-width: 2; flex: none; }
 .uc-shape-no { fill: var(--colorNeutralForegroundOnBrand); stroke: none; font-size: 15px; font-weight: 700; }
 .uc-controls { align-items: center; }
-.uc-clock { font-variant-numeric: tabular-nums; color: var(--colorNeutralForeground2); }
 .uc-seek { width: 100%; }
 .uc-scene-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
 .uc-scene-buttons button { min-width: 32px; }
@@ -149,8 +147,7 @@
 .uc-sb-frame-mock, .uc-sb-frame-uiMock { gap: 8px; }
 .uc-sb-bar { padding: 12px 24px 20px; display: flex; flex-direction: column; gap: 8px; }
 .uc-sb-bar .toolbar { flex-wrap: wrap; }
-.uc-sb-progress { height: 6px; background: var(--colorNeutralStroke2); border-radius: 3px; overflow: hidden; }
-.uc-sb-progress span { display: block; height: 100%; background: var(--colorBrandBackground); }
+.uc-sb-progress .progress-fill { transition: none; }
 .uc-style-cinematic .uc-sb-frame { border-top: 48px solid #000; border-bottom: 48px solid #000; }
 .uc-style-cinematic .uc-sb-telop { letter-spacing: 0.04em; }
 .uc-style-minimal .uc-sb-telop { font-weight: 300; letter-spacing: 0.02em; }

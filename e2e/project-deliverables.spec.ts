@@ -37,13 +37,14 @@ async function go(page: Page, route: string, lang: Lang = 'ja') {
   await open(page, route, { lang });
 }
 
-async function fakeAi(page: Page) {
+async function fakeAi(page: Page, beforeAnswer?: (prompt: string) => Promise<void>) {
   await page.route('**/relay/status', (route) => route.fulfill({ json: {
     secrets: { foundryKey: true }, connection: { endpoint: 'https://test.invalid', deployment: 'fixture', apiVersion: '2024-10-21' },
     connectionVerifiedAt: '2026-01-01T00:00:00Z',
   } }));
   await page.route('**/relay/ai', async (route) => {
     const request = route.request().postDataJSON() as { prompt: string; lang: Lang };
+    await beforeAnswer?.(request.prompt);
     if (request.prompt.startsWith('[bas-proj:workflowDraft]')) {
       await route.fulfill({ json: { text: JSON.stringify(workflowAnswer(request.prompt)), inputTokens: 100, outputTokens: 100 } });
       return;
@@ -304,7 +305,7 @@ test.describe('Copilot task resolution', () => {
           await expect(recommendation).toContainText(lang === 'ja' ? 'Copilot の推奨:' : 'Copilot recommends:');
           await expect(page.getByTestId('dlv-resolve-apply')).toBeEnabled();
           expect(requests[0]).toContain('[bas-proj:resolve:kpi-coverage]');
-          expect(requests[0]).toContain('you MUST still draft it from the issue');
+          expect(requests[0]).toContain('still draft it from the issue');
         } else {
           await expect(page.getByTestId('dlv-resolve-error')).toBeVisible();
           await expect(page.getByTestId('dlv-resolve-edits-bas-draft')).toBeVisible();
@@ -1419,6 +1420,7 @@ test.describe('step deliverables and to-do band', () => {
 
   test('a slow draft shows its stage, elapsed time and limit, and Cancel really stops the request', async ({ page }) => {
     await go(page, '/home');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await fakeAi(page);
     let aborted = false;
     await page.route('**/relay/ai', async (route) => {
@@ -1436,13 +1438,17 @@ test.describe('step deliverables and to-do band', () => {
     await expect(progress).toHaveAttribute('data-activity', 'process');
     await expect(progress.getByRole('status')).toHaveText('業務プロセス（現状とあるべき姿）を作成しています…');
     await expect(progress.getByTestId('dlv-draft-progress-detail')).toContainText('作業 3 件のうち 1 件目');
-    await expect(progress.locator('[data-step="confirm"]')).toHaveAttribute('data-status', 'done');
-    await expect(progress.locator('[data-step="generate"]')).toHaveAttribute('data-status', 'running');
-    await expect(progress.getByTestId('dlv-draft-progress-bar')).toBeVisible();
+    const bar = progress.getByTestId('dlv-draft-progress-bar');
+    await expect(bar.locator('.progress-segment')).toHaveCount(3);
+    await expect(bar.locator('[data-step="process-0"]')).toHaveAttribute('data-status', 'running');
+    await expect(bar.locator('[data-status="running"] .progress-fill')).toHaveCSS('animation-name', 'none');
+    await expect(bar).not.toHaveAttribute('aria-valuenow');
+    await expect(progress.locator('li[aria-current="step"]')).toContainText('業務プロセス');
+    await expect(progress.locator('li[data-status="pending"]')).toHaveCount(2);
     await expect(progress).toContainText('5 分たっても応答がなければ自動的に打ち切ります');
     const status = progress.getByTestId('dlv-draft-progress-status');
-    await expect(status).toContainText('3 段階中 1 段階完了');
-    await expect(status).toContainText('送信から 0:02 経過', { timeout: 5_000 });
+    await expect(status).toContainText('3 段階中 0 段階完了');
+    await expect(status).toContainText('開始から 0:02 経過', { timeout: 5_000 });
     await expect(page.getByTestId('dlv-draft-apply')).toHaveCount(0);
     await dialog.getByTestId('dlv-draft-cancel').click();
     await expect(dialog.getByTestId('dlv-draft-cancelled')).toHaveText('作成を取り消しました。成果物は変更していません。');
@@ -1450,6 +1456,35 @@ test.describe('step deliverables and to-do band', () => {
     await expect(page.getByTestId('dlv-draft-generate')).toBeVisible();
     await expect.poll(() => aborted).toBe(true);
     expect(await scan(page)).toEqual([]);
+  });
+
+  test('draft progress advances between real work phases without resetting the overall clock', async ({ page }) => {
+    let releaseProcess!: () => void;
+    let releaseDraft!: () => void;
+    const process = new Promise<void>((resolve) => { releaseProcess = resolve; });
+    const draft = new Promise<void>((resolve) => { releaseDraft = resolve; });
+    try {
+      await go(page, '/home');
+      await fakeAi(page, (prompt) => prompt.startsWith('[bas-proj:workflowDraft]') ? process : draft);
+      await openStepDraft(page);
+      await page.getByTestId('dlv-draft-generate').click();
+      const progress = page.getByTestId('dlv-draft-progress');
+      const status = progress.getByTestId('dlv-draft-progress-status');
+      await expect(progress).toHaveAttribute('data-activity', 'process');
+      await expect(status).toContainText('開始から 0:02 経過', { timeout: 5000 });
+      releaseProcess();
+      await expect(progress).toHaveAttribute('data-activity', 'fields');
+      await expect(progress.locator('li[data-step="process-0"]')).toHaveAttribute('data-status', 'done');
+      await expect(progress.locator('li[aria-current="step"]')).toContainText('成果物の各項目を作成');
+      expect(await status.textContent()).not.toContain('開始から 0:00');
+      releaseDraft();
+      await expect(page.getByTestId('dlv-draft-ready')).toBeVisible();
+      await expect(progress).toHaveCount(0);
+      await expect(page.getByTestId('dlv-draft-field-problem')).toContainText('受注から出荷までが長い');
+    } finally {
+      releaseProcess();
+      releaseDraft();
+    }
   });
 
   test('task workbench previews a field without saving it', async ({ page }) => {

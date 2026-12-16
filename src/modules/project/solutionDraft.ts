@@ -196,6 +196,7 @@ export function solutionDraftPrompt(input: SolutionDraftInput, context: Record<s
     'When CONTEXT.solution.typeConfirmed is true the type is fixed; if an earlier rung would already solve the issue, still adopt that rung in "ladder" and say so in "reason" (a person decides).',
     'CONTEXT.solution.aiApproach is the AI approach a person chose. "adoption": keep the current process, add AI to the bottleneck task, measure with the current KPIs and keep the change reversible. "first": redesign the process from its purpose with AI as a premise (remove, merge or reorder steps, change roles and data), measure end-to-end KPIs and state the change management needed. Shape every section to the chosen approach; when it is null, say in "reason" which approach the facts support.',
     'Fill every section id listed in CONTEXT.types[<your type>].open, using CONTEXT.sections for titles, guides and current text. One verifiable statement per line (a number, a bound or a yes/no check).',
+    'For type "digital" the document is the product requirements definition (PRD): its reader is always a software engineer, whoever reads the other deliverables, so state each requirement so that a test can confirm it.',
     'Use only CONTEXT facts and never invent company facts, numbers or sources. Mark each inference "(仮説)" / "(assumption)". Never leave a section or line open: where a fact is missing, write the best-supported hypothesis marked "(仮説)" / "(assumption)", then how to confirm it and who confirms it. Never write 【要記入】 or [TO FILL].',
     'For type "prompt": section "copilotPrompt" is the complete text a person pastes into Microsoft 365 Copilot (role, input that names the attached files, constraints, output format, evaluation criteria, what to confirm, grounds to cite), and attachmentIds lists the CONTEXT.attachments ids to attach (only those ids). Leave attachmentIds out for other types.',
     ...SURFACE_PROMPT,
@@ -370,7 +371,7 @@ async function repairSolutionDraft(input: SolutionDraftInput, request: AiRequest
     signal,
     ask: (pending, round) => aiLive({
       ...request,
-      prompt: `${request.prompt}\nREPAIR: the type is "${draft.type}" and the other sections are already accepted. Answer with the same JSON object, type "${draft.type}", whose "sections" holds ONLY these section ids, each complete: ${pending.join(', ')}.`,
+      prompt: `${request.prompt}\nREPAIR: the type is "${draft.type}" and the other sections are already accepted. Answer with the same JSON object, type "${draft.type}", whose "sections" holds just these section ids, each complete: ${pending.join(', ')}.`,
       ...(request.stage ? { stage: `${request.stage}:repair${round}` } : {}),
     }, signal),
     verify: (answer, pending) => {

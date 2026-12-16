@@ -9,7 +9,7 @@ import { RelayError, acceptWorkIqEula, deleteWorkIqFoundry, discoverWorkIqFoundr
 import { connectionTestPreflight, isConfigured, useAiSettings, workIqReady, type AiProvider, type AuthMethod } from './settingsStore.ts';
 import { EntraConnection } from './EntraConnection.tsx';
 import { DecisionSettings } from './DecisionSettings.tsx';
-import { workIqRequiredFor } from '../../ai/policy.ts';
+import { DEFAULT_WORKIQ_GRAPH_DEPTH, WORKIQ_GRAPH_DEPTHS, isWorkIqGraphDepth, workIqRequiredFor } from '../../ai/policy.ts';
 import { DEFAULT_FOUNDRY_API_VERSION, foundryChatUrl, isFoundryV1, parseFoundryConnection, parseFoundryEndpoint } from '../../ai/foundry.ts';
 import './ai.css';
 
@@ -418,10 +418,12 @@ function WorkIqLocalSettings({ route, viaFoundry }: { route: 'cli' | 'app'; viaF
   const provider = useAiSettings((s) => s.provider);
   const reachable = useAiSettings((s) => s.relayReachable);
   const { saveWorkIq, deleteWorkIq, refreshRelay } = useAiSettings.getState();
+  const savedDepth = workiq?.graphDepth ?? DEFAULT_WORKIQ_GRAPH_DEPTH;
+  const [graphDepth, setGraphDepth] = useState(savedDepth);
   const [tenantId, setTenantId] = useState(workiq?.tenantId ?? '');
   const [clientId, setClientId] = useState(workiq?.clientId ?? '');
   const [code, setCode] = useState<WorkIqDeviceCode | null>(null);
-  const [message, setMessage] = useState<'saved' | 'savedCli' | 'deleted' | 'signedIn' | 'verified' | 'eulaAccepted' | WorkIqMessage | null>(null);
+  const [message, setMessage] = useState<'saved' | 'savedCli' | 'graphSaved' | 'deleted' | 'signedIn' | 'verified' | 'eulaAccepted' | WorkIqMessage | null>(null);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -432,11 +434,13 @@ function WorkIqLocalSettings({ route, viaFoundry }: { route: 'cli' | 'app'; viaF
     setTenantId((v) => v || workiq?.tenantId || '');
     setClientId((v) => v || workiq?.clientId || '');
   }, [workiq?.method, workiq?.tenantId, workiq?.clientId]);
+  useEffect(() => setGraphDepth(savedDepth), [savedDepth, workiq?.method]);
   useEffect(() => () => { polling.current++; }, []);
   useEffect(() => { setConsent(false); setMessage(null); }, [tenantId, clientId, route]);
 
   const appChanged = viaFoundry || workiq?.method !== 'app' || workiq.tenantId !== tenantId.trim().toLowerCase() || workiq.clientId !== clientId.trim().toLowerCase();
   const changed = route === 'cli' ? viaFoundry || workiq?.method !== 'cli' : appChanged;
+  const graphChanged = graphDepth !== savedDepth;
   const save = async () => {
     setBusy(true);
     setMessage(null);
@@ -451,10 +455,10 @@ function WorkIqLocalSettings({ route, viaFoundry }: { route: 'cli' | 'app'; viaF
       }
     }
     // Saving the CLI again keeps its sign-in check (the relay treats it as unchanged).
-    const r = await saveWorkIq(route === 'cli' ? { method: 'cli' } : { method: 'app', tenantId, clientId });
+    const r = await saveWorkIq(route === 'cli' ? { method: 'cli', ...(graphChanged ? { graphDepth } : {}) } : { method: 'app', tenantId, clientId });
     setBusy(false);
     setCode(null);
-    setMessage(r.ok ? (route === 'cli' ? 'savedCli' : 'saved') : workIqMessage(r.error));
+    setMessage(r.ok ? (route === 'cli' ? (graphChanged && !changed ? 'graphSaved' : 'savedCli') : 'saved') : workIqMessage(r.error));
   };
   const acceptEula = async () => {
     if (!eulaConsent) return;
@@ -540,9 +544,17 @@ function WorkIqLocalSettings({ route, viaFoundry }: { route: 'cli' | 'app'; viaF
       {route === 'cli' ? (
         <>
           <p className="muted">{t('ai.workiq.cliInfo')}</p>
+          <Field label={t('ai.workiq.graphDepth')} hint={t('ai.workiq.graphDepthHint')}>
+            <Select value={String(graphDepth)} onChange={(_, d) => {
+              const depth = Number(d.value);
+              if (isWorkIqGraphDepth(depth)) { setGraphDepth(depth); setMessage(null); }
+            }} disabled={!reachable || busy || checking} data-testid="ai-workiq-graph-depth">
+              {WORKIQ_GRAPH_DEPTHS.map((depth) => <option key={depth} value={depth}>{depth}</option>)}
+            </Select>
+          </Field>
           <div className="ai-row">
             <Button appearance="primary" icon={<Save20Regular />} onClick={() => void save()} disabled={!reachable || busy || checking} data-testid="ai-workiq-save">
-              {t('ai.workiq.saveCli')}
+              {t(!changed && graphChanged ? 'ai.workiq.saveGraphDepth' : 'ai.workiq.saveCli')}
             </Button>
             <Button icon={<Delete20Regular />} onClick={() => void remove()} disabled={!reachable || busy || checking || workiq === null || workiq.method === 'foundry'} data-testid="ai-workiq-delete">{t('ai.workiq.delete')}</Button>
           </div>

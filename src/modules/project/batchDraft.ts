@@ -1,4 +1,4 @@
-import { AiLiveError, liveErrorCode, readLedger, type AiRequest } from '../../ai/client.ts';
+import { aiLive, AiLiveError, liveErrorCode, readLedger, type AiRequest } from '../../ai/client.ts';
 import { PER_USE_LIMITS, STEP_DRAFT_TIMEOUT_MS, type AiUse, type Provider } from '../../ai/policy.ts';
 import { appStorage } from '../../data/deviceStorage.ts';
 import { loaded } from '../../data/pack.ts';
@@ -43,6 +43,10 @@ import {
   diagnosisBaseline, diagnosisContext, diagnosisRequest, diagnosisRules, requestLiveDiagnosis, useDiagnosisDrafts,
   type DiagnosisContext, type DiagnosisRules, type DiagnosisRun, type SavedDiagnosis,
 } from './issueDiagnosis.ts';
+import {
+  decisionDraftNumbers, decisionDraftTargets, mergeDecisionDrafts, parseDecisionDraft, useDecisionReviews,
+  type DecisionDraft, type DecisionDraftTarget,
+} from './decisionReview.ts';
 
 type FieldJob = { kind: 'fields'; step: ImprovementStep; input: DraftInput; request: AiRequest };
 type BriefJob = { kind: 'brief'; step: ImprovementStep; brief: StepBrief; request: AiRequest };
@@ -59,8 +63,11 @@ type ProjectDataJob = { kind: 'projectData'; request: AiRequest; ctx: AppCheckCo
 type FillJob = { kind: 'fill'; request: AiRequest; ctx: AppCheckContext; audience: Audience; pending: DataGap[]; kept: FillProposal[] };
 /** FR-385: the issue diagnosis (situation, crux, each issue's question and frame), drafted for a person to approve. */
 type DiagnosisJob = { kind: 'diagnosis'; request: AiRequest; context: DiagnosisContext; rules: DiagnosisRules };
+/** FR-411: the "Make a decision" explanation of every shareable issue, one call per issue (the request is the first, for the checks). */
+type DecisionJob = { kind: 'decision'; request: AiRequest; targets: DecisionDraftTarget[]; withheld: number; replaceDrafts: boolean };
 /** D-68: a diff update sends nothing for a skipped job, because everything it writes is already entered, approved or drafted. */
-export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob | FillJob | ProjectDataJob) & { skipped?: true };
+export type BatchJob = (FieldJob | BriefJob | StrategyJob | SolutionJob | ObjectivesJob | KpiOkrJob | TasksJob | WorkflowJob | DiagnosisJob | DecisionJob | FillJob | ProjectDataJob) & { skipped?: true };
+export type DecisionBatchResult = { kind: 'decision'; drafts: { issueId: string; draft: DecisionDraft }[]; failed: { name: string; message: string }[]; withheld: number };
 export type BatchResult =
   | { kind: 'fields'; fields: Record<string, string>; tasks: Record<string, string>; warning?: string }
   | { kind: 'brief'; brief: GeneratedBrief }
@@ -72,6 +79,7 @@ export type BatchResult =
   | { kind: 'projectData'; drafts: ProjectDataDraft[]; warning?: string }
   | ({ kind: 'fill' } & FillRun)
   | { kind: 'diagnosis'; run: DiagnosisRun }
+  | DecisionBatchResult
   | { kind: 'tasks'; drafts: TaskDraft[]; failed: { todoId: string; message: string }[] };
 
 export interface BatchJobProgress {
@@ -87,8 +95,86 @@ export function batchJobId(job: BatchJob): string {
   return `${job.kind}-${job.step}`;
 }
 
+export async function runBatchQueue(
+  jobs: readonly BatchJob[], signal: AbortSignal, run: (job: BatchJob) => Promise<void>, concurrency = 3,
+): Promise<void> {
+  const readyAfter = (job: BatchJob, before: BatchJob) => {
+    // Both Work IQ lookups use the same local session. The KPI proposal also uses the saved objectives.
+    if (job.kind === 'kpiOkr' || job.kind === 'workflow') return before.kind === 'objectives';
+    if (job.kind === 'fields') return before.kind === 'fill';
+    if (job.kind === 'strategy') return before.kind === 'objectives' || before.kind === 'fields';
+    if (job.kind === 'tasks') return before.kind !== 'projectData';
+    // After the task drafts, because project-data targets leave out what a ready task draft already covers.
+    if (job.kind === 'projectData') return before.kind === 'workflow' || before.kind === 'fields' || before.kind === 'tasks';
+    return false;
+  };
+  const pending = new Set(jobs);
+  const active = new Map<BatchJob, Promise<{ job: BatchJob; error?: unknown }>>();
+  try {
+    while (pending.size || active.size) {
+      signal.throwIfAborted();
+      for (const job of pending) {
+        if (active.size >= concurrency) break;
+        if (jobs.some((before) => before !== job && (pending.has(before) || active.has(before)) && readyAfter(job, before))) continue;
+        pending.delete(job);
+        active.set(job, Promise.resolve().then(() => run(job)).then(() => ({ job }), (error: unknown) => ({ job, error })));
+      }
+      if (!active.size) throw new Error('Batch dependency cycle');
+      const settled = await Promise.race(active.values());
+      active.delete(settled.job);
+      if ('error' in settled) throw settled.error;
+    }
+  } finally {
+    // The failure handler in the caller aborts its controller before a fatal job error escapes.
+    await Promise.all(active.values());
+  }
+}
+
 // Project-wide proposals are reviewed once, in the first step's existing draft and approval flow.
 export const BATCH_FILL_STEP = IMPROVEMENT_STEPS[0];
+/** Same output cap as the decision screen's own draft button. */
+const DECISION_DRAFT_TOKENS = 8000;
+
+/**
+ * FR-411: one call per issue, in order. An answer that cannot be read or quotes figures the prompt did not give is asked
+ * once more; an issue that still fails is reported by name and the others go on. Only when every issue fails does the job fail.
+ */
+async function requestDecisionDrafts(job: DecisionJob, request: AiRequest, signal: AbortSignal, onProgress?: (progress: BatchJobProgress) => void): Promise<DecisionBatchResult> {
+  const drafts: DecisionBatchResult['drafts'] = [];
+  const failed: DecisionBatchResult['failed'] = [];
+  let firstError: unknown;
+  const numbersMessage = translate(request.lang, 'dlv.batch.decisionNumbers');
+  // Consent, connection and sign-in problems are the same for every issue, so they end the job instead of repeating.
+  const fatal = (err: unknown) => err instanceof AiLiveError && liveErrorCode(err) !== 'outputLimit' && !err.reasons.includes('liveFailed');
+  for (const [i, target] of job.targets.entries()) {
+    const ask = async (retry: boolean) => {
+      onProgress?.({ activity: 'generate', part: { current: i + 1, total: job.targets.length }, retry });
+      const response = await aiLive({ ...request, prompt: target.prompt, stage: `${batchJobId(job)}:${target.issueId}` }, signal);
+      const draft = parseDecisionDraft(response.text);
+      if (decisionDraftNumbers(draft, target.names).length) throw new Error(numbersMessage);
+      return draft;
+    };
+    try {
+      let draft: DecisionDraft;
+      try {
+        draft = await ask(false);
+      } catch (err) {
+        signal.throwIfAborted();
+        if (fatal(err)) throw err;
+        draft = await ask(true);
+      }
+      drafts.push({ issueId: target.issueId, draft });
+    } catch (err) {
+      signal.throwIfAborted();
+      if (fatal(err)) throw err;
+      firstError ??= err;
+      const known = err instanceof AiLiveError || (err instanceof Error && err.message === numbersMessage);
+      failed.push({ name: target.name, message: known ? err.message : translate(request.lang, 'dlv.batch.decisionInvalid') });
+    }
+  }
+  if (!drafts.length && firstError !== undefined) throw firstError;
+  return { kind: 'decision', drafts, failed, withheld: job.withheld };
+}
 
 /**
  * D-68: the jobs of the batch. "full" (re)writes every draft. "diff" writes only what is missing: a job whose output is
@@ -148,6 +234,16 @@ export function createBatchPlan(ctx: AppCheckContext, lang: Lang, audience: Audi
     const context = diagnosisContext(ctx, lang, 'internal');
     const saved = useDiagnosisDrafts.getState().value[audience];
     if (context.issues.length) add({ kind: 'diagnosis', context, rules: diagnosisRules(ctx, context), request: diagnosisRequest(context, scope) }, saved?.lang === lang && saved.baseline === diagnosisBaseline(context));
+    // FR-411: the decision screen's explanation for every issue; a full update also redoes the drafts nobody has confirmed yet.
+    const decision = decisionDraftTargets(ctx, lang, useDecisionReviews.getState().value, !diff);
+    if (decision.issues) {
+      const first = decision.targets[0];
+      const job: BatchJob = {
+        kind: 'decision', targets: decision.targets, withheld: decision.withheld, replaceDrafts: !diff,
+        request: { use: 'deliverableDraft', lang, prompt: first?.prompt ?? '[bas-proj:decisionReview]', scope, maxOutputTokens: DECISION_DRAFT_TOKENS, timeoutMs: DELIVERABLE_DRAFT_TIMEOUT_MS },
+      };
+      jobs.push(first ? job : { ...job, skipped: true });
+    }
   }
   // FR-376: last, so each task is drafted after the deliverable drafts its sign-off records and fields come from.
   // A diff update keeps the task drafts in the current language and drafts the other open tasks on top of them.
@@ -199,6 +295,7 @@ export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress
     onProgress?.({ activity: 'generate' });
     return { kind: 'diagnosis', run: await requestLiveDiagnosis(job.context, job.rules, request, signal) };
   }
+  if (job.kind === 'decision') return requestDecisionDrafts(job, request, signal, onProgress);
   if (job.kind === 'fields') {
     const { input } = job;
     const fills = savedProposals(useFieldDrafts.getState().value[`${input.audience}:${BATCH_FILL_STEP}`]?.fills);
@@ -279,6 +376,7 @@ export function batchSourceStamp(includePack = true): string {
     fieldDrafts: useFieldDrafts.getState().value, objectiveDrafts: useObjectiveDrafts.getState().value, kpiDrafts: useKpiDrafts.getState().value, solutionDrafts: useSolutionDrafts.getState().value, briefs: useStepBriefs.getState().value, overview: useOverview.getState().value,
     taskDrafts: useTaskDrafts.getState().value,
     diagnosisDrafts: useDiagnosisDrafts.getState().value,
+    decisionReviews: useDecisionReviews.getState().value,
     workflow: useProcessEdits.getState().value, platform: usePlatformEdits.getState().value, businessAnalysis: useBaEdits.getState().value,
     catalog: useCatalogImport.getState().value, projectDataDrafts: useProjectDataDrafts.getState().value,
     audience: useSettings.getState().audience, lang: useSettings.getState().lang,
@@ -326,6 +424,10 @@ export function saveBatchResult(
   } else if (job.kind === 'diagnosis' && result.kind === 'diagnosis') {
     const saved: SavedDiagnosis = { ...result.run, lang: job.request.lang, at: new Date().toISOString(), baseline: diagnosisBaseline(job.context) };
     useDiagnosisDrafts.getState().set((value) => ({ ...value, [audience]: saved }));
+  } else if (job.kind === 'decision' && result.kind === 'decision') {
+    // Merged on the data as it is now, so a field a person filled during the run keeps the person's text.
+    const current = { ...ctx, deliverables: normalizeDeliverables(useDeliverables.getState().value) };
+    useDecisionReviews.getState().set((value) => mergeDecisionDrafts(current, job.request.lang, value, result.drafts, job.replaceDrafts).state);
   } else if (job.kind === 'fields' && result.kind === 'fields') {
     const at = new Date().toISOString();
     useDeliverables.getState().set((value) => {

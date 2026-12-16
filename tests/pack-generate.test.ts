@@ -947,6 +947,15 @@ describe('FR-311 pack generation (D-12)', () => {
     expect(blockedCalls).toBe(1);
   });
 
+  it.each(['invalidApiRequest', 'contentFiltered'] as const)('does not resubmit a pack stage rejected with %s', async (code) => {
+    const complete = vi.fn(async () => {
+      throw new AiLiveError(['liveFailed'], `relay 502 ${code}`, undefined, new RelayError(502, code));
+    });
+    await expect(generatePack(input(), deps([stageA], { complete }), () => {}, new AbortController().signal))
+      .rejects.toMatchObject({ code, detail: `relay 502 ${code}` });
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for the provider retry delay before retrying a throttled stage', async () => {
     vi.useFakeTimers();
     try {
@@ -1337,7 +1346,7 @@ describe('official-site reader guards (server/site.ts)', () => {
 });
 
 describe('GitHub Copilot adapter (server/copilot.ts)', () => {
-  function fakeSdk(opts: { signedIn?: boolean; answer?: string; usage?: Record<string, unknown>[]; hang?: boolean } = {}) {
+  function fakeSdk(opts: { signedIn?: boolean; answer?: string; usage?: Record<string, unknown>[]; hang?: boolean; sessionError?: Record<string, unknown>; rpcError?: Error } = {}) {
     const created: Record<string, unknown>[] = [];
     const deleted: string[] = [];
     let aborted = 0;
@@ -1349,13 +1358,18 @@ describe('GitHub Copilot adapter (server/copilot.ts)', () => {
       async listModels() { return [{ id: 'gpt-5', name: 'GPT-5', billing: { multiplier: 1 } }, { id: 'claude-opus', name: 'Opus', billing: { multiplier: 10 } }]; }
       async createSession(config: Record<string, unknown>): Promise<SdkSession> {
         created.push(config);
-        const handlers: ((e: { data: Record<string, unknown> }) => void)[] = [];
+        const handlers: Record<string, (e: { data: Record<string, unknown> }) => void> = {};
         return {
           sessionId: `s${created.length}`,
-          on: (_t, h) => { handlers.push(h); return () => {}; },
+          on: (type, h) => { handlers[type] = h; return () => { delete handlers[type]; }; },
           sendAndWait: async () => {
             if (opts.hang) await new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout after 10ms')), 10));
-            for (const u of opts.usage ?? []) handlers.forEach((h) => h({ data: u }));
+            for (const u of opts.usage ?? []) handlers['assistant.usage']?.({ data: u });
+            if (opts.sessionError) {
+              handlers['session.error']?.({ data: opts.sessionError });
+              throw new Error('SDK returned only the message');
+            }
+            if (opts.rpcError) throw opts.rpcError;
             return { data: { content: opts.answer ?? '{"ok":true}' } };
           },
           abort: async () => { aborted++; },
@@ -1409,6 +1423,21 @@ describe('GitHub Copilot adapter (server/copilot.ts)', () => {
     expect(slow.aborted).toBe(1);
     expect(slow.deleted).toEqual(['s1']);
     await expect(new CopilotService(async () => fakeSdk({ answer: ' ' }).sdk).complete({ model: 'gpt-5', system: 'S', prompt: 'P', timeoutMs: 1000 })).rejects.toMatchObject({ code: 'emptyAnswer' });
+  });
+
+  it('uses the Copilot rate-limit event when the legacy SDK only rejects with a message', async () => {
+    const complete = (errorCode: string) => new CopilotService(async () =>
+      fakeSdk({ sessionError: { errorType: 'rate_limit', errorCode } }).sdk)
+      .complete({ model: 'gpt-5', system: 'S', prompt: 'P', timeoutMs: 1000 });
+    await expect(complete('user_model_rate_limited')).rejects.toMatchObject({ code: 'providerBusy', retryable: true });
+    await expect(complete('user_weekly_rate_limited')).rejects.toMatchObject({ code: 'providerBusy', retryable: false });
+  });
+
+  it('keeps the explicit wait from a structured Copilot RPC error', async () => {
+    const error = Object.assign(new Error('SDK RPC failed'), { data: { statusCode: 429, retryAfterMs: 23_000 } });
+    await expect(new CopilotService(async () => fakeSdk({ rpcError: error }).sdk)
+      .complete({ model: 'gpt-5', system: 'S', prompt: 'P', timeoutMs: 1000 }))
+      .rejects.toMatchObject({ code: 'providerBusy', retryAfterMs: 23_000 });
   });
 
   it('D-44: passes the output cap (never above the model\'s own) and the reasoning effort only where the model supports it', async () => {

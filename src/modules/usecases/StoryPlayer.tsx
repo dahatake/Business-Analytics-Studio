@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Button } from '@fluentui/react-components';
 import { ArrowCounterclockwise20Regular, Dismiss20Regular, Pause20Regular, Play20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
+import { ProgressHeader, ProgressTrack } from '../../ui/Progress.tsx';
 import { useReducedMotion } from '../../state/motion.ts';
 import { loc } from '../../state/text.ts';
 import type { UseCaseIllustration } from './illustration.ts';
@@ -79,9 +80,13 @@ export function StoryPlayer({ timeline, style, illustration, mockScreens, uiMock
     >
       <StorySceneView key={reduced ? 'static' : pb.index} scene={scene} illustration={illustration} mockScreens={mockScreens} uiMock={uiMock} onInteract={pb.pause} />
       <div className="uc-sb-bar">
-        <div className="uc-sb-progress" role="progressbar" aria-label={t('uc.player.seek')} aria-valuemin={0} aria-valuemax={Math.round(totalMs / 1000)} aria-valuenow={Math.round(pb.ms / 1000)} aria-valuetext={`${formatClock(pb.ms)} / ${formatClock(totalMs)}`}>
-          <span style={{ width: `${(pb.ms / totalMs) * 100}%` }} />
-        </div>
+        <ProgressHeader label={loc(scene.heading, lang)} time={`${formatClock(pb.ms)} / ${formatClock(totalMs)}`} decorative />
+        <ProgressTrack className="uc-sb-progress" label={t('uc.player.seek')} max={Math.round(totalMs / 1000)}
+          value={Math.round(pb.ms / 1000)} valueText={`${pb.index + 1}/${scenes.length} · ${loc(scene.heading, lang)} · ${formatClock(pb.ms)} / ${formatClock(totalMs)}`}
+          segments={scenes.map((item, i) => ({
+            id: String(i), status: i < pb.index ? 'done' : i === pb.index ? 'current' : 'pending',
+            weight: item.durationMs, fill: (pb.ms - item.startMs) / item.durationMs,
+          }))} />
         <div className="toolbar">
           {pb.state === 'playing'
             ? <Button icon={<Pause20Regular />} onClick={pb.pause}>{t('uc.player.pause')}</Button>
@@ -89,7 +94,6 @@ export function StoryPlayer({ timeline, style, illustration, mockScreens, uiMock
           <Button icon={<ArrowCounterclockwise20Regular />} onClick={() => { pb.seek(0); pb.play(); }}>{t('uc.player.restart')}</Button>
           <Button disabled={pb.index === 0} onClick={pb.prev}>{t('uc.player.prev')}</Button>
           <Button disabled={pb.index >= scenes.length - 1} onClick={pb.next}>{t('uc.player.next')}</Button>
-          <span className="uc-clock">{formatClock(pb.ms)} / {formatClock(totalMs)}</span>
           <Button ref={closeRef} icon={<Dismiss20Regular />} onClick={onClose}>{t('uc.player.close')}</Button>
         </div>
       </div>

@@ -19,7 +19,8 @@ export function processContext(lang: Lang): { purpose: string; evidence: Workflo
   }));
   return {
     purpose: target ? `${target.companyName}: ${target.projectName}\n${target.purpose}\n${target.focus}` : loc(loaded.pack.company.name, lang),
-    evidence: [...evidence, ...(workflow?.evidenceSources ?? []).filter((s) => !evidence.some((e) => e.ref === s.ref))],
+    evidence: [...evidence, ...(workflow?.evidenceSources ?? []).filter((s) => !evidence.some((e) => e.ref === s.ref)).map((s) =>
+      s.ref === 'wiq:foundryGraph' ? { ...s, referenceOnly: true } : s)],
   };
 }
 
@@ -53,7 +54,8 @@ export async function generateProcess(request: AiRequest, signal: AbortSignal, p
     for (const s of sections) {
       if ('error' in s) notices.push(`${s.key}: ${s.error}`);
       else {
-        evidence.push({ ref: `wiq:${s.key}`, title: s.question, url: s.citations.find((c) => /^https:\/\//i.test(c.url))?.url, text: s.answer });
+        evidence.push({ ref: `wiq:${s.key}`, title: s.question, url: s.citations.find((c) => /^https:\/\//i.test(c.url))?.url, text: s.answer,
+          ...(s.key === 'foundryGraph' ? { referenceOnly: true } : {}) });
         if (s.withheld) notices.push(`${s.key}: ${s.withheld} confidential sources withheld`);
       }
     }

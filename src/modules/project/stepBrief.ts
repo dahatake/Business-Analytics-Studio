@@ -790,7 +790,7 @@ export async function requestLiveStepBrief(brief: StepBrief, request: AiRequest,
     signal,
     ask: (pending, round) => aiLive(round === 1 ? request : {
       ...request,
-      prompt: `${request.prompt}\nREPAIR: sections already accepted. Write ONLY these sections, each starting with "### <id>", complete: ${pending.join(', ')}.`,
+      prompt: `${request.prompt}\nREPAIR: the other sections were already accepted. Write only these sections, each complete and starting with "### <id>": ${pending.join(', ')}.`,
       ...(request.stage ? { stage: `${request.stage}:repair${round - 1}` } : {}),
     }, signal),
     verify: (answer, pending) => Object.fromEntries(Object.entries(accepted(parseBrief(answer.text))).filter(([id]) => pending.includes(id))) as Record<string, string | string[]>,

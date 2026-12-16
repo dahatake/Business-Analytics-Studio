@@ -52,12 +52,14 @@ const NO_MARKS: Marks = { gen: 0, byKey: new Map() };
 const CHANGE_HIGHLIGHT_MS = 2600;
 
 /** Compares language-independent value signatures between renders and marks the cards whose values changed or that appeared. */
-function useChangeMarks(signatures: ReadonlyMap<string, string>): Marks {
+/** `signatures` is null until the outcomes are first computed; the first computed set is the baseline, not a change. */
+function useChangeMarks(signatures: ReadonlyMap<string, string> | null): Marks {
   const previous = useRef<ReadonlyMap<string, string> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
-  const key = JSON.stringify([...signatures]);
+  const key = signatures ? JSON.stringify([...signatures]) : null;
   useEffect(() => {
+    if (!signatures) return;
     const before = previous.current;
     previous.current = signatures;
     if (!before) return;
@@ -118,7 +120,7 @@ export function ExpectedOutcomesBar() {
     ?? items.find((item) => item.kind === 'kpi')
     ?? items.find((item) => item.kind === 'issue')
     ?? null;
-  const signatures = useMemo(() => new Map(items.map((item) => [item.key, outcomeSignature(item)])), [items]);
+  const signatures = useMemo(() => ctx ? new Map(items.map((item) => [item.key, outcomeSignature(item)])) : null, [ctx, items]);
   const marks = useChangeMarks(signatures);
   const changed = [...marks.byKey.values()].filter((c) => c === 'changed').length;
   const added = marks.byKey.size - changed;
@@ -144,7 +146,7 @@ export function ExpectedOutcomesBar() {
           testId="outcomes-expand"
           className="outcomes-toggle"
         >
-          <span key={items.length} className="outcomes-count">{t('proj.outcomes.count', { n: items.length })}</span>
+          {ctx && <span key={items.length} className="outcomes-count">{t('proj.outcomes.count', { n: items.length })}</span>}
         </CollapseToggle>
         <span className="visually-hidden" role="status">{marks.byKey.size ? t('proj.outcomes.announce', { changed, added }) : ''}</span>
       </div>
@@ -161,7 +163,7 @@ export function ExpectedOutcomesBar() {
                 </ul>
               </div>
             )
-            : <p role="status">{t('proj.outcomes.noData')}</p>}
+            : ctx && <p role="status">{t('proj.outcomes.noData')}</p>}
         </div>
       </CollapsePanel>
       <FeedLatencyRecorder />

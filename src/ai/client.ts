@@ -1,13 +1,13 @@
 import type { Entity } from '../data/schema.ts';
 import { appStorage as localStorage } from '../data/deviceStorage.ts';
 import { loaded } from '../data/pack.ts';
-import { currentScope } from '../state/projects.ts';
+import { currentScope, personaOf, useProjects } from '../state/projects.ts';
+import { readerOf, type AiReader } from '../state/persona.ts';
 import { AI_LIMITS, aiMaxRequestChars, PER_USE_LIMITS, type AiUse, type Provider } from './policy.ts';
 import { checkBudget, estimateTokens, type BudgetDecision, type UsageRecord } from './budget.ts';
 import { evaluateGate, type GateReason } from './gate.ts';
 import { selectOutbound, toPromptContext } from './redact.ts';
 import type { MediaPart } from './attachments.ts';
-import { appendAiPromptSuffix } from './promptSuffix.ts';
 import { stripPromptScaffolding } from './promptScaffold.ts';
 
 /** Input tokens assumed per media file before sending (a high-detail image is roughly 1,100 tokens; PDF pages add more). */
@@ -72,6 +72,23 @@ export interface LiveCall {
   media?: MediaPart[];
   /** The sub-step (e.g. the batch job id), forwarded to the relay's diagnostics log of a failed call. */
   stage?: string;
+  /** FR-415: who the prose is written for (the relay adds a fixed reader instruction; the prompt itself is unchanged). */
+  reader?: AiReader;
+}
+
+/** FR-415: uses whose answer is prose a person reads; structured or research answers are written for no particular reader. */
+export const READER_USES: ReadonlySet<AiUse> = new Set<AiUse>([
+  'summarize', 'recommend', 'executiveSummary', 'explain', 'presentation', 'review', 'deliverableDraft', 'stepBrief',
+  'strategyOverview', 'kpiOkrDraft', 'valueDraft', 'valueExplain', 'objectiveDraft', 'solutionDraft',
+]);
+
+/** The active target's reader, for a call made for that target (a call for another scope or for the app gets none). */
+export function readerFor(req: Pick<AiRequest, 'use' | 'lang' | 'scope'>): AiReader | undefined {
+  if (!READER_USES.has(req.use)) return undefined;
+  const state = useProjects.getState();
+  if (req.scope !== undefined && req.scope !== currentScope()) return undefined;
+  const { brief, viewpoint } = personaOf(state);
+  return readerOf(brief, req.lang, viewpoint);
 }
 
 export interface LiveResult {
@@ -163,7 +180,7 @@ export function preflight(req: AiRequest, now = new Date()): Preflight {
   const context = req.sendEntityContext === false ? '' : toPromptContext(selection, req.lang);
   const settings = runtime();
   const maxOutputTokens = req.maxOutputTokens ?? PER_USE_LIMITS[req.use]?.maxOutputTokens ?? AI_LIMITS.maxOutputTokens;
-  const estimatedInputTokens = estimateTokens(appendAiPromptSuffix(req.prompt + context)) + (req.media?.length ?? 0) * MEDIA_TOKEN_ESTIMATE;
+  const estimatedInputTokens = estimateTokens(req.prompt + context) + (req.media?.length ?? 0) * MEDIA_TOKEN_ESTIMATE;
   const budgetInputTokens = estimateTokens(req.prompt + context) + (req.media?.length ?? 0) * MEDIA_TOKEN_ESTIMATE;
   const budget = checkBudget(readLedger(), now, { use: req.use, estimatedInputTokens: budgetInputTokens, maxOutputTokens });
   const gate = evaluateGate({
@@ -222,6 +239,7 @@ async function sendLive(req: AiRequest, pf: Preflight, signal?: AbortSignal): Pr
   const scope = req.scope === undefined ? currentScope() : req.scope;
   const attribution = { provider, ...(scope !== null ? { scope } : {}), ...(req.stage ? { stage: req.stage } : {}) };
   let result: LiveResult;
+  const reader = readerFor(req);
   try {
     result = await transport!({
       use: req.use,
@@ -233,6 +251,7 @@ async function sendLive(req: AiRequest, pf: Preflight, signal?: AbortSignal): Pr
       timeoutMs: req.timeoutMs ?? DEFAULT_LIVE_TIMEOUT_MS,
       ...(req.media?.length ? { media: req.media } : {}),
       ...(req.stage ? { stage: req.stage } : {}),
+      ...(reader ? { reader } : {}),
     }, signal);
   } catch (err) {
     const failed = failedUsage(err);

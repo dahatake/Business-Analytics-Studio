@@ -325,7 +325,7 @@ export interface GenResult {
 }
 
 export class PackGenError extends Error {
-  readonly code: 'cancelled' | 'noAnswer' | 'invalidPack' | 'invalidWorkflow' | 'invalidAnalysis' | 'callFailed' | 'collectFailed';
+  readonly code: 'cancelled' | 'noAnswer' | 'invalidPack' | 'invalidWorkflow' | 'invalidAnalysis' | 'callFailed' | 'invalidApiRequest' | 'contentFiltered' | 'collectFailed';
   readonly detail: string;
   readonly providerBusy: boolean;
   readonly retryAfterMs?: number;
@@ -1588,6 +1588,9 @@ export async function generatePack(input: PackGenInput, deps: GenDeps, onProgres
         // A refusal by the app's own gate (budget, daily count, input size) would fail the same way again.
         const reasons = (err as { reasons?: unknown }).reasons;
         const cause = err instanceof Error && err.cause instanceof RelayError ? err.cause : err instanceof RelayError ? err : undefined;
+        if (cause?.code === 'invalidApiRequest' || cause?.code === 'contentFiltered') {
+          throw new PackGenError(cause.code, cause.message, cause);
+        }
         const busy = cause?.code === 'providerBusy';
         const delay = busy ? Math.max(deps.retryDelayMs ?? (15_000 * (attempt + 1)), cause.retryAfterMs ?? 0) : (deps.retryDelayMs ?? 5_000);
         // Do not retry sooner than the provider requests, or keep the dialog waiting indefinitely.

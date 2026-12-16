@@ -95,6 +95,21 @@ export function screenFor(path: string): ScreenDef | undefined {
 /** Light screens loaded in idle time after start-up, so their first visit opens without a loading spinner. */
 const IDLE_PRELOAD = ['/step', '/process', '/map', '/plan', '/directory', '/settings'];
 
+/** Longest start-up wait for the opened screen: a heavy screen (map, 3D) must not hold back the whole app shell. */
+const SCREEN_PRELOAD_WAIT_MS = 1000;
+
+/**
+ * Load the screen of the URL being opened, so its first render needs no Suspense spinner. Rendering it after a
+ * suspension would be a retry render, which React restarts on every other update and can stall for seconds on a slow PC.
+ * Resolves when the screen has loaded or after `waitMs`, whichever is first (the load continues in the background).
+ * Never rejects: on failure the screen loads again on render, where the error is shown.
+ */
+export function preloadScreenFor(path: string, waitMs = SCREEN_PRELOAD_WAIT_MS): Promise<void> {
+  const screen = screenFor(path)?.component as Partial<LoadableScreen> | undefined;
+  const loaded = Promise.resolve(screen?.preload?.()).then(() => undefined, () => undefined);
+  return Promise.race([loaded, new Promise<void>((resolve) => { setTimeout(resolve, waitMs); })]);
+}
+
 export function preloadScreensWhenIdle() {
   const idle = (run: () => void) =>
     (typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 5000 }) : setTimeout(run, 500));

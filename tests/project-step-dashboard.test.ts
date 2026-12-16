@@ -90,7 +90,7 @@ it('D-51: a live summary missing sections is repaired for those sections only', 
   try {
     const result = await requestLiveStepBrief(b, stepBriefRequest(b, c, 'en'));
     expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain('Write ONLY these sections');
+    expect(prompts[1]).toContain('Write only these sections');
     expect(prompts[1]).toContain('actions');
     expect(result.content.actions).toEqual(['Review the KPI owners']);
     expect(result.content.answer).toBe(parseBrief(full).answer);

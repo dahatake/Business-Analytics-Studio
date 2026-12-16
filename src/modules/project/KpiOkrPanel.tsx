@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Badge, Button, Field, Input, MessageBar, MessageBarBody, ProgressBar, Select } from '@fluentui/react-components';
+import { Badge, Button, Field, Input, MessageBar, MessageBarBody, Select } from '@fluentui/react-components';
 import { Add20Regular, ArrowUndo20Regular, CheckmarkCircle20Regular, Delete20Regular, Edit20Regular } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import { Panel } from '../../ui/Panel.tsx';
+import { ProgressTrack } from '../../ui/Progress.tsx';
 import { achievementPct, kpiStatusText, lacksCompanyKpi, okrPct, statusForPct, validateKpi, type KpiField, type KpiStatusText } from './kpiOkr.ts';
 import { newId, ORG_LEVELS, type KpiData, type KpiDef, type KpiOrg, type Okr, type OrgLevel } from './model.ts';
 import { useKpis, useScopeKpis } from './stores.ts';
@@ -74,7 +75,7 @@ function OrgFields({ level, name, onChange, idPrefix }: { level: string; name: s
 
 /** FR-153 (definitions) and FR-154 (default display): KPI table with status text, OKRs linked to KPIs. */
 export function KpiOkrPanel() {
-  const { t, lang } = useI18n();
+  const { t, lang, fmt } = useI18n();
   const data = useScopeKpis();
   const setStore = useKpis((s) => s.set);
   // Edits start from the resolved KPIs, so the first edit saves the pack's KPIs along with it.
@@ -178,7 +179,8 @@ export function KpiOkrPanel() {
                     <td className="num">{k.target}</td>
                     <td>{k.deadline}</td>
                     <td className="proj-pct">
-                      <ProgressBar value={pct === null ? 0 : Math.max(0, Math.min(1, pct / 100))} aria-label={t('proj.kpi.progressLabel', { name })} />
+                      {pct !== null && <ProgressTrack value={Math.max(0, Math.min(1, pct / 100))}
+                        valueText={fmt.percent(pct / 100)} label={t('proj.kpi.progressLabel', { name })} />}
                       <span>{pct === null ? '—' : `${Math.round(pct)}%`}</span>
                     </td>
                     <td><StatusBadge status={kpiStatusText(k)} /></td>

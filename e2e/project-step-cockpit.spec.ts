@@ -143,16 +143,25 @@ test.describe('FR-378 step decision view', () => {
       await expect(insight.getByRole('button')).toHaveCount(1);
       await expect(input).toHaveValue(memo);
       await expect(artifact.getByTestId('ck-artifact-count')).toContainText('1 /');
+      await artifact.getByTestId('ck-artifact-preview').click();
+      const preview = page.getByTestId('ck-artifact-preview-dialog');
+      const text = await preview.locator('pre').textContent();
+      expect(text).toContain(memo);
+      expect(text).toContain('未記入・未確認');
       const downloaded = page.waitForEvent('download');
-      await save.click();
+      await preview.getByRole('button', { name: 'このファイルを保存' }).click();
       const file = await downloaded;
       const markdown = await readFile(await file.path(), 'utf8');
-      expect(markdown).toContain(memo);
-      expect(markdown).toContain('未記入・未確認');
+      expect(markdown).toBe(text);
       expect(markdown).not.toContain('確認のための仮説・問い');
+      await preview.getByRole('button', { name: '閉じる' }).click();
       await page.getByTestId('step-dash-open').click();
       await expect(page.getByTestId('dlv-fields').getByTestId(`dlv-field-${first[step]}`)).toHaveValue(memo);
     }
+    await page.getByTestId('dlv-export').click();
+    const documentPreview = page.getByTestId('dlv-step-preview');
+    await expect(documentPreview.locator('pre')).toContainText('現場確認用メモ deliverable');
+    await documentPreview.getByRole('button', { name: '閉じる' }).click();
     await page.reload();
     await expect(page.getByTestId('dlv-fields').getByTestId('dlv-field-ask')).toHaveValue('現場確認用メモ deliverable');
   });

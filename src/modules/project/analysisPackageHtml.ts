@@ -8,6 +8,7 @@ import { glossaryHtml } from '../../i18n/plainTerms.ts';
 import { splitTermNotes } from '../../ui/termNotes.ts';
 import { DECISION } from './decisionReview.ts';
 import { DECISION_HTML_CSS, decisionHtml } from './decisionReport.ts';
+import reportScript from './reportInteractions.js?raw';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const multiline = (s: string) => esc(s).replace(/\r?\n/g, '<br>');
@@ -123,7 +124,8 @@ function lineSvg(b: Extract<Block, { kind: 'line' }>): string {
 }
 
 /** FR-401: the package as one self-contained HTML file (no external resources; prints one document per page). */
-export function packageHtml(pkg: AnalysisPackage): string {
+export function packageHtml(pkg: AnalysisPackage, mode: 'file' | 'preview' = 'file'): string {
+  const preview = mode === 'preview';
   const L = (x: Bi) => x[pkg.lang];
   const toc = [
     ...pkg.docs.map((d) => `<li><a href="#doc-${d.id}">${esc(d.title)}</a><span class="count${d.gaps.length ? '' : ' zero'}" aria-label="${esc(`${L(WORDS.open)} ${d.gaps.length}`)}">${d.gaps.length}</span></li>`),
@@ -163,7 +165,7 @@ ${d.sections.map((s, i) => `<h3 id="${d.id}-${s.id}">${d.no}.${i + 1} ${prose(pk
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${preview ? "'none'" : "'unsafe-inline'"}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="generator" content="Business Analytics Studio">
 <title>${esc(`${pkg.title} — ${pkg.company} ${pkg.project}`)}</title>
 <style>${CSS}${DECISION_HTML_CSS}</style>
@@ -183,7 +185,8 @@ ${d.sections.map((s, i) => `<h3 id="${d.id}-${s.id}">${d.no}.${i + 1} ${prose(pk
 <div class="decision-cover">
 <section class="doc decision-panel" id="doc-executiveSummary" aria-labelledby="h-executiveSummary">
 <h2 class="doc-title" id="h-executiveSummary">${prose(pkg, pkg.docs[0]?.title ?? L(DECISION.title))}</h2>
-${decisionHtml(pkg, (s) => prose(pkg, s), esc, (head, rows) => table(pkg, head, rows))}
+${decisionHtml(pkg, (s) => prose(pkg, s), esc, (head, rows) => table(pkg, head, rows), preview)}
+${preview ? '' : `<script type="module">${reportScript}\nbindDecisionReport(document);</script>`}
 </section>
 </div>
 <details class="report-annex">

@@ -402,8 +402,13 @@ test('FR-311: progress is a segmented bar weighted by measured step times; colle
 
   const bar = dialog.getByTestId('gen-progress-bar');
   await expect(bar).toHaveAttribute('role', 'progressbar');
-  await expect(bar.locator('.gen-seg')).toHaveCount(7);
-  await expect(bar.locator('.gen-seg[data-step="collect"]')).toHaveAttribute('data-status', 'running');
+  await expect(bar.locator('.progress-segment')).toHaveCount(7);
+  await expect(bar.locator('.progress-segment[data-step="collect"]')).toHaveAttribute('data-status', 'running');
+  const active = dialog.locator('li[aria-current="step"]');
+  const marker = await active.locator('.progress-step-marker').boundingBox();
+  const label = await active.getByText('資料の取得（公式サイト・ニュース・Work IQ）', { exact: true }).boundingBox();
+  expect(marker!.x + marker!.width).toBeLessThan(label!.x);
+  expect(Math.abs(marker!.y + marker!.height / 2 - label!.y - label!.height / 2)).toBeLessThan(2);
   const sources = dialog.getByTestId('gen-sources');
   await expect(sources.locator('[data-source="site"]')).toHaveAttribute('data-status', 'failed');
   await expect(sources.locator('[data-source="news"]')).toHaveAttribute('data-status', 'done');
@@ -412,7 +417,7 @@ test('FR-311: progress is a segmented bar weighted by measured step times; colle
   const now = Number(await bar.getAttribute('aria-valuenow'));
   expect(now).toBeGreaterThan(5);
   expect(now).toBeLessThan(11);
-  const collectWidth = await bar.locator('.gen-seg[data-step="collect"]').evaluate((el) => el.getBoundingClientRect().width);
+  const collectWidth = await bar.locator('.progress-segment[data-step="collect"]').evaluate((el) => el.getBoundingClientRect().width);
   const barWidth = await bar.evaluate((el) => el.getBoundingClientRect().width);
   expect(collectWidth / barWidth).toBeGreaterThan(0.33);
   await expect(dialog.getByTestId('gen-step-elapsed')).toContainText('0:0');

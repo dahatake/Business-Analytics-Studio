@@ -14,7 +14,7 @@ or wildcards stop the server at startup (`relayConfigFromEnv`, tested in `tests/
 | `Origin` header | Must be exactly `http://127.0.0.1:<listening port>`. Requests without `Origin` are refused, except `GET /relay/status`. |
 | Fetch Metadata | `Sec-Fetch-Site`, when sent, must be `same-origin` or `none`. |
 | Per-launch token | 32 random bytes per server start, handed out by `POST /relay/session` (browsers always send `Origin` on POST) and required in `X-BAS-Relay` on every other route. Compared in constant time; kept in browser memory only. |
-| Request bodies | JSON only (`Content-Type: application/json`), at most 1 MiB; `/relay/ai` accepts only known fields (`use`, `provider`, `lang`, `prompt`, `context`, `maxOutputTokens`, `timeoutMs`, `stage`), prompt + context ≤ 32 000 characters (200 000 for "packBuild" and the all-step batch uses "deliverableDraft", "solutionDraft", "stepBrief", "strategyOverview", "objectiveDraft", "kpiOkrDraft", D-41, D-42, D-44, D-46), `maxOutputTokens` ≤ the use's cap (1500 for "explain", 16 000 for "packBuild", "stepBrief" and "objectiveDraft", 32 000 for "deliverableDraft", "solutionDraft" and "strategyOverview"), `timeoutMs` ≤ 120 000 (300 000 for "packBuild", "deliverableDraft", "solutionDraft", "stepBrief", "strategyOverview", "objectiveDraft" and "kpiOkrDraft"). |
+| Request bodies | JSON only (`Content-Type: application/json`), at most 1 MiB; `/relay/ai` accepts only known fields (`use`, `provider`, `lang`, `prompt`, `context`, `maxOutputTokens`, `timeoutMs`, `stage`, `reader`), prompt + context ≤ 32 000 characters (200 000 for "packBuild" and the all-step batch uses "deliverableDraft", "solutionDraft", "stepBrief", "strategyOverview", "objectiveDraft", "kpiOkrDraft", D-41, D-42, D-44, D-46), `maxOutputTokens` ≤ the use's cap (1500 for "explain", 16 000 for "packBuild", "stepBrief" and "objectiveDraft", 32 000 for "deliverableDraft", "solutionDraft" and "strategyOverview"), `timeoutMs` ≤ 120 000 (300 000 for "packBuild", "deliverableDraft", "solutionDraft", "stepBrief", "strategyOverview", "objectiveDraft" and "kpiOkrDraft"). |
 | C-03 | `/relay/ai` validates the request-use identifier and provider-specific technical limits, then re-checks the broad AI-settings consent, configured connection, live switch, and safety-limit gates (token caps, interval, daily calls; no monetary budget). There is no per-use approval table. A connection test remains a separate fixed synthetic request through `PUT /relay/connection`; it never includes customer or project data. |
 | Interval | Server-side minimum interval per use (PARAM-116: 5 s for "explain") → `429 tooSoon`. The all-step batch uses ("deliverableDraft", "solutionDraft", "stepBrief", "strategyOverview", "objectiveDraft", "kpiOkrDraft") have no interval (D-41, D-42, D-44, D-46). |
 | Outbound | AI calls use only `https` URLs whose hostname exactly equals the saved endpoint. Company news uses the fixed `https://news.google.com/rss/search` endpoint. Work IQ (D-14: Microsoft Foundry, or GitHub Copilot when the user opts in) uses the fixed `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/{devicecode,token}` and `https://workiq.svc.cloud.microsoft/rest/conversations` endpoints. Redirects are not followed. |
@@ -385,10 +385,31 @@ The browser CSP remains same-origin; RSS is fetched by the relay. Static-file-on
 ## Project pack generation (FR-311, D-12)
 
 **Providers.** `POST /relay/ai` takes `provider: "foundry" | "copilotSdk"` (default `foundry`).
+
+**Concurrency and provider quotas.** The batch advances up to three independent jobs; actual model dispatch through
+`POST /relay/ai` defaults to two concurrent calls per Foundry host/deployment or per relay's signed-in Copilot account.
+Set `BAS_FOUNDRY_CONCURRENCY` or `BAS_COPILOT_CONCURRENCY` to an integer from 1 through 8 to override that default.
+Set `BAS_FOUNDRY_TPM` / `BAS_COPILOT_TPM` (tokens per minute) and `BAS_FOUNDRY_RPM` / `BAS_COPILOT_RPM` (requests per
+minute) to positive integers from the provider's actual limits, allowing headroom for other clients. Unset means no
+claimed provider quota. These are per relay process, not subscription-wide limits. The rolling 60-second window reserves an
+input estimate plus the full output cap on every dispatch, including retries. It does not substitute that estimate for
+billed token usage. A configured TPM below one request's reservation is reported as `rateBudgetTooSmall`; BAS does not
+cut the prompt or lower draft output limits to make it fit. A provider throttle pauses dispatch for that quota scope
+and retries an explicit 429 or Copilot rate-limit event at most once, honoring a provider retry delay when supplied.
+Waits beyond 60 seconds and Copilot weekly limits are reported rather than automatically retried; queue time counts
+toward the call timeout. Cancelling also clears queued
+work. This is rate control, not a monetary cap or a daily limit.
+
 For "packBuild" the Foundry call asks for JSON mode (`response_format: json_object`) with `max_completion_tokens`
 (required by reasoning deployments); a deployment that rejects that body with HTTP 400 (not billed) is retried once with
 the classic `max_tokens` body. The system prompt is the pack builder's: answer with one JSON object from the given
 material only.
+
+For pack generation, if Foundry rejects a larger output cap with a context/output-limit HTTP 400, the relay retries once
+with a 32,000-token output cap in the same format, without dropping any material. If all normal formats return an
+unclassified HTTP 400, it tries the original format once at that smaller cap. The retry shares the original deadline.
+Content-filter refusals are never retried. The browser does not resend a rejected pack request unchanged after the relay
+returns `invalidApiRequest` or `contentFiltered`.
 
 **Reasoning effort and the output cap (D-44).** Every Foundry application call first sends `reasoning_effort: "medium"`
 (`AI_REASONING_EFFORT`). A deployment that rejects it with HTTP 400 (not billed; a content-filter 400 is not retried) is
@@ -401,6 +422,12 @@ model's own `max_output_tokens`) and the same effort when the model lists it (`s
 `/relay/ai` also accepts `stage` (`[A-Za-z0-9_:.-]{1,80}`, e.g. `fields-asis:tasks`), written to
 `relay-diagnostics.log` with the use, provider, deployment, error, `finishReason`, token counts and answer length —
 never the prompt or the answer. Failed Copilot calls are logged the same way.
+
+`/relay/ai` also accepts `reader` (FR-415, D-86): `{ "viewpoint": "worker" | "decision", "self"?: string, "decisionMaker": string }`,
+labels one line of 1–80 characters without control characters; any other key or value is `400`. The relay turns it into a
+fixed "reader setting" paragraph of the system prompt (labels quoted as JSON data), placed before the output format.
+For `solutionDraft` the paragraph also fixes the reader of the product requirements definition (PRD) to a software
+engineer, whichever view is chosen.
 
 **Model used by the app: `gpt-6.2-sol` (D-45).** The Microsoft Foundry deployment is named `gpt-6.2-sol` (model
 `gpt-6.2-sol` version `2026-11-17`, SKU `GlobalStandard`, capacity 2 000 = the subscription quota, i.e. 2 000 requests
@@ -478,6 +505,69 @@ The relay reaches Work IQ in one of three ways, chosen as one radio group in the
 
 ### Work IQ CLI route
 
+The CLI section searches build two in-memory graphs from permission-checked, cited passages returned in the current request.
+In **AI Settings → Work IQ → Work IQ CLI on this PC**, save **Graph search depth** as **5** (default), **10**, or **15**.
+The selection applies to the next local CLI search, preserves the existing Work IQ verification, and never goes
+to Work IQ or to Azure. `PUT /relay/workiq` accepts `{ "method": "cli", "graphDepth": 10 }`; omitting the field keeps
+the saved value (legacy settings use 5).
+
+- **Entity:** The number is the maximum relationships in a path. Search starts at entities named in the question.
+  When more than one entity is named, an unfinished prefix is not returned as a connection. A path is returned only
+  with all of its quotes and links; the search does not turn a connection into a confirmed fact.
+- **Topic:** The number limits the topic candidates considered for evidence. Broad questions sample across families
+  and communities of recurring terms (local sparse vectors); focused questions prioritize topics that match the
+  question. Corpus-derived topics require supporting quotations from separate documents.
+
+Work IQ section searches choose ordinary retrieval, Entity, Topic, or both. A verified
+**Microsoft Decision** deployment on the saved Foundry connection (current supported model:
+[Microsoft-Decision-1.1](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision))
+can classify the request. It receives the user-written purpose, focus and topics (up to 1,200 characters) and boolean
+features calculated locally. Company, project and business-unit names are not sent as fields, and where they appear
+inside that text they are replaced by `[company]`, `[project]` and `[unit]` (case-insensitive, after NFKC
+normalisation, whole words for Latin names); other names the user typed are sent as written. Retrieved material is
+not sent. The Decision deployment
+must be on the same Foundry resource and tenant as the saved chat connection, which already receives that text. On a
+labelled set of 24 Japanese and English questions, boolean features alone never changed the local route, while the
+question text raised correct Entity/Topic choices from 39 to 44 of 48 (about 190 ms, 200 input tokens per call).
+An answer of 0.5 or more selects the route. Explicit multi-step questions and cross-document themes retain their graph
+route even if Decision disagrees. Local rules also apply when Decision is unconfigured, overloaded, or doesn't respond
+within 1.5 seconds. The classifier runs alongside ordinary retrieval for every search, including parallel ones, and
+respects the configured Foundry rate budget. Only a provider 429 pauses it, for the longer of five seconds and the
+provider retry delay.
+
+When the Entity search lacks a supported connection, the CLI can make one targeted `retrieve` call for original
+documents naming intermediate entities or explicit aliases. This adds at most six seconds, does not retry or fall
+back to `ask`, and does not replace the ordinary evidence. It searches within the same customer and date context.
+Aliases are separate, cited relationships (they count toward the depth); ambiguous aliases are not used to merge
+entities. Protected/Confidential and organisation-scoped passages cannot become bridge evidence. A failed
+supplement does not turn a partial path into an answer.
+
+The [Foundry IQ vector-query `k`](https://learn.microsoft.com/azure/search/vector-search-how-to-topic-graph) counts
+returned nearest neighbors, not Entity hops. This setting does not change Foundry-hosted search. Protected or Confidential passages
+and synthesized `ask` summaries are never indexed by this graph; no graph is saved and there is no extra cloud
+service for graph construction. Missing connections leave the original search evidence intact. This is a local,
+bounded graph for supported relationship patterns and topics, not a replacement for Foundry IQ's managed
+indexing, semantic extraction, vector retrieval or general GQL.
+
+**Optional Foundry IQ public graph.** For a project whose workflow uses Foundry-hosted Work IQ, an administrator can opt in
+to the [Foundry IQ entity graph preview](https://learn.microsoft.com/azure/search/agentic-knowledge-source-how-to-entity-graph).
+Set all five environment variables: `BAS_FOUNDRY_IQ_ENDPOINT` (`https://<service>.search.windows.net`),
+`BAS_FOUNDRY_IQ_KNOWLEDGE_BASE`, `BAS_FOUNDRY_IQ_SOURCE` (graph-enabled Blob knowledge source),
+`BAS_FOUNDRY_IQ_PROJECT` (exact project name, used locally), and `BAS_FOUNDRY_IQ_PUBLIC_QUESTION` (approved question
+about the public corpus only). The Search hostname must also be on the outbound allowlist if configured, and the same
+Entra tenant must grant query access to the knowledge base. This supplement runs only for an Entity route.
+Only the configured question, not Work IQ material or
+project inputs, is sent to Search. A successful graph lookup adds cited public background to the workflow; a
+failed or partial graph lookup is reported separately. Do not copy internal material into the preview Blob source:
+the documented entity graph ingestion path does not propagate source ACLs or sensitivity labels.
+
+Before enabling, run the approved public question against the existing service. Require HTTP 200, successful
+`graphSearch` activity, and at least one hydrated citation that supports the result. For
+[Serverless cost estimation](https://learn.microsoft.com/azure/search/serverless-cost-optimization), measure
+compute units on representative indexing and query workloads; include active index time, indexed storage, Blob, and
+model ingestion and query costs for the planned monthly usage. Use an Azure budget alert and monitor spend; an alert
+is not a hard cap. No Search resource or index is provisioned when BAS starts.
+
 The relay starts `workiq mcp` as a local MCP stdio server for each verification or customer retrieval and stops it
 afterwards. By default it runs npm's own `npx-cli.js` next to the relay's Node (`npx -y @microsoft/workiq@1 mcp`; the
 first run downloads the package from the npm registry). `BAS_WORKIQ_CLI` overrides this with an installed `workiq`
@@ -508,6 +598,10 @@ purpose sentence) and merged into a `purpose` section. Only these tools are call
   accept it myself" next to the EULA link. Success requires the CLI to have persisted the acceptance
   (`workiq config show` → `I-accept-EULA=true`); otherwise the answer is `412 workiqEulaRequired`. Until then retrieval
   answers `412 workiqEulaRequired`. `npm run workiq:check` shows the persisted state.
+- `fetch` of `/me?$select=jobTitle,department,companyName` and `/me/manager?$select=jobTitle,department`, only through
+  `POST /relay/workiq/profile` (FR-415, empty body) for the persona draft. Only those five fields are returned (trimmed, at
+  most 120 characters each, plus `fetchedAt`) to this PC; nothing is stored by the relay or sent to a model. No job title
+  or department is `404 workiqNoProfile`; the REST route and the Foundry route answer `409 profileUnsupported`.
 
 The CLI's stderr is discarded (it can contain account names). A missing Node/npx or program is `503 workiqCliMissing`;
 the CLI exiting early is `502 workiqUnavailable`; the 120-second limit (240 seconds for an `ask` fallback search) is `504 workiqTimeout`. A CLI verification is

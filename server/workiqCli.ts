@@ -1,11 +1,12 @@
 import { execFile, execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { WORKIQ_ITEM_MAX_CHARS, WORKIQ_MAX_ANSWER_CHARS, WORKIQ_SECTION_MAX_CHARS } from '../src/ai/policy.ts';
+import { WORKIQ_ITEM_MAX_CHARS, WORKIQ_MAX_ANSWER_CHARS, WORKIQ_SECTION_MAX_CHARS, type WorkIqGraphDepth } from '../src/ai/policy.ts';
 import { isConfidentialLabel } from '../src/ai/sensitivity.ts';
-import { appendAiPromptSuffix } from '../src/ai/promptSuffix.ts';
 import { REQUIREMENTS } from '../src/modules/project/analysisReadiness.ts';
 import { WORKIQ_SCOPED_ASPECTS, WORKIQ_TIMEOUT_MS, WorkIqError, workIqPlan, type WorkIqAnswer, type WorkIqCitation, type WorkIqErrorCode, type WorkIqQuestion, type WorkIqSectionAnswer, type WorkIqSource } from './workiq.ts';
+import { WorkIqGraph, type GraphPassage } from './workiqGraph.ts';
+import { workIqRoutingSignals, workIqSearchRoute, type WorkIqSearchRoute } from './workiqSearchRoute.ts';
 
 /**
  * D-14 (user, 2026-11-11), second route: Microsoft's own Work IQ CLI (`@microsoft/workiq`) as a local MCP stdio server.
@@ -236,6 +237,52 @@ function retrieveError(r: Json | WorkIqError): WorkIqErrorCode | null {
   } catch (error) {
     return error instanceof WorkIqError ? error.code : 'badWorkiqResponse';
   }
+}
+
+function graphPassages(raw: readonly (Json | WorkIqError)[], eligible: (index: number) => boolean): GraphPassage[] {
+  const sensitive = new Set<string>();
+  const entries = raw.flatMap((r, i) => retrieveError(r) ? [] : readRetrieve(r).entries.map((entry) => ({ entry, i })));
+  for (const { entry } of entries) {
+    if (entry.url && (!entry.allowed || isConfidentialLabel(entry.label))) sensitive.add(entry.url.href);
+  }
+  const distinct = new Map<string, GraphPassage>();
+  for (const { entry, i } of entries) {
+    if (!eligible(i) || !entry.url || !entry.result || !entry.body || sensitive.has(entry.url.href)) continue;
+    const url = entry.url.href;
+    distinct.set(`${url}\n${entry.body}`, { url, title: entry.title, text: entry.body });
+  }
+  return [...distinct.values()];
+}
+
+function graphSectionKey(key: string): boolean {
+  return key !== 'org' && key !== 'kpi' &&
+    !WORKIQ_SCOPED_ASPECTS.some((aspect) => aspect === key || `${aspect}-en` === key);
+}
+
+function graphSection(section: WorkIqSectionAnswer): boolean {
+  return !('error' in section) && graphSectionKey(section.key);
+}
+
+function addGraphEvidence(
+  sections: WorkIqSectionAnswer[], graph: WorkIqGraph, question: WorkIqQuestion, depth: WorkIqGraphDepth | 3,
+  route: Exclude<WorkIqSearchRoute, 'ordinary'>,
+): WorkIqSectionAnswer[] {
+  const included = new Set<string>();
+  const sectionBudget = Math.max(1600, depth * 400);
+  let remaining = 2 * sectionBudget;
+  return sections.map((section) => {
+    // Company and business-unit evidence must not be mixed by expanding across all searches.
+    if ('error' in section || !graphSection(section)) return section;
+    const known = new Set(section.citations.map((c) => c.url));
+    const evidence = graph.retrieve(`${section.question}\n${question.focus}\n${question.purpose}`, question.lang, {
+      maxChars: Math.min(sectionBudget, remaining), depth, route, citationBudget: { known, maxTotal: MAX_CITATIONS },
+    });
+    if (!evidence || included.has(evidence.text)) return section;
+    const added = evidence.sources.filter((s) => !known.has(s.url)).map(({ title, url }) => ({ title, url }));
+    included.add(evidence.text);
+    remaining -= evidence.text.length;
+    return { ...section, answer: [section.answer, evidence.text].filter(Boolean).join('\n\n'), citations: [...section.citations, ...added] };
+  });
 }
 
 /** The searches that feed one readiness item: their `retrieve` answers in plan order, and the ladder wordings among them. */
@@ -970,6 +1017,49 @@ export function askAsRetrieval(result: unknown, lang: 'ja' | 'en'): Json | WorkI
   return { structuredContent: { [RETRIEVAL_KEY]: { markdown: answer ? `${note}\n${answer}` : '', retrievalHits: hits, stoppedReason: 'completed', ...(conversationId ? { conversationId } : {}) } } };
 }
 
+/** FR-415: the directory fields the persona draft starts from (Microsoft Graph user and manager), nothing else. */
+export const WORKIQ_PROFILE_PATHS = ['/me?$select=jobTitle,department,companyName', '/me/manager?$select=jobTitle,department'] as const;
+
+export interface WorkIqProfile {
+  jobTitle?: string;
+  department?: string;
+  companyName?: string;
+  managerTitle?: string;
+  managerDepartment?: string;
+  fetchedAt: string;
+}
+
+/** Reads a Work IQ `fetch` answer for WORKIQ_PROFILE_PATHS: `{ results: [{ data, statusCode }] }` in structured content or text. */
+export function parseProfileResult(result: unknown, fetchedAt: string): WorkIqProfile {
+  if (!isObj(result)) throw new WorkIqError('badWorkiqResponse');
+  if (needsEula(result)) throw new WorkIqError('workiqEulaRequired');
+  if (result.isError === true) throw errorFromText(texts(result).join('\n'));
+  const payloads: unknown[] = [result.structuredContent, ...texts(result).map((t) => {
+    try {
+      return JSON.parse(t) as unknown;
+    } catch {
+      return null;
+    }
+  })];
+  const results = payloads.find((p): p is Json => isObj(p) && Array.isArray(p.results))?.results as unknown[] | undefined;
+  if (!results) throw new WorkIqError('badWorkiqResponse');
+  const field = (i: number, key: string): string | undefined => {
+    const r = results[i];
+    const data = isObj(r) && (r.statusCode === undefined || r.statusCode === 200) && isObj(r.data) ? r.data : null;
+    const v = data?.[key];
+    return typeof v === 'string' && v.trim() ? v.trim().replace(/\s+/g, ' ').slice(0, 120) : undefined;
+  };
+  const profile: WorkIqProfile = { fetchedAt };
+  const set = (k: Exclude<keyof WorkIqProfile, 'fetchedAt'>, v: string | undefined) => { if (v) profile[k] = v; };
+  set('jobTitle', field(0, 'jobTitle'));
+  set('department', field(0, 'department'));
+  set('companyName', field(0, 'companyName'));
+  set('managerTitle', field(1, 'jobTitle'));
+  set('managerDepartment', field(1, 'department'));
+  if (!profile.jobTitle && !profile.department) throw new WorkIqError('workiqNoProfile');
+  return profile;
+}
+
 /** One Work IQ CLI call at a time per relay, like the REST route. */
 export class WorkIqCliService {
   private readonly command: () => WorkIqCliCommand;
@@ -1031,6 +1121,11 @@ export class WorkIqCliService {
     return this.run(() => this.retrieve(workIqRetrieveQuery(question), question.timeZone, signal, question.excludeConfidential === true));
   }
 
+  /** FR-415: the signed-in user's job title and department (and the manager's) for the persona draft. */
+  profile(signal?: AbortSignal): Promise<WorkIqProfile> {
+    return this.run(async () => parseProfileResult(await this.call('fetch', { entityUrls: [...WORKIQ_PROFILE_PATHS] }, signal), new Date(this.now()).toISOString()));
+  }
+
   /** The pack-search session: reused while alive, started once when several searches need it at the same moment. */
   private openSession(signal?: AbortSignal): Promise<McpSessionLike> {
     if (this.idleTimer) {
@@ -1087,15 +1182,16 @@ export class WorkIqCliService {
    * whole question, whichever search tool the session has; with `conversationId`, a further turn of that `ask`
    * conversation. `sources` limits a `retrieve` to those Microsoft 365 sources. Each attempt is reported to `limit`.
    */
-  private async retrieveInSession(query: string, timeZone: string, lang: 'ja' | 'en', signal?: AbortSignal, retries: number = RETRY_BACKOFF.length, opts: { ctx?: AskContext; files?: readonly string[]; conversationId?: string; sources?: readonly WorkIqSource[]; limit?: AdaptiveLimit; ask?: boolean } = {}): Promise<Json | WorkIqError> {
+  private async retrieveInSession(query: string, timeZone: string, lang: 'ja' | 'en', signal?: AbortSignal, retries: number = RETRY_BACKOFF.length, opts: { ctx?: AskContext; files?: readonly string[]; conversationId?: string; sources?: readonly WorkIqSource[]; limit?: AdaptiveLimit; ask?: boolean; retrieveOnly?: boolean } = {}): Promise<Json | WorkIqError> {
     for (let attempt = 0; ; attempt++) {
       let r: Json | WorkIqError;
       const t0 = Date.now();
       try {
         const s = await this.openSession(signal);
+        if (opts.retrieveOnly && this.searchTool !== 'retrieve') return new WorkIqError('workiqUnavailable');
         if (opts.files || opts.conversationId || opts.ask || this.searchTool === 'ask') {
-          const args = opts.conversationId ? { question: appendAiPromptSuffix(query), conversationId: opts.conversationId }
-            : opts.files ? { question: appendAiPromptSuffix(query), fileUrls: [...opts.files] } : { question: appendAiPromptSuffix(workIqAskQuestion(query, lang, opts.ctx)) };
+          const args = opts.conversationId ? { question: query, conversationId: opts.conversationId }
+            : opts.files ? { question: query, fileUrls: [...opts.files] } : { question: workIqAskQuestion(query, lang, opts.ctx) };
           const answer = await s.request('tools/call', { name: 'ask', arguments: args }, Math.max(this.timeoutMs, ASK_TIMEOUT_MS), signal);
           r = answer instanceof WorkIqError ? answer : askAsRetrieval(answer, lang);
         } else {
@@ -1124,7 +1220,7 @@ export class WorkIqCliService {
    * purpose and up to three readiness items are then read in full (deepReadPlan), and a read that finds nothing is
    * asked again over all of Microsoft 365 in its conversation; every `ask` carries the project purpose and date as background.
    */
-  askSections(question: WorkIqQuestion, signal?: AbortSignal): Promise<WorkIqSectionAnswer[]> {
+  askSections(question: WorkIqQuestion, signal?: AbortSignal, graphDepth: WorkIqGraphDepth | 3 = 3, routing?: Promise<WorkIqSearchRoute>): Promise<WorkIqSectionAnswer[]> {
     return this.run(async () => {
       let raw: (Json | WorkIqError)[];
       let plan: ReturnType<typeof workIqPlan>;
@@ -1165,6 +1261,39 @@ export class WorkIqCliService {
       }
       const fetchedAt = new Date(this.now()).toISOString();
       const exclude = question.excludeConfidential === true;
+      const supplement = async (sections: WorkIqSectionAnswer[]) => {
+        const features = workIqRoutingSignals(question);
+        const route = routing ? await routing : workIqSearchRoute(features);
+        if (route === 'ordinary' || !sections.some(graphSection)) return sections;
+        const eligible = (i: number) => {
+          const search = plan[i];
+          return !search || (search.kind !== 'scoped' && graphSectionKey(search.key));
+        };
+        const passages = graphPassages(raw, eligible);
+        let graph = new WorkIqGraph(passages);
+        if ((route === 'entity' || route === 'both') && this.searchTool === 'retrieve') {
+          const query = [question.focus, question.purpose, ...question.topics].join('\n');
+          const terms = graph.bridgeTerms(query, graphDepth, features.multipleSteps);
+          if (terms.length) {
+            const names = terms.map((name) => JSON.stringify(name)).join(', ');
+            const bridge = question.lang === 'ja'
+              ? `顧客「${question.company}」（${question.asOf} 時点）: ${names} を結ぶ途中の関係、および正式名・別名・略称を明記した原文資料。${question.focus}`
+              : `Customer "${question.company}" (as of ${question.asOf}): original records that explicitly state intermediate relationships, official names, aliases or abbreviations linking ${names}. ${question.focus}`;
+            const timeout = AbortSignal.timeout(6_000);
+            try {
+              const extra = await this.retrieveInSession(bridge, question.timeZone, question.lang,
+                signal ? AbortSignal.any([signal, timeout]) : timeout, 0, { retrieveOnly: true });
+              const error = retrieveError(extra);
+              if (!error) graph = new WorkIqGraph(graphPassages([extra, ...raw], (i) => i === 0 || eligible(i - 1)));
+              else if (!signal?.aborted) console.warn(`[BAS] Work IQ graph follow-up: ${error}`);
+            } finally {
+              this.keepSessionIdle();
+            }
+          }
+        }
+        if (signal?.aborted) throw new WorkIqError('workiqUnavailable');
+        return addGraphEvidence(sections, graph, question, graphDepth, route);
+      };
       const single = (i: number): WorkIqSectionAnswer => {
         const r = raw[i]!;
         const key = plan[i]!.key;
@@ -1178,7 +1307,7 @@ export class WorkIqCliService {
         if (idx.length === 1) return single(idx[0]!);
         return mergeByItem([{ key, queries: idx.map((i) => plan[i]!.query), wordings: [], results: idx.map((i) => raw[i]!) }], fetchedAt, WORKIQ_SECTION_MAX_CHARS, exclude)[0]!;
       });
-      if (!question.expand) return [...plan.flatMap((p, i) => (p.kind === 'topic' ? [] : [single(i)])), ...topicSections()];
+      if (!question.expand) return supplement([...plan.flatMap((p, i) => (p.kind === 'topic' ? [] : [single(i)])), ...topicSections()]);
       const items: ItemSearches[] = REQUIREMENTS.map((req) => {
         const idx = plan.flatMap((p, i) => (p.kind !== 'answer' && p.kind !== 'scoped' && p.items.includes(req.key) ? [i] : []));
         return { key: req.key, queries: idx.map((i) => plan[i]!.query), wordings: idx.flatMap((i) => (plan[i]!.wording ? [plan[i]!.wording!] : [])), results: idx.map((i) => raw[i]!) };
@@ -1224,7 +1353,7 @@ export class WorkIqCliService {
           if (at >= 0) merged[at] = withAnswer(merged[at]!, raw[i]!, question.lang, fetchedAt);
         }
       });
-      return [...merged, ...topicSections()];
+      return supplement([...merged, ...topicSections()]);
     });
   }
 

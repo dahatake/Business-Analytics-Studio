@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Checkbox, Field, Input, Tab, TabList, Textarea } from '@fluentui/react-components';
-import { ArrowDownload20Regular, Sparkle20Regular } from '@fluentui/react-icons';
+import { Eye20Regular, Sparkle20Regular } from '@fluentui/react-icons';
 import { PARAMS } from '../../config/params.ts';
 import { loadPack } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
@@ -22,6 +22,7 @@ import { DiscoveryAdvicePanel } from './DiscoveryAdvice.tsx';
 import { discoveryAdvice } from './discoveryAdvice.ts';
 import { DataFillPanel } from './DataFillPanel.tsx';
 import { AnalysisPackagePanel } from './AnalysisPackagePanel.tsx';
+import { ArtifactPreview } from './ArtifactPreview.tsx';
 import { PriorityBriefPanel } from './PriorityBrief.tsx';
 import { SimulationLink } from './SimulationLink.tsx';
 import { useDeliverables, useFieldDrafts, useProjTransient, useProjUi } from './stores.ts';
@@ -213,6 +214,8 @@ export function DeliverablesScreen() {
   const q = route.query.get('step');
   const step: ImprovementStep = isStep(q) ? q : activeStep;
   const ctx = useCheckContext();
+  const scope = useDeliverables((s) => s.scope);
+  const [preview, setPreview] = useState<{ scope: string; step: ImprovementStep; lang: string; audience: string; file: string; text: string } | null>(null);
   const openDraft = useProjTransient((s) => s.openDraft);
   const audience = useSettings((s) => s.audience);
   const savedDraft = useFieldDrafts((s) => s.value[`${audience}:${step}`]);
@@ -231,7 +234,7 @@ export function DeliverablesScreen() {
     else if (route.query.get('target') === 'sol-sim') window.location.replace(simulationHref({ step, tab: 'kpi', target: 'sol-sim' }));
   }, [route, selectedTask, step]);
 
-  const exportMd = () => {
+  const previewMd = () => {
     const lines = [
       `# ${names.company}-${names.project}: ${t(deliverableNameKey(step))}`,
       '',
@@ -246,7 +249,8 @@ export function DeliverablesScreen() {
       ...def.fields.flatMap((f) => [`## ${t(fieldKey(step, f.id))}`, '', doc[f.id]?.text.trim() || `_${t('dlv.screen.empty')}_`, '']),
     ];
     const body = lines.join('\n');
-    downloadText(`${names.company}-${names.project}-${t(deliverableNameKey(step))}.md`.replace(/[\\/:*?"<>|]/g, '_'), body + glossaryMarkdown(body, lang), 'text/markdown');
+    setPreview({ scope, step, lang, audience, text: body + glossaryMarkdown(body, lang),
+      file: `${names.company}-${names.project}-${t(deliverableNameKey(step))}.md`.replace(/[\\/:*?"<>|]/g, '_') });
   };
 
   return (
@@ -258,7 +262,7 @@ export function DeliverablesScreen() {
           <>
             <BackToHome />
             <Button appearance="primary" icon={<Sparkle20Regular />} onClick={() => openDraft(step)} data-testid="dlv-screen-draft">{t(savedDraft?.lang === lang || savedDraft?.fills?.length ? 'dlv.draft.review' : 'dlv.draft.button')}</Button>
-            <Button appearance="secondary" icon={<ArrowDownload20Regular />} onClick={exportMd} data-testid="dlv-export">{t('dlv.screen.export')}</Button>
+            <Button appearance="secondary" icon={<Eye20Regular />} onClick={previewMd} data-testid="dlv-export">{t('dlv.screen.export')}</Button>
           </>
         )}
       />
@@ -329,6 +333,12 @@ export function DeliverablesScreen() {
 
       {step === 'asis' && <IssueSignalsPanel ctx={ctx} />}
       <StrategyThreadPanel ctx={ctx} />
+      {preview?.scope === scope && preview.step === step && preview.lang === lang && preview.audience === audience && (
+        <ArtifactPreview title={t('dlv.preview.title', { name: t(deliverableNameKey(step)) })} onClose={() => setPreview(null)}
+          onSave={() => downloadText(preview.file, preview.text, 'text/markdown')} testId="dlv-step-preview">
+          <pre className="dlv-preview-text">{preview.text}</pre>
+        </ArtifactPreview>
+      )}
     </div>
   );
 }

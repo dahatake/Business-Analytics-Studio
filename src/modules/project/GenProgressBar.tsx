@@ -1,10 +1,9 @@
-import type { CSSProperties } from 'react';
 import { Spinner } from '@fluentui/react-components';
 import { CheckmarkCircle16Filled, DismissCircle16Filled } from '@fluentui/react-icons';
 import { useI18n } from '../../i18n/index.ts';
+import { ProgressHeader, ProgressTrack, progressClock } from '../../ui/Progress.tsx';
 import type { CollectSource, StepId, StepStatus } from './packGenerate.ts';
 
-const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 /** Work IQ answers have taken minutes (3〜11 in logs/workiq-bench); after this the wait is explained. */
 const WORKIQ_HINT_AFTER_SEC = 20;
 
@@ -26,32 +25,16 @@ export function GenProgressBar({ order, steps, spans, ratio, current, stepElapse
   const label = current ? t(`proj.gen.stepShort.${current}`) : '';
   return (
     <div className="gen-bar-wrap">
-      <div className="gen-bar-head" aria-hidden>
-        <span className="gen-bar-percent" data-testid="gen-bar-percent">{percent}</span>
-        {current && <span className="gen-bar-now">{label}</span>}
-        {current && steps[current] === 'running' && <span className="gen-bar-time" data-testid="gen-step-elapsed">{t('proj.gen.stepElapsed', { elapsed: clock(stepElapsed) })}</span>}
-      </div>
-      <div
-        className="gen-bar"
-        role="progressbar"
-        aria-label={t('proj.gen.progressLabel')}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(ratio * 100)}
-        aria-valuetext={current ? t('proj.gen.barValue', { percent, step: label }) : percent}
-        data-testid="gen-progress-bar"
-      >
-        {order.map((s) => {
+      <ProgressHeader percent={percent} label={label} decorative percentTestId="gen-bar-percent" timeTestId="gen-step-elapsed"
+        time={current && steps[current] === 'running' ? t('proj.gen.stepElapsed', { elapsed: progressClock(stepElapsed) }) : undefined} />
+      <ProgressTrack label={t('proj.gen.progressLabel')} value={Math.round(ratio * 100)} max={100}
+        valueText={current ? t('proj.gen.barValue', { percent, step: label }) : percent} testId="gen-progress-bar"
+        segments={order.map((s) => {
           const [a, b] = spans[s];
           const status = steps[s];
           const fill = status === 'done' || status === 'skipped' ? 1 : status === 'pending' ? 0 : Math.min(1, Math.max(0, (ratio - a) / (b - a || 1)));
-          return (
-            <span key={s} className="gen-seg" data-step={s} data-status={status} style={{ flexGrow: b - a } as CSSProperties}>
-              <span className="gen-seg-fill" style={{ width: `${fill * 100}%` }} />
-            </span>
-          );
-        })}
-      </div>
+          return { id: s, status, fill: status === 'running' && fill === 0 ? undefined : fill, weight: b - a };
+        })} />
     </div>
   );
 }

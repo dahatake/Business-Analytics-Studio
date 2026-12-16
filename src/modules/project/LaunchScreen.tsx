@@ -16,6 +16,7 @@ import type { PackGenTarget } from './PackGenerateDialog.tsx';
 import type { PackGenInput } from './packGenerate.ts';
 import { useProjectManagement } from './useProjectManagement.tsx';
 import { AUTO_GENERATE_KEY } from './packAutoGenerate.ts';
+import { initialPersona, PersonaFieldsForm, personaForSave } from './PersonaFields.tsx';
 import './project.css';
 
 // The generator (and its Work IQ / Copilot pipeline) loads only when a person opens it, not with the start-up screen.
@@ -40,7 +41,7 @@ function companyLogoFromPack(value: unknown): LogoUsage | undefined {
  * offered first; registered companies follow. Choosing opens step 3, the project overview (/).
  */
 export function LaunchScreen() {
-  const { t, tx } = useI18n();
+  const { t, tx, lang } = useI18n();
   const companies = useProjects((s) => s.companies);
   const projects = useProjects((s) => s.projects);
   const lastProjectId = useProjects((s) => s.lastProjectId);
@@ -48,6 +49,7 @@ export function LaunchScreen() {
   const [companyName, setCompanyName] = useState('');
   const [projectName, setProjectName] = useState('');
   const [importAfter, setImportAfter] = useState(false);
+  const [persona, setPersona] = useState(() => initialPersona(lang));
   const [error, setError] = useState<string | null>(null);
   const management = useProjectManagement();
   const [gen, setGen] = useState<{ target: PackGenTarget; prefill: Partial<PackGenInput> | null } | null>(null);
@@ -101,7 +103,7 @@ export function LaunchScreen() {
       if (!r.ok) return setError(t('proj.err.duplicateCompany')), null;
       companyId = r.id;
     }
-    const r = addProject(companyId, projectName);
+    const r = addProject(companyId, projectName, personaForSave(persona, lang));
     if (!r.ok) {
       return setError(t(r.reason === 'limit' ? 'proj.err.limit' : r.reason === 'duplicate' ? 'proj.err.duplicateProject' : 'proj.err.required', { max: MAX_PROJECTS_PER_COMPANY })), null;
     }
@@ -241,6 +243,7 @@ export function LaunchScreen() {
             <Field label={t('proj.projects.newProject')}>
               <Input value={projectName} onChange={(_, d) => setProjectName(d.value)} data-testid="launch-project-name" />
             </Field>
+            <PersonaFieldsForm value={persona} onChange={setPersona} auto testId="launch-persona" />
             <Checkbox checked={importAfter} onChange={(_, d) => setImportAfter(d.checked === true)} label={t('proj.launch.importAfter')} data-testid="launch-import-after" />
             {error && <MessageBar intent="error" role="alert"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
             <div className="proj-row">

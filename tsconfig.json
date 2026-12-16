@@ -13,6 +13,7 @@
     "noUnusedParameters": true,
     "exactOptionalPropertyTypes": false,
     "resolveJsonModule": true,
+    "allowJs": true,
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "skipLibCheck": true,

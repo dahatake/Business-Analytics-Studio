@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import type { MessageKey } from '../../i18n/index.ts';
+import { ProgressTrack } from '../../ui/Progress.tsx';
 import { chapterEmptyKey, type BeforeAfterMetric, type Chapter, type Story, type StoryScene } from './model.ts';
 
 const bar = (ratio: number): CSSProperties => ({ ['--show-bar' as string]: `${Math.max(0, Math.min(1, ratio)) * 100}%` });
@@ -166,10 +167,10 @@ export function ChapterScene({ chapter, headingId, title, onSkip }: { chapter: C
           {heading}
           <ol className="show-next">
             {chapter.initiatives.map((i) => (
-              <li key={i.id} className="show-next-row" style={bar(i.progress)}>
+              <li key={i.id} className="show-next-row">
                 <span className="show-next-name">{tx(i.name)}</span>
                 <span className="show-muted">{t('show.next.period', { start: fmt.date(i.start), end: fmt.date(i.end) })}</span>
-                <span className="show-bar-track" aria-hidden><span className="show-bar-fill" /></span>
+                <ProgressTrack value={i.progress} decorative />
                 <span>{t('show.next.progress', { pct: fmt.percent(i.progress) })}</span>
               </li>
             ))}

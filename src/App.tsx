@@ -100,6 +100,8 @@ function useChromeHeight(ref: React.RefObject<HTMLDivElement | null>, mounted: b
     if (!el) return;
     const apply = () => {
       const h = `${Math.round(el.getBoundingClientRect().height)}px`;
+      // Writing the variable restyles the whole document, so skip it when the height is unchanged.
+      if (document.documentElement.style.getPropertyValue('--chrome-h') === h) return;
       el.parentElement?.style.setProperty('--chrome-h', h);
       // WCAG 2.4.11: focus and scroll targets stop below the sticky header instead of under it (CSS turns it off when static).
       document.documentElement.style.setProperty('--chrome-h', h);

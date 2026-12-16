@@ -3,6 +3,7 @@ import { Button, Field, Select, Slider } from '@fluentui/react-components';
 import { useI18n } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import { Panel } from '../../ui/Panel.tsx';
+import { ProgressTrack } from '../../ui/Progress.tsx';
 import type { AppCheckContext } from './deliverables.ts';
 import { dateAt, dateOf, dayOf, objectiveTrajectory, playStep, timeline } from './simulationTimeline.ts';
 import { okrPct } from './kpiOkr.ts';
@@ -73,7 +74,8 @@ export function SimulationTimeline({ ctx, visible, lever, date, setDate, kpiId, 
       <details>
         <summary>{t('ck.sim.work', { n: active.length, names: active.map(e => loc(e.name, lang)).join(' · ') || '—' })}</summary>
         <ul>{initiatives.map(e => <li key={e.id}>{loc(e.name, lang)}{' · '}{`${e.start} → ${e.end}`} {' '}
-          <progress aria-label={t('ck.sim.schedule', { name: loc(e.name, lang) })} value={at >= e.end ? 1 : realisedShare(e.start, e.end, at)} max={1} />
+          <ProgressTrack className="sim-progress" label={t('ck.sim.schedule', { name: loc(e.name, lang) })}
+            value={at >= e.end ? 1 : realisedShare(e.start, e.end, at)} />
         </li>)}</ul>
       </details>
       {def && row && <>
@@ -121,8 +123,9 @@ export function SimulationTimeline({ ctx, visible, lever, date, setDate, kpiId, 
         return <section key={o.id}>
           <h3>{loc(o.objective, lang)}</h3>
           <p>{baseline !== null && t('ck.sim.okrBase', { pct: fmt.percent(baseline / 100) })}{' · '}
-            {progress === undefined ? t('ck.sim.noEstimate') : t('ck.sim.okr', { pct: fmt.percent(progress / 100) })} {' '}
-            {progress !== undefined && <progress aria-label={loc(o.objective, lang)} value={progress} max={100} />}</p>
+            {progress === undefined ? t('ck.sim.noEstimate') : t('ck.sim.okr', { pct: fmt.percent(progress / 100) })}</p>
+          {progress !== undefined && <ProgressTrack className="sim-progress" label={loc(o.objective, lang)}
+            valueText={fmt.percent(progress / 100)} value={Math.max(0, Math.min(100, progress))} max={100} />}
           {trajectory && <p>{t('ck.sim.okrDates', { improves: trajectory.improves ?? t('ck.sim.never'), reaches: trajectory.reaches ?? t('ck.sim.never') })}</p>}
         </section>;
       })}

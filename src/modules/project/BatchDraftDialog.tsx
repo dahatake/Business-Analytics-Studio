@@ -20,6 +20,8 @@ import { DraftModeChoice } from './DraftModeChoice.tsx';
 import { PAYBACK_MAX_YEARS, todoKey } from './deliverables.ts';
 import type { ObjectiveSearch } from './objectiveDraft.ts';
 import { useOverview } from './overviewModel.ts';
+import { retrievalNotice } from './fillRetrieval.ts';
+import { PlainText } from '../../ui/PlainText.tsx';
 import { useProjTransient, useProjUi } from './stores.ts';
 
 type JobStatus = 'pending' | 'working' | 'waiting' | 'done' | 'failed' | 'skipped';
@@ -53,7 +55,7 @@ export function BatchDraftDialog() {
   const [interrupted, setInterrupted] = useState(false);
   const [activeProgress, setActiveProgress] = useState<Record<string, ActiveProgress>>({});
   const [objectiveNotice, setObjectiveNotice] = useState<string | null>(null);
-  const [fillNotice, setFillNotice] = useState<{ n: number; unacquired: number; warning?: string } | null>(null);
+  const [fillNotice, setFillNotice] = useState<{ n: number; unacquired: number; warning?: string; retrieval?: string } | null>(null);
   const [fieldWarnings, setFieldWarnings] = useState<Record<string, string>>({});
   const [taskSummary, setTaskSummary] = useState<{ drafts: number; failed: string[] } | null>(null);
   const [decisionSummary, setDecisionSummary] = useState<{ n: number; failed: string[] } | null>(null);
@@ -225,6 +227,7 @@ export function BatchDraftDialog() {
             n: result.proposals.length,
             unacquired: result.proposals.filter((p) => p.basis === 'unacquired').length,
             ...(result.warning ? { warning: result.warning } : {}),
+            ...(result.retrieval ? { retrieval: retrievalNotice(t, result.retrieval) } : {}),
           });
           if ((result.kind === 'fields' || result.kind === 'workflow') && result.warning) {
             const detail = result.warning;
@@ -325,6 +328,7 @@ export function BatchDraftDialog() {
                       {job.kind === 'fill' && fillNotice && (
                         <>
                           <p role="status">{t('dlv.batch.fillResult', fillNotice)}</p>
+                          {fillNotice.retrieval && <p role="status" data-testid="batch-fill-retrieval"><PlainText text={fillNotice.retrieval} /></p>}
                           {fillNotice.warning && <p role="alert">{t('dlv.fill.failed', { detail: fillNotice.warning })}</p>}
                         </>
                       )}

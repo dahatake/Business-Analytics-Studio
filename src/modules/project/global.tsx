@@ -16,6 +16,7 @@ import { DraftDialog, StepTodoBand, useDeferredCheckContext } from './deliverabl
 import { handoffViews } from './handoff.ts';
 import { importedPackMeta } from '../../data/packStore.ts';
 import { loaded } from '../../data/pack.ts';
+import { DEMO_PACKS, isDemoPackId } from '../../data/demoPacks.ts';
 import { CompanyLogo } from './CompanyLogo.tsx';
 import { useTargetLogo } from './common.tsx';
 import { useProjectDataDrafts, useProjTransient, useProjUi } from './stores.ts';
@@ -33,7 +34,7 @@ const ProjectDataReviewDialog = lazy(() => import('./ProjectDataReviewDialog.tsx
 
 /** FR-148 / FR-176: the work-target menu (demo or company → project) at the top of every screen. */
 function WorkTargetMenu() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const companies = useWorkCompanies();
   const projects = useProjects((s) => s.projects);
   const target = useProjects((s) => s.target);
@@ -41,15 +42,21 @@ function WorkTargetMenu() {
   const reopenLaunch = useLaunch((s) => s.reopen);
   const { project, company } = useActiveProject();
   const logo = useTargetLogo();
-  const value = target.kind === 'demo' ? 'demo' : target.projectId;
-  const label = target.kind === 'demo' || !project ? t('proj.target.demo') : `${company?.name ?? ''}-${project.name}`;
+  const value = target.kind === 'demo' ? (target.packId ? `demo:${target.packId}` : 'demo') : target.projectId;
+  const demo = target.kind === 'demo' && target.packId ? DEMO_PACKS.find((pack) => pack.id === target.packId) : undefined;
+  const label = target.kind === 'demo' ? (demo ? `${tx(demo.company)}-${tx(demo.project)}` : t('proj.target.demo')) : !project ? t('proj.target.demo') : `${company?.name ?? ''}-${project.name}`;
   return (
     <Menu
       checkedValues={{ target: [value] }}
       onCheckedValueChange={(_, d) => {
         const v = d.checkedItems[0];
         if (!v) return;
-        setTarget(v === 'demo' ? { kind: 'demo' } : { kind: 'project', projectId: v });
+        if (v === 'demo') setTarget({ kind: 'demo' });
+        else if (v.startsWith('demo:')) {
+          const packId = v.slice(5);
+          if (isDemoPackId(packId)) setTarget({ kind: 'demo', packId });
+        }
+        else setTarget({ kind: 'project', projectId: v });
       }}
     >
       <MenuTrigger disableButtonEnhancement>
@@ -62,6 +69,9 @@ function WorkTargetMenu() {
       <MenuPopover>
         <MenuList>
           <MenuItemRadio name="target" value="demo">{t('proj.target.demoItem')}</MenuItemRadio>
+          {DEMO_PACKS.map((pack) => (
+            <MenuItemRadio key={pack.id} name="target" value={`demo:${pack.id}`}>{`${tx(pack.company)} — ${tx(pack.project)}`}</MenuItemRadio>
+          ))}
           {companies.map((c) => {
             const list = projects.filter((p) => p.companyId === c.id);
             return (

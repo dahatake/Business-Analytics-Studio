@@ -1,7 +1,7 @@
 import { entitiesOf, getEntity, loaded } from '../data/pack.ts';
 import { makeFormatters, pick, translate, type Lang } from '../i18n/core.ts';
 import { PARAMS } from '../config/params.ts';
-import { kpiStatus } from './kpi.ts';
+import { kpiStatus, okrTargetsOnly } from './kpi.ts';
 import { rankIssues, type PriorityWeights } from './priority.ts';
 
 export const DEFAULT_WEIGHTS: PriorityWeights = { impact: 60, feasibility: 40 };
@@ -21,9 +21,12 @@ export function executiveSummary(lang: Lang, audience: 'internal' | 'external', 
   }
 
   const kpis = visible(entitiesOf('kpi'));
+  const targetsOnly = audience === 'internal' ? okrTargetsOnly(loaded.pack) : 0;
   const counts = { achieved: 0, progressing: 0, regressed: 0 };
   kpis.forEach((k) => { counts[kpiStatus(k)] += 1; });
-  sentences.push(translate(lang, 'summary.kpis', { total: kpis.length, achieved: counts.achieved, progressing: counts.progressing, regressed: counts.regressed }));
+  sentences.push(kpis.length === 0 && targetsOnly > 0
+    ? translate(lang, 'summary.kpisTargetsOnly', { n: targetsOnly })
+    : translate(lang, 'summary.kpis', { total: kpis.length, achieved: counts.achieved, progressing: counts.progressing, regressed: counts.regressed }));
 
   const overdue = visible(entitiesOf('invoice')).filter((i) => i.status === 'overdue');
   if (overdue.length > 0) {

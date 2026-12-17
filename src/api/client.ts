@@ -8,7 +8,7 @@ import { packOrigin } from '../data/pack.ts';
  */
 export async function apiGet<T>(path: string, params: Record<string, string | number>): Promise<{ status: number; body: T; via: 'http' | 'inline' }> {
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-  if (packOrigin.kind === 'sample') {
+  if (packOrigin.kind === 'sample' && !packOrigin.demoPackId) {
     try {
       const res = await fetch(`${path}?${qs}`, { headers: { Accept: 'application/json' } });
       if (res.headers.get('content-type')?.includes('application/json')) {

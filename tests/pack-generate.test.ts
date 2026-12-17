@@ -544,8 +544,8 @@ describe('FR-311 pack generation (D-12)', () => {
     expect(topics).toEqual([
       ['主要な関係者の氏名と役職、組織図', '主要な顧客・顧客セグメントと業種', '依頼の受付から成果物の引き渡しまでの業務手順と、次に引き継ぐチーム', 'チームが管理・利用するデータ、レポート、ダッシュボード、システム'],
       ['チームのメンバー一覧と役割分担（責任者・マネージャー・担当者）', '最近対応した顧客の名前と業種', '案件・エンゲージメントのライフサイクル（受付・準備・実施・フォローアップ）と各段階の担当', 'Power BI レポート、Excel のトラッカー、SharePoint リスト、CRM（Dynamics 365・Salesforce）の利用'],
-      ['KPI・OKR の定義と目標値・実績値', '案件・提案・エンゲージメントの一覧と進捗', '課題・その原因・改善施策'],
-      ['スコアカード、QBR、ビジネスレビュー資料にある指標と達成率', '実施したワークショップ・ブリーフィング・PoC の事例と件数', '振り返り（レトロスペクティブ）やリスク管理表で挙がった問題点'],
+      ['KPI・OKR の定義と目標値・実績値', '案件・提案・エンゲージメントの一覧と進捗', '課題・その原因・改善施策', 'Microsoft 365 Copilot・生成 AI を使っている業務と、利用状況・定着の状況'],
+      ['スコアカード、QBR、ビジネスレビュー資料にある指標と達成率', '実施したワークショップ・ブリーフィング・PoC の事例と件数', '振り返り（レトロスペクティブ）やリスク管理表で挙がった問題点', 'AI 活用の推進体制（AI-CoE）、AI のルール・ガバナンス（ID 管理・過剰共有・機密ラベル）'],
     ]);
     expect(r.report.calls.map((c) => c.stage).filter((s) => !s.startsWith('fix-'))).toEqual(['foundation', 'foundation-2', 'foundation-3', 'business', 'workflow', 'analysis']);
     expect(r.report.collectionRounds!.map((x) => [x.stage, x.round, x.rerun, x.adopted, x.newSources])).toEqual([
@@ -560,9 +560,9 @@ describe('FR-311 pack generation (D-12)', () => {
     expect(third).toContain('回答 1');
     expect(third).toContain('回答 2');
     expect(events.filter((e) => e.collectRound).map((e) => [e.step, e.collectRound, e.unmet?.length])).toEqual([
-      ['foundation', 1, 4], ['foundation', 2, 4], ['business', 1, 3], ['business', 2, 3],
+      ['foundation', 1, 4], ['foundation', 2, 4], ['business', 1, 4], ['business', 2, 4],
     ]);
-    expect(r.report.readiness!.map((x) => x.key)).toEqual(['org', 'locations', 'customers', 'workflow', 'dataCatalog', 'kpi', 'engagements', 'issues']);
+    expect(r.report.readiness!.map((x) => x.key)).toEqual(['org', 'locations', 'customers', 'workflow', 'dataCatalog',     'kpi', 'engagements', 'issues', 'aiUse']);
     expect(r.report.readiness!.find((x) => x.key === 'workflow')).toMatchObject({ have: 3, met: true });
     expect(verifyPack(r.pack).ok).toBe(true);
     // Re-runs count under their stage's step in the token table.
@@ -669,7 +669,7 @@ describe('FR-311 pack generation (D-12)', () => {
     expect(EngagementsExtension.parse((corrected.extensions as Record<string, unknown>).engagements).items).toEqual([correction, ext.items[1], ext.items[2]]);
   });
 
-  it.each(['ja', 'en'] as const)('D-16: one generation action retains all eight readiness items through fixes (%s)', async (lang) => {
+  it.each(['ja', 'en'] as const)('D-16: one generation action retains all nine readiness items (FR-416 adds AI use) through fixes (%s)', async (lang) => {
     const src = ['source-workiq-engagements'];
     const a = {
       ...stageA,
@@ -696,6 +696,7 @@ describe('FR-311 pack generation (D-12)', () => {
           { name: 'Workshop', type: 'workshop', status: 'Delivered', customerId: 'customer-test', sourceIds: src },
           { id: 'broken', status: 'Delivered', sourceIds: src },
         ] },
+        aiPlatform: { capabilities: [{ id: 'copilot', level: 1, basis: 'evidence', sourceIds: src }] },
       },
     };
     const d = deps([], {
@@ -709,7 +710,7 @@ describe('FR-311 pack generation (D-12)', () => {
       })),
     });
     const result = await generatePack(input({ lang, useWorkIq: true, useNews: false, officialUrl: '', materials: [] }), d, () => {}, new AbortController().signal);
-    expect(result.report.readiness).toHaveLength(8);
+    expect(result.report.readiness).toHaveLength(9);
     expect(result.report.readiness!.every((r) => r.met)).toBe(true);
     expect(result.verify.ok).toBe(true);
     expect(result.report.ungrounded).toEqual([]);

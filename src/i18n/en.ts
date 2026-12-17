@@ -246,6 +246,7 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'summary.topIssue': 'The top issue for {company} is "{issue}" (score {score}). "{solution}" is expected to deliver {benefit} a year.',
   'summary.topIssueNoSolution': 'The top issue for {company} is "{issue}" (score {score}).',
   'summary.kpis': 'Of {total} KPIs, {achieved} met target, {progressing} are improving and {regressed} regressed.',
+  'summary.kpisTargetsOnly': '{n} KPIs were found as targets only. With no current value (baseline) yet, progress is not counted.',
   'summary.overdue': '{count} invoice(s) are past due ({amount}); for example, "{example}" needs collection.',
   'summary.overdueExternal': '{count} invoice(s) are past due.',
 
@@ -324,6 +325,12 @@ const coreEn: Record<keyof typeof coreJa, string> = {
   'plan.barAria': '{name} · {progress} ({start} to {end})',
   'plan.today': 'Now',
   'plan.tableTitle': 'All initiatives',
+  'plan.empty.title': 'No initiatives (plans of action) yet',
+  'plan.empty.body': 'There are {n} solutions, but no initiative says who carries them out, when and in which order. Review the drafts in the Project\'s "Requirements and plan" step and they appear here.',
+  'plan.empty.bodyNoSolution': 'No solution is registered yet to base initiatives on.',
+  'plan.empty.q.first': 'Which of these solutions could you try small and see a first result from soonest?',
+  'plan.empty.q.owner': 'Has anyone already agreed who starts it and by when? (owner and deadline)',
+  'plan.empty.q.parallel': 'Would any of them compete for the same people or time if run at once? (dependencies)',
 
   'optimize.title': 'Resource optimization',
   'optimize.subtitle': 'Allocates scarce resources such as people and sites to the highest-priority demand, in the way that fits the customer\'s industry.',

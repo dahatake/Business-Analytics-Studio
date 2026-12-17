@@ -536,7 +536,9 @@
 .launch { position: relative; min-height: 100vh; display: flex; flex-direction: column; }
 .launch-header { display: flex; align-items: center; gap: var(--spacingHorizontalL); padding: 14px 24px; border-bottom: 1px solid var(--colorNeutralStroke2); }
 .launch-header > .lang-toggle { margin-left: auto; }
-.launch-main { width: min(960px, 100%); margin: 0 auto; padding: 28px 24px 48px; display: grid; gap: 20px; outline: none; }
+.launch-main { width: min(1280px, 100%); margin: 0 auto; padding: 28px 24px 48px; display: grid; gap: 20px; outline: none; }
+.launch-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, .78fr); gap: 20px; align-items: start; }
+.launch-primary { min-width: 0; display: grid; gap: 20px; }
 .launch-section { display: grid; gap: 8px; }
 .launch-list, .launch-projects { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .launch-company { padding: 14px 16px; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); background: var(--colorNeutralBackground1); }
@@ -546,8 +548,19 @@
 .launch-projects > li { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr) auto auto; align-items: center; gap: 12px; min-height: 44px; }
 .launch-project-name { font-weight: var(--fontWeightSemibold); }
 .launch-form { display: grid; gap: 12px; max-width: 560px; }
+.launch-samples { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding: 16px; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); background: var(--colorNeutralBackground2); }
+.launch-samples-intro { margin: 0; }
+.launch-sample-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.launch-sample-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--colorNeutralStroke2); border-radius: var(--borderRadiusLarge); background: var(--colorNeutralBackground1); }
+.launch-sample-card .launch-company-head { margin: 0; }
+.launch-sample-card p { margin: 0; }
+.launch-sample-card .fui-Button { justify-self: start; }
 @media (max-width: 640px) {
   .launch-projects > li { grid-template-columns: 1fr; gap: 6px; }
+}
+@media (max-width: 900px) {
+  .launch-layout { grid-template-columns: minmax(0, 1fr); }
+  .launch-samples { position: static; max-height: none; overflow: visible; }
 }
 
 /* ---------- Data management: Project pack import (PackDataScreen) ---------- */

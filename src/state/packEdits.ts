@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { activatePack, loaded, loadPack, packOrigin, type LoadedPack } from '../data/pack.ts';
+import { activatePack, loaded, loadPack, packOrigin, type LoadedPack, type PackOrigin } from '../data/pack.ts';
 import { importedPackMeta, loadImportedPack, saveImportedPack } from '../data/packStore.ts';
 import { samplePack } from '../data/sample.ts';
 import type { Entity, EntityKind, Region } from '../data/schema.ts';
@@ -107,10 +107,12 @@ export function newEntityId(kind: EntityKind | 'region', taken: (id: string) => 
   }
 }
 
-/** The pack every non-imported target starts from (public/data/pack.json or the built-in sample). */
+/** The built-in base pack for targets that do not choose a catalog demo or imported Project pack. */
 let baseRaw: unknown = samplePack;
+let activePackRaw: unknown = samplePack;
 export function setBasePackRaw(raw: unknown) {
   baseRaw = raw;
+  activePackRaw = raw;
 }
 
 export function hasPackEdits(scope: string): boolean {
@@ -124,12 +126,13 @@ export function hasPackEdits(scope: string): boolean {
   }
 }
 
-/** At boot (and whenever the base pack is active): show the base pack with this scope's overlay. */
-export function activateBaseWithEdits(scope: string = currentScope()): LoadedPack {
-  const origin = packOrigin.kind === 'imported' ? { kind: 'file' as const } : packOrigin;
+/** Activate a pack with the overlay for this target's scope. */
+export function activatePackWithEdits(scope: string = currentScope(), rawPack: unknown = baseRaw, originOverride?: PackOrigin): LoadedPack {
+  const origin = originOverride ?? (packOrigin.kind === 'imported' ? { kind: 'file' as const } : packOrigin);
   const raw = localStorage.getItem(scopedKey(scope, PACK_EDITS));
   const edits = raw ? (JSON.parse(raw) as PackEdits) : emptyEdits();
-  return activatePack(applyPackEdits(baseRaw, edits), origin);
+  activePackRaw = rawPack;
+  return activatePack(applyPackEdits(rawPack, edits), origin);
 }
 
 /** Save one entity change where it belongs and refresh the active pack. */
@@ -145,7 +148,7 @@ export async function commitPackChange(change: PackChange): Promise<void> {
   } else {
     const store = usePackEdits.getState();
     store.set(mergeEdit(store.value, change));
-    activatePack(applyPackEdits(baseRaw, usePackEdits.getState().value), packOrigin);
+    activatePack(applyPackEdits(activePackRaw, usePackEdits.getState().value), packOrigin);
   }
   usePackVersion.setState((s) => ({ version: s.version + 1 }));
 }
@@ -158,7 +161,7 @@ export async function commitPackChanges(changes: PackChange[], expectedScope: st
   assertCurrent();
   if (!changes.length) return;
   const origin = packOrigin;
-  const raw = origin.kind === 'imported' ? await loadImportedPack(origin.projectId) : baseRaw;
+  const raw = origin.kind === 'imported' ? await loadImportedPack(origin.projectId) : activePackRaw;
   assertCurrent();
   if (raw === null) throw new Error('Imported Project pack is missing from device storage');
   const edits = changes.reduce(mergeEdit, origin.kind === 'imported' ? emptyEdits() : usePackEdits.getState().value);

@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n/index.ts';
 import { loc } from '../../state/text.ts';
 import type { MessageKey } from '../../i18n/index.ts';
 import { ProgressTrack } from '../../ui/Progress.tsx';
-import { chapterEmptyKey, type BeforeAfterMetric, type Chapter, type Story, type StoryScene } from './model.ts';
+import { chapterEmptyText, type BeforeAfterMetric, type Chapter, type Story, type StoryScene } from './model.ts';
 
 const bar = (ratio: number): CSSProperties => ({ ['--show-bar' as string]: `${Math.max(0, Math.min(1, ratio)) * 100}%` });
 
@@ -37,7 +37,7 @@ function useMetricFormat() {
 
 /** FR-077 / FR-079: one chapter of the program. */
 export function ChapterScene({ chapter, headingId, title, onSkip }: { chapter: Chapter; headingId: string; title: string; onSkip: () => void }) {
-  const { t, tx, fmt } = useI18n();
+  const { t, tx, fmt, lang } = useI18n();
   const format = useMetricFormat();
   if (chapter.id === 'opening') {
     // FR-076: the opening shows the application name only (no customer or project name).
@@ -51,7 +51,7 @@ export function ChapterScene({ chapter, headingId, title, onSkip }: { chapter: C
     );
   }
   const heading = <SceneHeading id={headingId}>{title}</SceneHeading>;
-  if (chapter.empty) return <>{heading}<Empty text={t(chapterEmptyKey(chapter.id))} /></>;
+  if (chapter.empty) return <>{heading}<Empty text={chapterEmptyText(chapter, lang)} /></>;
   switch (chapter.id) {
     case 'issues':
       return (

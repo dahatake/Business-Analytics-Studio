@@ -215,6 +215,8 @@ export interface AiFirstView {
   layers: LayerView[];
   areas: AreaView[];
   derivedAreas: boolean;
+  /** Where the areas came from: stored assessments, AI-related solutions, or the steps of the business process. */
+  areasFrom: AreasFrom;
   violations: Violation[];
   roadmap: RoadmapItem[];
   /** Gaps no current solution needs (kept apart so the roadmap stays tied to business problems). */
@@ -241,17 +243,30 @@ function loopOf(area: AiArea, checks: Map<AiAreaCheckId, GateItem>): LoopView {
   return { steps, iterations: n, trend, closed: LOOP_STEPS.every((s) => steps[s]), evaluations };
 }
 
-/** The areas to show: the stored ones, or one per AI-related solution when none are stored. */
-export function areasOf(platform: AiPlatformExtension, solutions: SolutionInfo[]): { areas: AiArea[]; derived: boolean } {
-  if (platform.areas.length) return { areas: platform.areas, derived: false };
+/** A step of the project's business process (業務プロセス), used as a business area when nothing else names one. */
+export interface ProcessStep { id: string; name: Localizable; removed?: boolean }
+
+export type AreasFrom = 'stored' | 'solutions' | 'process';
+
+/**
+ * The areas to show: the stored ones, else one per AI-related solution, else one per step of the business process
+ * (a pack whose solutions all change no software still has business to climb with, so the screen never reads empty).
+ */
+export function areasOf(platform: AiPlatformExtension, solutions: SolutionInfo[], steps: readonly ProcessStep[] = []): { areas: AiArea[]; derived: boolean; from: AreasFrom } {
+  if (platform.areas.length) return { areas: platform.areas, derived: false, from: 'stored' };
   const ai = solutions.filter((s) => isSystemType(s.type));
+  const live = steps.filter((s) => !s.removed);
+  if (!ai.length && live.length) {
+    return { areas: live.map((s) => ({ id: `area-${s.id}`, name: s.name, solutionIds: [], checks: [], evaluations: [] })), derived: true, from: 'process' };
+  }
   return {
     areas: ai.map((s) => ({ id: `area-${s.id}`, name: s.name, solutionIds: [s.id], checks: [], evaluations: [] })),
     derived: true,
+    from: 'solutions',
   };
 }
 
-export function buildAiFirst(platform: AiPlatformExtension, solutions: SolutionInfo[]): AiFirstView {
+export function buildAiFirst(platform: AiPlatformExtension, solutions: SolutionInfo[], steps: readonly ProcessStep[] = []): AiFirstView {
   const stored = new Map(platform.capabilities.map((c) => [c.id, c]));
   const capabilities = Object.fromEntries(AI_CAPABILITIES.map((id) => {
     const s = stored.get(id);
@@ -273,7 +288,7 @@ export function buildAiFirst(platform: AiPlatformExtension, solutions: SolutionI
   });
 
   const solById = new Map(solutions.map((s) => [s.id, s]));
-  const { areas: rawAreas, derived } = areasOf(platform, solutions);
+  const { areas: rawAreas, derived, from } = areasOf(platform, solutions, steps);
   const areas: AreaView[] = rawAreas.map((area) => {
     const sols = area.solutionIds.map((id) => solById.get(id)).filter((s): s is SolutionInfo => !!s);
     const fromStrategy = sols.find((s) => s.approach)?.approach ?? null;
@@ -376,7 +391,7 @@ export function buildAiFirst(platform: AiPlatformExtension, solutions: SolutionI
   }).sort((a, b) => a.wave - b.wave || b.score - a.score || AI_CAPABILITIES.indexOf(a.id) - AI_CAPABILITIES.indexOf(b.id));
   const notNeeded = AI_CAPABILITIES.filter((id) => gap(id) && !demand.has(id));
 
-  return { capabilities, layers, areas, derivedAreas: derived, violations, roadmap, notNeeded, nonAiSolutions };
+  return { capabilities, layers, areas, derivedAreas: derived, areasFrom: from, violations, roadmap, notNeeded, nonAiSolutions };
 }
 
 /* ---------- Pure edits ---------- */

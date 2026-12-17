@@ -28,6 +28,8 @@ import { draftDiff, draftEntities, draftParts, draftRequest, draftUnits, isProvi
 import { DraftModeChoice } from './DraftModeChoice.tsx';
 import { fillChanges, findGaps, mergeFills, planFill, previewFillContext, requestFill, savedProposals, withDraftFills, type FillProposal } from './dataFill.ts';
 import { FillProposalList } from './DataFillPanel.tsx';
+import { PlainText } from '../../ui/PlainText.tsx';
+import { fillRetriever, retrievalNotice } from './fillRetrieval.ts';
 import {
   applyDraft, criterionMet, evaluateStep, threadOf, fieldKey, nextTodo, normalizeDeliverables, openFirst, PAYBACK_MAX_YEARS, paybackLimit, progressOf, resultKey, setSignOff, setTaskApproval, STEP_DEFS, todoKey, todoWhyKey, unresolvedApprovals,
   type AppCheckContext, type CheckContext, type CheckRef, type TodoResult,
@@ -537,7 +539,7 @@ type DraftTextMap = Record<string, string>;
 type DraftState =
   | { status: 'idle' }
   | { status: 'working'; startedAt: number; stepStartedAt: number; activity: AiActivity; work: { activities: readonly AiActivity[]; index: number }; retry?: boolean }
-  | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string; draftError?: string; fresh?: boolean }
+  | { status: 'ready'; response: AiResponse; fields: DraftTextMap; tasks: DraftTextMap; at: string; fills: FillProposal[]; fillError?: string; fillNote?: string; draftError?: string; fresh?: boolean }
   | { status: 'cancelled'; processSaved: boolean }
   | { status: 'error'; message: string };
 
@@ -637,7 +639,9 @@ export function DraftDialog() {
       setState({ status: 'error', message: t('dlv.draft.noneMissing') });
       return;
     }
-    let phases: AiActivity[] = [...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...parts.map((p) => p ?? 'generate')];
+    // FR-418: with Work IQ ready, the missing values are first searched in Microsoft 365 (internal view only).
+    const retrieve = fillReq && audience === 'internal' ? fillRetriever(lang) : null;
+    let phases: AiActivity[] = [...(retrieve ? ['workiq' as const] : []), ...(fillReq ? ['fill' as const] : []), ...(runProcess ? ['process' as const] : []), ...parts.map((p) => p ?? 'generate')];
     const startedAt = Date.now();
     const working = (activity: AiActivity, index: number, retry?: boolean) => {
       const stepStartedAt = Date.now();
@@ -651,6 +655,7 @@ export function DraftDialog() {
     const controller = new AbortController();
     let proposals = fill?.kept ?? savedProposals(saved?.fills);
     let fillError: string | undefined;
+    let fillNote: string | undefined;
     let generatedFills = false;
     let processSaved = false;
     const save = (fields: DraftTextMap, at: string) => useFieldDrafts.getState().set((value) => ({
@@ -666,10 +671,16 @@ export function DraftDialog() {
       working(phases[0]!, 0);
       // Missing data first, so the deliverable text is written from the filled (and labelled) values.
       if (fillReq && fill) {
-        const run = await requestFill({ ...fillReq, scope }, fill.pending, ctx, audience, controller.signal);
+        const run = await requestFill({ ...fillReq, scope }, fill.pending, ctx, audience, controller.signal, {
+          retrieve,
+          onActivity: (activity) => {
+            if (!controller.signal.aborted && targetCurrent()) working(activity, phases.indexOf(activity));
+          },
+        });
         proposals = [...fill.kept, ...run.proposals];
         generatedFills = true;
         if (run.warning) fillError = t('dlv.fill.failed', { detail: run.warning });
+        if (run.retrieval) fillNote = retrievalNotice(t, run.retrieval);
       }
       const input = fillOn && proposals.length
         ? { ...firstInput, ctx: previewFillContext(ctx, proposals, new Date().toISOString(), audience) }
@@ -720,7 +731,7 @@ export function DraftDialog() {
           ...value, [`${audience}:${step}`]: withDraftFills(saved, lang, at, proposals),
         }));
         setState({
-          status: 'ready', ...r, fields, at, fills: proposals, fresh: true, ...(fillError ? { fillError } : {}),
+          status: 'ready', ...r, fields, at, fills: proposals, fresh: true, ...(fillError ? { fillError } : {}), ...(fillNote ? { fillNote } : {}),
           ...(r.warning ? { draftError: t('dlv.draft.liveFailed', { detail: r.warning }) } : {}),
         });
       }
@@ -739,7 +750,7 @@ export function DraftDialog() {
           useFieldDrafts.getState().set((value) => ({
             ...value, [`${audience}:${step}`]: withDraftFills(saved, lang, at, proposals),
           }));
-          setState({ status: 'ready', response: emptyDraftResponse, fields, tasks: {}, at, fills: proposals, draftError: message, ...(fillError ? { fillError } : {}) });
+          setState({ status: 'ready', response: emptyDraftResponse, fields, tasks: {}, at, fills: proposals, draftError: message, ...(fillError ? { fillError } : {}), ...(fillNote ? { fillNote } : {}) });
         } else setState({ status: 'error', message });
       }
     } finally {
@@ -873,6 +884,7 @@ export function DraftDialog() {
                   <p role="status">{t('dlv.draft.provisionalNote')}</p>
                 )}
                 {ready.draftError && <p role="alert">{t('dlv.draft.failed')} {ready.draftError}</p>}
+                {ready.fillNote && <p role="status" data-testid="dlv-fill-retrieval"><PlainText text={ready.fillNote} /></p>}
                 {ready.fillError && <p role="alert" data-testid="dlv-fill-failed">{ready.fillError}</p>}
                 {ready.fills.length > 0 && <FillProposalList proposals={ready.fills} />}
                 <h3>{t('dlv.task.title')}</h3>

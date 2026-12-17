@@ -151,10 +151,10 @@ test('launch confirms deletion, cascades data cleanup and leaves other companies
   await expect(page.getByTestId('launch-company-Empty')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('launch-company-Other')).toContainText('Gamma');
-  await expect(page.getByTestId('launch-sample').getByRole('button')).toHaveCount(1);
+  await expect(page.getByTestId('launch-sample').getByRole('button')).toHaveCount(4);
   await expect(page.getByTestId('launch-sample')).not.toContainText('削除');
   await page.getByTestId('launch-open-demo').click();
-  await expect(page.getByTestId('proj-target-menu')).toContainText('デモ');
+  await expect(page.getByTestId('proj-target-menu')).toContainText('青空精機（架空）-生産計画・品質改善');
 });
 
 test('management screen uses the same validated dialogs and preserves a company after its last project is deleted', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Badge, Button, Checkbox, Field, Input, MessageBar, MessageBarBody, Select } from '@fluentui/react-components';
+import { Badge, Button, Checkbox, Field, Input, MessageBar, MessageBarBody, MessageBarTitle, Select } from '@fluentui/react-components';
 import { Add16Regular, ArrowUndo16Regular, Delete16Regular } from '@fluentui/react-icons';
-import { AI_BASES, AI_LAYERS, type AiArea, type AiAreaCheckId, type AiBasis, type AiCapabilityId, type AiPlatformExtension } from '../../data/extensionSchemas.ts';
+import { AI_BASES, AI_LAYERS, type AiArea, type AiAreaCheckId, type AiBasis, type AiCapabilityId, type AiPlatformExtension, type WorkflowExtension } from '../../data/extensionSchemas.ts';
 import { loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { replaceQuery, useRoute, useRouteTarget } from '../../state/router.ts';
@@ -9,13 +9,15 @@ import { usePackVersion } from '../../state/packEdits.ts';
 import { useSettings } from '../../state/settings.ts';
 import { loc } from '../../state/text.ts';
 import { PageHeader, Panel } from '../../ui/Panel.tsx';
+import { PlainText } from '../../ui/PlainText.tsx';
+import { effectiveWorkflow, useProcessEdits } from '../process/store.ts';
 import { AI_APPROACHES, type AiApproach } from '../project/strategy.ts';
 import { useProjUi, useStrategy } from '../project/stores.ts';
 import { ScrollRegion } from '../project/common.tsx';
 import { HillMap, LoopDiagram, ScoreTrend } from './HillMap.tsx';
 import {
   addEvaluation, areasOf, buildAiFirst, CAPABILITY, LEVELS, linearOrder, LOOP_STEPS, orderCheck, removeEvaluation, setCapability,
-  setCheck, stageOrder, STAGES, withAreas, type AiFirstView, type AreaView, type GateItem, type Level, type Stage,
+  setCheck, stageOrder, STAGES, withAreas, type AiFirstView, type AreaView, type GateItem, type Level, type ProcessStep, type Stage,
 } from './model.ts';
 import { effectivePlatform, savePlatform, solutionInfos, usePlatformEdits } from './store.ts';
 import './aifirst.css';
@@ -34,12 +36,14 @@ export function AiFirstScreen() {
   const { platform, origin, stale } = effectivePlatform(stored);
   // The pack version is a dependency because a replaced pack changes the solutions.
   const solutions = useMemo(() => solutionInfos(strategyRaw), [strategyRaw, version]);
-  const view = buildAiFirst(platform, solutions);
+  const storedProcess = useProcessEdits((s) => s.value);
+  const steps = useMemo(() => processSteps(effectiveWorkflow(storedProcess).workflow), [storedProcess, version]);
+  const view = buildAiFirst(platform, solutions, steps);
   const shareable = new Set(loaded.pack.entities.filter((e) => audience === 'internal' || e.classification === 'shareable').map((e) => e.id));
   const areas = view.areas.filter((a) => !a.solutionIds.length || a.solutionIds.some((id) => shareable.has(id)));
   const sel = route.query.get('sel');
   const selected = areas.find((a) => a.id === sel) ?? areas[0] ?? null;
-  const rawAreas = areasOf(platform, solutions).areas;
+  const rawAreas = areasOf(platform, solutions, steps).areas;
   const save = (next: AiPlatformExtension) => savePlatform(next);
   const editArea = (id: string, fn: (a: AiArea) => AiArea) => save(withAreas(platform, rawAreas, (list) => list.map((a) => (a.id === id ? fn(a) : a))));
   const solutionName = (id: string) => {
@@ -61,12 +65,13 @@ export function AiFirstScreen() {
       {stale && <MessageBar intent="warning" data-testid="aif-stale"><MessageBarBody>{t('aif.stale')}</MessageBarBody></MessageBar>}
 
       <SummaryTiles view={view} areas={areas} />
+      <InsightNotice view={view} areas={areas} />
 
       <div className="aif-grid">
         <Panel title={t('aif.map.title')} rationale="aif.map.why" className="aif-map-panel" testId="aif-map">
           {areas.length
             ? <HillMap areas={areas} selected={selected?.id ?? null} onSelect={(id) => replaceQuery({ sel: id })} />
-            : <p className="muted">{t('aif.area.none')}</p>}
+            : <p className="muted"><PlainText text={t('aif.area.none')} /></p>}
           <ul className="aif-legend">
             <li>{t('aif.map.legend.height')}</li>
             <li>{t('aif.map.legend.loop')}</li>
@@ -84,7 +89,7 @@ export function AiFirstScreen() {
                   save(withAreas(platform, rawAreas, (list) => list.filter((a) => a.id !== selected.id)));
                   replaceQuery({ sel: undefined });
                 }} />
-            : <p className="muted">{t('aif.area.none')}</p>}
+            : <p className="muted"><PlainText text={t('aif.area.none')} /></p>}
           <AddArea onAdd={(name) => {
             const used = new Set(rawAreas.map((a) => a.id));
             let n = rawAreas.length + 1;
@@ -138,6 +143,56 @@ function SummaryTiles({ view, areas }: { view: AiFirstView; areas: AreaView[] })
   );
 }
 
+/* ---------- Insight: why the list looks as it does, asked as questions (FR-416) ---------- */
+
+/** The steps of the business process as candidate areas; steps to be removed in the to-be are not areas. */
+function processSteps(workflow: WorkflowExtension | null): ProcessStep[] {
+  return (workflow?.stages ?? []).map((s) => ({ id: s.id, name: s.name, removed: s.toBe?.change === 'remove' }));
+}
+
+function InsightNotice({ view, areas }: { view: AiFirstView; areas: AreaView[] }) {
+  const { t } = useI18n();
+  const noPlatform = Object.values(view.capabilities).every((c) => c.level === null);
+  const lines: string[] = [];
+  const questions: string[] = [];
+  const workQuestions: string[] = [];
+  if (view.areasFrom === 'process' && areas.length) {
+    lines.push(t('aif.insight.process', { n: areas.length }));
+    questions.push(t('aif.insight.q.daily'), t('aif.insight.q.heavy'), t('aif.insight.q.good'));
+    workQuestions.push(t('aif.insight.q.handoff'), t('aif.insight.q.value'), t('aif.insight.q.style'), t('aif.insight.q.parallel'));
+  }
+  // No solution uses AI: the areas came from the process, or there is nothing to list at all.
+  if (view.nonAiSolutions.length && (view.areasFrom === 'process' || (view.areasFrom === 'solutions' && !view.areas.length))) {
+    lines.push(t('aif.insight.nonAi', { n: view.nonAiSolutions.length }));
+    questions.push(t('aif.insight.q.nonAi'));
+  }
+  if (noPlatform && (lines.length || areas.length)) {
+    lines.push(t('aif.insight.noPlatform'));
+    questions.push(t('aif.insight.q.platform'));
+  }
+  if (!lines.length) return null;
+  return (
+    <MessageBar intent="info" layout="multiline" className="aif-insight" data-testid="aif-insight" data-from={view.areasFrom}>
+      <MessageBarBody>
+        <MessageBarTitle>{t('aif.insight.title')}</MessageBarTitle>
+        {lines.map((l) => <p key={l}><PlainText text={l} /></p>)}
+        <ul className="aif-insight-questions" data-testid="aif-insight-questions">
+          {questions.map((q) => <li key={q}><PlainText text={q} /></li>)}
+        </ul>
+        {workQuestions.length > 0 && (
+          <>
+            <p><strong>{t('aif.insight.workTitle')}</strong></p>
+            <ul className="aif-insight-questions" data-testid="aif-insight-work">
+              {workQuestions.map((q) => <li key={q}><PlainText text={q} /></li>)}
+            </ul>
+          </>
+        )}
+        <p className="muted"><PlainText text={t('aif.insight.how')} /></p>
+      </MessageBarBody>
+    </MessageBar>
+  );
+}
+
 /* ---------- One business area: position, loop, gate checks, evaluations ---------- */
 
 function AreaDetail({ area, raw, view, solutionName, solutions, onEdit, onRemove }: {
@@ -165,7 +220,7 @@ function AreaDetail({ area, raw, view, solutionName, solutions, onEdit, onRemove
         <Badge appearance="outline" color={area.basis === 'evidence' ? 'success' : 'warning'} data-testid="aif-area-basis">{t(`aif.areaBasis.${area.basis}`)}</Badge>
       </div>
       {area.ahead.length > 0 && <p className="muted" data-testid="aif-area-ahead">{t('aif.area.ahead', { list: area.ahead.map((s) => t(`aif.stage.${s}`)).join(', ') })}</p>}
-      {area.derived && <p className="muted">{t('aif.area.derived')}</p>}
+      {area.derived && <p className="muted"><PlainText text={t(view.areasFrom === 'process' ? 'aif.area.derivedProcess' : 'aif.area.derived')} /></p>}
 
       <div className="aif-area-fields">
         <Field label={t('aif.area.approach')} hint={area.approachSource === 'strategy' ? t('aif.area.approachFromStrategy') : undefined}>

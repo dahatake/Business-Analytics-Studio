@@ -5,8 +5,10 @@ import { AiLiveError, aiLive, liveErrorCode, type AiRequest } from '../../ai/cli
 import { aiMaxRequestChars, DELIVERABLE_DRAFT_TIMEOUT_MS } from '../../ai/policy.ts';
 import { loadPack, type LoadedPack } from '../../data/pack.ts';
 import { extractJson } from '../../data/jsonExtract.ts';
-import { Entity, type LText } from '../../data/schema.ts';
+import { Entity, Source, type LText } from '../../data/schema.ts';
+import { readWorkIqCitations } from '../../data/workIqSources.ts';
 import type { Lang } from '../../i18n/core.ts';
+import type { WorkIqSectionInfo } from '../ai/relayClient.ts';
 import type { PackChange } from '../../state/packEdits.ts';
 import { loc } from '../../state/text.ts';
 import { DRAFT_SPLIT_SECTIONS, draftEntities, entityVisible } from './deliverableDraft.ts';
@@ -41,11 +43,37 @@ export interface FillProposal {
   sourceIds: string[];
   /** Copilot said the value was stated in a source, but the quote or the amount could not be found there. */
   downgraded?: boolean;
+  /** FR-418: the Work IQ answers this proposal cites that are not in the pack yet; applying it adds them as sources. */
+  retrieved?: SourceEntity[];
+}
+
+type SourceEntity = Extract<Entity, { kind: 'source' }>;
+
+/** FR-418: one Microsoft 365 (Work IQ) search per topic; section keys are `topic-<n>` in topic order. */
+export type FillRetriever = (topics: string[], signal?: AbortSignal) => Promise<WorkIqSectionInfo[]>;
+
+/** FR-418: what the searches for the missing data did, for the person who reviews the proposals. */
+export interface FillRetrieval {
+  /** Search rounds run (the second searches again, in other words, for what the first did not settle). */
+  rounds: number;
+  searched: number;
+  found: number;
+  failed: number;
+  withheld: number;
+  /** Proposals whose value is written in a retrieved answer. */
+  evidence: number;
+  error?: string;
+}
+
+export interface FillOptions {
+  retrieve?: FillRetriever | null;
+  onActivity?: (activity: 'workiq' | 'fill') => void;
 }
 
 export interface FillRun {
   proposals: FillProposal[];
   warning?: string;
+  retrieval?: FillRetrieval;
 }
 
 const hasPersonOwner = (ctx: CheckContext, ownerId: string | undefined) => !!ownerId && ctx.pack.byId.get(ownerId)?.kind === 'person';
@@ -236,9 +264,10 @@ export function fillEntities(ctx: CheckContext, audience: Audience): Entity[] {
 
 /**
  * The request: the gaps and the visible facts (no people; owners are roles, never named persons). D-49: every gap gets a
- * value; `retry` asks again only for the gaps a previous answer left without one.
+ * value; `retry` asks again only for the gaps a previous answer left without one. FR-418: `retrievedFor` maps the Work IQ
+ * answers searched for these gaps to the entities they were searched for; they are sent first and read first.
  */
-export function fillRequest(ctx: CheckContext, lang: Lang, audience: Audience, gaps: DataGap[], retry = false): AiRequest {
+export function fillRequest(ctx: CheckContext, lang: Lang, audience: Audience, gaps: DataGap[], retry = false, retrievedFor?: ReadonlyMap<string, string[]>): AiRequest {
   const entities = fillEntities(ctx, audience);
   const visibleIds = new Set(entities.map((e) => e.id));
   const factsOf = (e: Entity) => ({
@@ -246,17 +275,20 @@ export function fillRequest(ctx: CheckContext, lang: Lang, audience: Audience, g
     ...(e.kind === 'solution' ? { issueIds: e.issueIds.filter((id) => visibleIds.has(id)), kpiIds: e.kpiIds.filter((id) => visibleIds.has(id)), msProducts: e.msProducts, costJpy: e.costJpy, annualBenefitJpy: e.annualBenefitJpy } : {}),
     ...(e.kind === 'kpi' ? { unit: loc(e.unit, lang), baseline: e.baseline, current: e.current, target: e.target, period: loc(e.period, lang), ownerRole: e.ownerRole ? loc(e.ownerRole, lang) : undefined } : {}),
     ...(e.kind === 'initiative' ? { solutionId: visibleIds.has(e.solutionId) ? e.solutionId : undefined, start: e.start, end: e.end, ownerRole: e.ownerRole ? loc(e.ownerRole, lang) : undefined } : {}),
-    ...(e.kind === 'source' ? { publishedDate: e.publishedDate } : {}),
+    ...(e.kind === 'source' ? { publishedDate: e.publishedDate, ...(retrievedFor?.has(e.id) ? { retrievedFor: retrievedFor.get(e.id) } : {}) } : {}),
     ...(e.kind === 'site' ? { role: e.role, lat: e.lat, lon: e.lon, capacityTPerMonth: e.capacityTPerMonth } : {}),
     ...(e.kind === 'product' ? { category: loc(e.category, lang), siteId: e.siteId && visibleIds.has(e.siteId) ? e.siteId : undefined, unitPriceJpy: e.unitPriceJpy } : {}),
   });
   const wanted = gaps.map((g) => ({ gapId: g.id, entityId: g.entityId, field: g.field, expected: EXPECTED[g.field] }));
+  const targets = new Set(gaps.map((gap) => gap.entityId));
+  const retrieved = new Set([...(retrievedFor ?? [])].filter(([, ids]) => ids.some((id) => targets.has(id))).map(([id]) => id));
   const prefix = [
       FILL_MARK,
       `Fill the missing Project data below for ${ctx.pack.pack.company.industry[lang]} (${lang === 'ja' ? 'Japanese' : 'English'} notes, both languages required).`,
       `Return only JSON: ${JSON.stringify(EXAMPLE)}. This is a format example, not evidence.`,
       'Return exactly one item for every gapId below and no other gapIds.',
       'basis "evidence": only when a cited source in Facts states the value. Copy the exact words of that source into "quote" and list it in "sourceIds". The app checks the quote and the value (amount, tonnes, coordinate, role or site name); anything it cannot find becomes an estimate.',
+      retrieved.size ? 'Sources with "retrievedFor" are Microsoft 365 answers (Work IQ) searched just now for those entities. Read them first for every gap of those entities: when one states the value, answer "evidence" quoting its exact words; when it only gives related figures, base the estimate on them, list the source in "sourceIds" and say in "note" what you took from it.' : '',
       'basis "estimate": your best estimate consistent with Facts (related issues, KPIs and their gaps, products, sites, scale, schedule; a site\'s coordinates from its city or address). When Facts give little basis, estimate from the industry, the scale of related items and typical values. The "note" must explain how you derived it and which internal document or person confirms it.',
       'Business Analytics Studio must leave no missing data: give a value for every gap. Never answer "unacquired" or a null value; a person reviews every labelled value before it counts.',
       retry ? 'Retry: your previous answer left the gaps below without a usable value. Give a value with basis "evidence" or "estimate" for every one of them now.' : '',
@@ -264,9 +296,8 @@ export function fillRequest(ctx: CheckContext, lang: Lang, audience: Audience, g
       `Gaps: ${JSON.stringify(wanted)}`,
       'Facts: ',
   ].filter(Boolean).join('\n');
-  const targets = new Set(gaps.map((gap) => gap.entityId));
   const sources = new Set(entities.filter((e) => targets.has(e.id)).flatMap((e) => e.sourceIds));
-  const priority = (e: Entity) => targets.has(e.id) ? 0 : sources.has(e.id) ? 1 : 2;
+  const priority = (e: Entity) => retrieved.has(e.id) ? 0 : targets.has(e.id) ? 1 : sources.has(e.id) ? 2 : 3;
   const facts: string[] = [];
   const sent: Entity[] = [];
   let length = prefix.length + 2;
@@ -285,15 +316,17 @@ export function fillRequest(ctx: CheckContext, lang: Lang, audience: Audience, g
 export const MAX_FILL_RETRIES = 2;
 
 export function planFill(ctx: CheckContext, lang: Lang, audience: Audience, gaps: DataGap[], saved: unknown) {
-  const show = entityVisible(ctx, audience);
   const prior = new Map(savedProposals(saved).map((p) => [p.gapId, p]));
+  // A kept proposal may cite a Work IQ answer that is applied with it, so it is checked against that answer too.
+  const withSaved = audience === 'internal' ? withRetrieved(ctx, [...prior.values()].flatMap((p) => p.retrieved ?? [])) : ctx;
+  const show = entityVisible(withSaved, audience);
   const kept = gaps.flatMap((gap) => {
     const p = prior.get(gap.id);
     if (!p || p.entityId !== gap.entityId || p.field !== gap.field || (p.basis !== 'evidence' && p.basis !== 'estimate')) return [];
-    const value = usableValue(ctx, show, gap.field, p.value);
+    const value = usableValue(withSaved, show, gap.field, p.value);
     if (value === undefined) return [];
-    if (!p.sourceIds.every((id) => { const source = ctx.pack.byId.get(id); return source?.kind === 'source' && show(source); })) return [];
-    if (p.basis === 'evidence' && !verifyEvidence(ctx, audience, gap.field, value, p.quote, p.sourceIds)) return [];
+    if (!p.sourceIds.every((id) => { const source = withSaved.pack.byId.get(id); return source?.kind === 'source' && show(source) && (ctx.pack.byId.has(id) || !!p.retrieved?.some((s) => s.id === id)); })) return [];
+    if (p.basis === 'evidence' && !verifyEvidence(withSaved, audience, gap.field, value, p.quote, p.sourceIds)) return [];
     return [p];
   });
   const keptIds = new Set(kept.map((p) => p.gapId));
@@ -339,11 +372,185 @@ function unresolvedFill(gap: DataGap, ctx: CheckContext, show: (e: Entity) => bo
   };
 }
 
+/** FR-418: the fields a Microsoft 365 search can settle (coordinates come from an address, not from mail or files). */
+const SEARCH_FIELDS: readonly FillField[] = ['costJpy', 'annualBenefitJpy', 'unitPriceJpy', 'capacityTPerMonth', 'ownerRole', 'siteId'];
+/** The words of the first search (per item) and of the second (per field, other words for the documents that hold it). */
+const SEARCH_WORDS: Record<1 | 2, Partial<Record<FillField, LText>>> = {
+  1: {
+    costJpy: { ja: '導入費用・投資額', en: 'implementation cost, investment' },
+    annualBenefitJpy: { ja: '年間の効果額・削減額', en: 'annual benefit, savings' },
+    unitPriceJpy: { ja: '販売単価・価格', en: 'unit price' },
+    capacityTPerMonth: { ja: '月間の生産・処理能力（トン）', en: 'monthly capacity in tonnes' },
+    ownerRole: { ja: '責任者・担当部署', en: 'owner, responsible department' },
+    siteId: { ja: '生産・出荷している拠点', en: 'production or shipping site' },
+  },
+  2: {
+    costJpy: { ja: '見積書 稟議 予算 金額', en: 'quote approval budget amount yen' },
+    annualBenefitJpy: { ja: '効果試算 削減見込み 金額', en: 'benefit estimate expected savings yen' },
+    unitPriceJpy: { ja: '価格表 単価 円', en: 'price list unit price yen' },
+    capacityTPerMonth: { ja: '生産量 稼働実績 トン/月', en: 'production volume tonnes per month' },
+    ownerRole: { ja: '体制図 主管部門 担当役員', en: 'organization chart accountable department executive sponsor' },
+    siteId: { ja: '工場 製造拠点 出荷元', en: 'plant manufacturing site ship-from' },
+  },
+};
+/** PARAM-223: items searched in the first round. PARAM-224: fields searched again in the second. */
+export const MAX_FILL_SEARCHES = 24;
+export const MAX_FILL_RESEARCHES = 16;
+/** Topics per relay call (server/workiq.ts MAX_WORKIQ_TOPICS). */
+const TOPICS_PER_CALL = 8;
+/** Characters of one answer kept as the source text a quote is checked against. */
+const MAX_RETRIEVED_CHARS = 4000;
+
+export interface FillTopic { topic: string; gapIds: string[] }
+
+/**
+ * FR-418: what to search for the gaps. Round 1 asks once per item for all its open fields (amounts first); round 2 asks
+ * once per field, in the words of the documents that usually hold it (quote, price list, organization chart).
+ */
+export function fillTopics(ctx: CheckContext, lang: Lang, gaps: DataGap[], round: 1 | 2, max = round === 1 ? MAX_FILL_SEARCHES : MAX_FILL_RESEARCHES): FillTopic[] {
+  const order = (g: DataGap) => SEARCH_FIELDS.indexOf(g.field);
+  const searchable = gaps.filter((g) => order(g) >= 0 && ctx.pack.byId.has(g.entityId)).toSorted((a, b) => order(a) - order(b));
+  const name = (id: string) => loc(ctx.pack.byId.get(id)!.name, lang);
+  const words = (g: DataGap) => SEARCH_WORDS[round][g.field]![lang];
+  if (round === 2) return searchable.slice(0, max).map((g) => ({ topic: `${name(g.entityId)} ${words(g)}`, gapIds: [g.id] }));
+  const byEntity = new Map<string, DataGap[]>();
+  for (const g of searchable) byEntity.set(g.entityId, [...(byEntity.get(g.entityId) ?? []), g]);
+  return [...byEntity].slice(0, max).map(([id, list]) => ({ topic: `${name(id)} ${list.map(words).join(lang === 'ja' ? '・' : ', ')}`, gapIds: list.map((g) => g.id) }));
+}
+
+/** A stable id for an answer, so the same answer found twice is one source. */
+function answerId(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `source-workiq-fill-${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** One Work IQ answer as a source entity: internal, by AI, its text kept whole (up to the cap) so a quote can be checked. */
+export function retrievedSource(topic: string, section: Extract<WorkIqSectionInfo, { answer: string }>): SourceEntity | null {
+  const text = section.answer.trim().slice(0, MAX_RETRIEVED_CHARS);
+  if (!text) return null;
+  const read = readWorkIqCitations(section.citations);
+  const day = section.fetchedAt.slice(0, 10);
+  const invalidCitations = (section.invalidCitations ?? 0) + read.invalid;
+  const parsed = Source.safeParse({
+    id: answerId(text), kind: 'source',
+    name: { ja: `Work IQ（Microsoft 365 の社内情報）の回答：${topic}`.slice(0, 200), en: `Work IQ answer (Microsoft 365 work data): ${topic}`.slice(0, 200) },
+    description: { ja: text, en: text },
+    // C-02 / FR-117: everything that comes from Work IQ is internal.
+    world: 'digital', type: 'data', classification: 'internal', author: 'ai', sourceIds: [],
+    publisher: { ja: 'Microsoft 365 (Work IQ)', en: 'Microsoft 365 (Work IQ)' }, locator: 'Microsoft Work IQ', origin: 'm365',
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? { accessedDate: day } : {}),
+    ...(read.citations[0] ? { url: read.citations[0].url } : {}),
+    citations: read.citations,
+    ...(invalidCitations ? { invalidCitations } : {}),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+/** The check context with the retrieved answers added as sources (the pack itself is unchanged). */
+export function withRetrieved<C extends CheckContext>(ctx: C, sources: readonly SourceEntity[]): C {
+  const added = new Map<string, SourceEntity>();
+  for (const s of sources) if (!ctx.pack.byId.has(s.id) && !added.has(s.id)) added.set(s.id, s);
+  if (!added.size) return ctx;
+  return { ...ctx, pack: loadPack({ ...ctx.pack.pack, entities: [...ctx.pack.pack.entities, ...added.values()] }) };
+}
+
+interface Retrieved { sources: SourceEntity[]; forGap: Map<string, string[]> }
+
+/** Runs the searches in calls of 8 topics. A failed call or section is counted, never fatal; a cancel stops it. */
+async function retrieveTopics(retrieve: FillRetriever, topics: FillTopic[], stats: FillRetrieval, signal?: AbortSignal): Promise<Retrieved> {
+  const out: Retrieved = { sources: [], forGap: new Map() };
+  for (let i = 0; i < topics.length; i += TOPICS_PER_CALL) {
+    signal?.throwIfAborted();
+    const chunk = topics.slice(i, i + TOPICS_PER_CALL);
+    stats.searched += chunk.length;
+    let sections: WorkIqSectionInfo[];
+    try {
+      sections = await retrieve(chunk.map((t) => t.topic), signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      stats.failed += chunk.length;
+      stats.error ??= error instanceof Error ? ('code' in error && typeof error.code === 'string' ? error.code : error.message) : String(error);
+      continue;
+    }
+    chunk.forEach((topic, n) => {
+      const section = sections.find((s) => s.key === `topic-${n + 1}`);
+      if (!section || 'error' in section) {
+        if (section?.error === 'confidentialNotAllowed') stats.withheld++;
+        else stats.failed++;
+        return;
+      }
+      stats.withheld += section.withheld ?? 0;
+      const source = retrievedSource(topic.topic, section);
+      if (!source) return;
+      stats.found++;
+      if (!out.sources.some((s) => s.id === source.id)) out.sources.push(source);
+      for (const id of topic.gapIds) out.forGap.set(id, [...(out.forGap.get(id) ?? []), source.id]);
+    });
+  }
+  return out;
+}
+
 /**
  * Repairs only the open gaps. Each gap ends with a value or an actionable review entry, even if the provider fails.
  * A blocked or cancelled request is not generation and is never reported as a completed run.
+ *
+ * FR-418 / D-89: with a retriever (Work IQ ready, internal audience) this is an act–observe loop rather than a repair
+ * of the answer's form alone: search Microsoft 365 for the gaps, draft from what was found, check every "evidence" claim
+ * against the found text, then search once more in other words for the gaps still without evidence and redraft only
+ * those, keeping a new value only when it is written in what was found.
  */
-export async function requestFill(request: AiRequest, gaps: DataGap[], ctx: CheckContext, audience: Audience, signal?: AbortSignal): Promise<FillRun> {
+export async function requestFill(request: AiRequest, gaps: DataGap[], ctx: CheckContext, audience: Audience, signal?: AbortSignal, options: FillOptions = {}): Promise<FillRun> {
+  const retrieve = audience === 'internal' ? options.retrieve ?? null : null;
+  const stats: FillRetrieval = { rounds: 0, searched: 0, found: 0, failed: 0, withheld: 0, evidence: 0 };
+  const retrievedById = new Map<string, SourceEntity>();
+  const retrievedFor = new Map<string, string[]>();
+  let work = ctx;
+  const search = async (topics: FillTopic[]) => {
+    if (!retrieve || !topics.length) return new Map<string, string[]>();
+    options.onActivity?.('workiq');
+    stats.rounds++;
+    const found = await retrieveTopics(retrieve, topics, stats, signal);
+    for (const s of found.sources) retrievedById.set(s.id, s);
+    for (const [gapId, ids] of found.forGap) {
+      const entityId = gaps.find((g) => g.id === gapId)!.entityId;
+      for (const id of ids) retrievedFor.set(id, [...new Set([...(retrievedFor.get(id) ?? []), entityId])]);
+    }
+    work = withRetrieved(work, found.sources);
+    return found.forGap;
+  };
+  await search(retrieve ? fillTopics(ctx, request.lang, gaps, 1) : []);
+  options.onActivity?.('fill');
+  const first = await draftFill(stats.found ? null : request, gaps, work, audience, request, retrievedFor, signal);
+  const accepted = first.accepted;
+  let warning = first.warning;
+  if (retrieve && !warning && stats.error === undefined) {
+    const open = gaps.filter((g) => accepted.get(g.id)?.basis !== 'evidence');
+    const forGap = await search(fillTopics(work, request.lang, open, 2));
+    // Only the gaps whose second search found something are asked again; the rest keep the first answer.
+    const again = open.filter((g) => forGap.has(g.id));
+    if (again.length) {
+      options.onActivity?.('fill');
+      const second = await draftFill(null, again, work, audience, request, retrievedFor, signal);
+      for (const [id, p] of second.accepted) if (p.basis === 'evidence') accepted.set(id, p);
+      warning ??= second.warning;
+    }
+  }
+  const show = entityVisible(work, audience);
+  const proposals = gaps.map((g) => {
+    const p = accepted.get(g.id) ?? unresolvedFill(g, work, show, first.unanswered.get(g.id));
+    const cited = p.sourceIds.flatMap((id) => retrievedById.get(id) ?? []);
+    return cited.length ? { ...p, retrieved: cited } : p;
+  });
+  stats.evidence = proposals.filter((p) => p.basis === 'evidence' && p.retrieved?.length).length;
+  return { proposals, ...(warning ? { warning } : {}), ...(retrieve ? { retrieval: stats } : {}) };
+}
+
+/** One drafting pass over the gaps, in groups, each group through the shared agent loop (D-49 / D-51). */
+async function draftFill(
+  firstRequest: AiRequest | null, gaps: DataGap[], ctx: CheckContext, audience: Audience, request: AiRequest,
+  retrievedFor: ReadonlyMap<string, string[]>, signal?: AbortSignal,
+): Promise<{ accepted: Map<string, FillProposal>; unanswered: Map<string, FillProposal>; warning?: string }> {
   const accepted = new Map<string, FillProposal>();
   const unanswered = new Map<string, FillProposal>();
   let warning: string | undefined;
@@ -364,8 +571,8 @@ export async function requestFill(request: AiRequest, gaps: DataGap[], ctx: Chec
         maxRounds: 1 + MAX_FILL_RETRIES,
         signal,
         ask: (pending, round) => {
-          const next = offset === 0 && round === 1 ? request : {
-            ...request, ...fillRequest(ctx, request.lang, audience, pending.map((id) => byId.get(id)!), round > 1),
+          const next = firstRequest && offset === 0 && round === 1 ? firstRequest : {
+            ...request, ...fillRequest(ctx, request.lang, audience, pending.map((id) => byId.get(id)!), round > 1, retrievedFor),
           };
           sent = new Set(next.entities?.map((e) => e.id));
           return aiLive(next, signal);
@@ -391,8 +598,7 @@ export async function requestFill(request: AiRequest, gaps: DataGap[], ctx: Chec
       if (recover(error)) break;
     }
   }
-  const show = entityVisible(ctx, audience);
-  return { proposals: gaps.map((g) => accepted.get(g.id) ?? unresolvedFill(g, ctx, show, unanswered.get(g.id))), ...(warning ? { warning } : {}) };
+  return { accepted, unanswered, ...(warning ? { warning } : {}) };
 }
 
 const withField = (entity: Entity, field: FillField, value: FillValue | undefined): Entity => {
@@ -410,6 +616,7 @@ const withField = (entity: Entity, field: FillField, value: FillValue | undefine
  */
 export function fillChanges(ctx: CheckContext, proposals: FillProposal[], at: string, audience: Audience = 'internal'): { changes: PackChange[]; fills: Record<string, FillRecord>; skipped: string[]; pack: LoadedPack } {
   const upserts = new Map<string, Entity>();
+  const added = new Map<string, SourceEntity>();
   const show = entityVisible(ctx, audience);
   const fills: Record<string, FillRecord> = {};
   const skipped: string[] = [];
@@ -421,15 +628,17 @@ export function fillChanges(ctx: CheckContext, proposals: FillProposal[], at: st
       continue;
     }
     if (p.value !== undefined) upserts.set(entity.id, withField(entity, p.field, p.value));
+    // FR-418: a cited Work IQ answer becomes a source of the pack, so the label's source stays traceable.
+    for (const s of p.retrieved ?? []) if (audience === 'internal' && p.sourceIds.includes(s.id) && !ctx.pack.byId.has(s.id)) added.set(s.id, s);
     fills[fillKey(p.entityId, p.field)] = {
       entityId: p.entityId, field: p.field, basis: p.basis, ...(p.value !== undefined ? { value: p.value } : {}), note: p.note,
       ...(p.quote ? { quote: p.quote } : {}), sourceIds: p.sourceIds, status: 'pending', at,
     };
   }
-  const changes: PackChange[] = [...upserts.values()].map((entity) => ({ op: 'upsert', entity }));
+  const changes: PackChange[] = [...added.values(), ...upserts.values()].map((entity) => ({ op: 'upsert', entity }));
   let pack = ctx.pack;
   if (changes.length) {
-    pack = loadPack({ ...ctx.pack.pack, entities: ctx.pack.pack.entities.map((e) => upserts.get(e.id) ?? e) });
+    pack = loadPack({ ...ctx.pack.pack, entities: [...ctx.pack.pack.entities.map((e) => upserts.get(e.id) ?? e), ...added.values()] });
     const prior = new Set(ctx.pack.issues.map((i) => `${i.path}:${i.message}`));
     if (pack.issues.some((i) => !prior.has(`${i.path}:${i.message}`))) throw new Error('Filled values introduce invalid data');
   }
@@ -452,6 +661,7 @@ export const FillProposalSchema = z.object({
   quote: z.string().optional(),
   sourceIds: z.array(z.string()),
   downgraded: z.boolean().optional(),
+  retrieved: z.array(Source).max(TOPICS_PER_CALL * 5).optional(),
 }).refine((p) => (p.basis === 'unacquired') === (p.value === undefined) && (p.value === undefined || validFillValue(p.field, p.value)));
 
 /** Saved proposals read back defensively: a broken entry is dropped alone. */

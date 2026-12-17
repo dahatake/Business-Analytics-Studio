@@ -245,6 +245,7 @@ export const coreJa = {
   'summary.topIssue': '{company} の最優先の課題は「{issue}」（スコア {score}）です。「{solution}」で年 {benefit} の効果を見込みます。',
   'summary.topIssueNoSolution': '{company} の最優先の課題は「{issue}」（スコア {score}）です。',
   'summary.kpis': 'KPI {total} 件のうち、目標達成 {achieved} 件、改善中 {progressing} 件、後退 {regressed} 件です。',
+  'summary.kpisTargetsOnly': '指標（KPI）は目標だけ {n} 件見つかりました。今の値（基準値）がまだないため、達成の度合いは数えていません。',
   'summary.overdue': '支払期日を超えた請求が {count} 件（{amount}）あり、例として「{example}」の回収が必要です。',
   'summary.overdueExternal': '支払期日を超えた請求が {count} 件あります。',
 
@@ -323,6 +324,12 @@ export const coreJa = {
   'plan.barAria': '{name} · {progress}（{start} 〜 {end}）',
   'plan.today': '現在',
   'plan.tableTitle': '施策の一覧',
+  'plan.empty.title': '施策（取り組みの計画）はまだありません',
+  'plan.empty.body': '解決策は {n} 件ありますが、それを「誰が・いつ・どの順で」進めるかを書いた施策（イニシアチブ）はまだ登録されていません。Project の「要求定義・計画」のステップでドラフトを確認すると、ここに並びます。',
+  'plan.empty.bodyNoSolution': '施策（イニシアチブ）を並べる元になる解決策が、まだ登録されていません。',
+  'plan.empty.q.first': 'この中で、小さく試して最初の結果を早く見られそうな解決策はどれですか？',
+  'plan.empty.q.owner': '誰が、いつまでに始めるかは、もう決まっていますか？（担当・期限）',
+  'plan.empty.q.parallel': '同時に進めると、人や時間を取り合いそうな取り組みはありますか？（依存関係）',
 
   'optimize.title': 'リソースの最適化',
   'optimize.subtitle': '顧客の業種に合わせて、人・拠点などの限られたリソースを、優先度の高い需要へ最適に配分します。',

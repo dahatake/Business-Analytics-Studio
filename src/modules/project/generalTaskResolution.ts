@@ -17,6 +17,7 @@ const PLAN_BY_OUTCOME: Readonly<Record<string, MessageKey>> = {
   noPursuedIssues: 'dlv.resolve.plan.pursuit',
   noSolutions: 'dlv.resolve.plan.solution',
   noKpis: 'dlv.resolve.plan.kpi',
+  kpiTargetsOnly: 'dlv.resolve.plan.kpi',
   noProjectKpis: 'dlv.resolve.plan.kpi',
   noCompanyObjectives: 'dlv.resolve.plan.objective',
   projectUnaligned: 'dlv.resolve.plan.objective',

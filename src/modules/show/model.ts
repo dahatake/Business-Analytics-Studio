@@ -4,7 +4,7 @@ import { solutionMoney, type EntityOf } from '../../data/schema.ts';
 import { makeFormatters, pick, translate, type Lang, type MessageKey } from '../../i18n/core.ts';
 import { rankIssues, type PriorityWeights, type RankedIssue } from '../../domain/priority.ts';
 import { DEFAULT_WEIGHTS } from '../../domain/summary.ts';
-import { kpiProgress, kpiStatus, type KpiStatus } from '../../domain/kpi.ts';
+import { kpiProgress, kpiStatus, okrTargetsOnly, type KpiStatus } from '../../domain/kpi.ts';
 import { optimize } from '../../domain/optimize.ts';
 import type { PersonaView } from '../../state/personas.ts';
 import type { Audience } from '../../state/settings.ts';
@@ -45,6 +45,12 @@ export type ChapterId = (typeof CHAPTER_IDS)[number];
 
 export const chapterTitleKey = (id: ChapterId) => `show.chapter.${id}` as MessageKey;
 export const chapterEmptyKey = (id: ChapterId) => `show.empty.${id}` as MessageKey;
+/** FR-417: an empty chapter says what was collected but cannot be shown yet (targets without a current value, solutions without figures). */
+export const chapterEmptyText = (ch: Chapter, lang: Lang): string => {
+  if (ch.id === 'kpis' && ch.targetsOnly > 0) return translate(lang, 'show.empty.kpisTargetsOnly', { n: ch.targetsOnly });
+  if (ch.id === 'roi' && ch.unpriced > 0) return translate(lang, 'show.empty.roiUnpriced', { n: ch.unpriced });
+  return translate(lang, chapterEmptyKey(ch.id));
+};
 
 export interface RankedSolution {
   solution: Solution;
@@ -67,8 +73,8 @@ export type Chapter =
   | { id: 'opening'; empty: false }
   | { id: 'issues'; empty: boolean; ranked: RankedIssue[] }
   | { id: 'beforeAfter'; empty: boolean; metrics: BeforeAfterMetric[] }
-  | { id: 'roi'; empty: boolean; items: RankedSolution[]; totalCostJpy: number; totalBenefitJpy: number }
-  | { id: 'kpis'; empty: boolean; kpis: { kpi: Kpi; status: KpiStatus; progress: number }[] }
+  | { id: 'roi'; empty: boolean; items: RankedSolution[]; totalCostJpy: number; totalBenefitJpy: number; unpriced: number }
+  | { id: 'kpis'; empty: boolean; kpis: { kpi: Kpi; status: KpiStatus; progress: number }[]; targetsOnly: number }
   | { id: 'solutions'; empty: boolean; items: RankedSolution[] }
   | { id: 'next'; empty: boolean; initiatives: Initiative[] };
 
@@ -123,10 +129,11 @@ export function buildChapters(audience: Audience, data: LoadedPack = loaded): Ch
     { id: 'beforeAfter', empty: metrics.length === 0, metrics },
     {
       id: 'roi', empty: roiItems.length === 0, items: roiItems,
+      unpriced: solutions.length - roiItems.length,
       totalCostJpy: roiItems.reduce((a, s) => a + (s.solution.costJpy ?? 0), 0),
       totalBenefitJpy: roiItems.reduce((a, s) => a + (s.solution.annualBenefitJpy ?? 0), 0),
     },
-    { id: 'kpis', empty: kpis.length === 0, kpis },
+    { id: 'kpis', empty: kpis.length === 0, kpis, targetsOnly: audience === 'internal' ? okrTargetsOnly(data.pack) : 0 },
     { id: 'solutions', empty: solutions.length === 0, items: solutions },
     { id: 'next', empty: initiatives.length === 0, initiatives },
   ];
@@ -137,7 +144,7 @@ const pct = (lang: Lang, before: number, after: number) => makeFormatters(lang).
 /** FR-080 navigator / FR-078 captions: deterministic talking points of a chapter (no AI). The first point is the caption. */
 export function chapterPoints(ch: Chapter, lang: Lang): string[] {
   const fmt = makeFormatters(lang);
-  if (ch.empty) return [translate(lang, chapterEmptyKey(ch.id))];
+  if (ch.empty) return [chapterEmptyText(ch, lang)];
   switch (ch.id) {
     case 'opening':
       return [translate(lang, 'show.points.opening', { count: CHAPTER_IDS.length - 1 })];

@@ -46,6 +46,8 @@ export const showEn: Record<keyof typeof showJa, string> = {
   'show.empty.beforeAfter': 'The optimization cannot be calculated. Check the optimization input of the Project pack (plant capacity and demand).',
   'show.empty.roi': 'There are no solution costs or annual benefits. Add solutions to the Project pack.',
   'show.empty.kpis': 'There are no KPIs. Add KPIs (baseline, current and target) to the Project pack.',
+  'show.empty.kpisTargetsOnly': '{n} measures were collected as targets (KPIs/OKRs), but the material states no current value (baseline), so progress cannot be measured yet. For which of them could you check the current value soon?',
+  'show.empty.roiUnpriced': 'There are {n} solutions, but the material states no cost or annual benefit for them, so the return on investment (ROI) is not calculated yet. For which solution could you estimate the effort or time it takes?',
   'show.empty.solutions': 'There are no solutions. Add solutions linked to issues to the Project pack.',
   'show.empty.next': 'There are no ongoing or planned initiatives. Add initiatives to the plan.',
 

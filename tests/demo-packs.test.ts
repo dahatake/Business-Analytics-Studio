@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { DEMO_PACKS } from '../src/data/demoPacks.ts';
 import { WorkflowExtension } from '../src/data/extensionSchemas.ts';
 import { loadPack } from '../src/data/pack.ts';
 import { analyzeImport } from '../src/data/packImport.ts';
@@ -16,6 +17,14 @@ const examples = [
 ] as const;
 
 describe('fictional industry demo packs', () => {
+  it('lists every generated pack with matching fictional company names', () => {
+    expect(DEMO_PACKS.map(({ id }) => id)).toEqual(examples.map(([file]) => file));
+    for (const demo of DEMO_PACKS) {
+      const pack = CustomerPack.parse(JSON.parse(readFileSync(join('public', 'demo-packs', `${demo.id}.json`), 'utf8')));
+      expect(pack.company.name.ja).toBe(demo.company.ja);
+    }
+  });
+
   it.each(examples)('%s is verifiable and importable with its own process', (file, company, process) => {
     const text = readFileSync(join('public', 'demo-packs', `${file}.json`), 'utf8');
     const raw: unknown = JSON.parse(text);

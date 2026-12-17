@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CustomerPack, Entity, type EntityKind, type EntityOf } from './schema.ts';
 import { samplePack } from './sample.ts';
+import type { DemoPackId } from './demoPacks.ts';
 
 export type RelationType =
   | 'places' | 'includes' | 'produces' | 'billedAs' | 'owns' | 'causedBy' | 'resolves'
@@ -107,13 +108,13 @@ function buildEdges(entities: Entity[], flows: CustomerPack['flows'], byId: Map<
   return edges;
 }
 
-/** Where the active pack came from. Only the built-in sample is also known to the local API server. */
+/** Where the active pack came from. Only the built-in sample is known to the local API server. */
 export type PackOrigin =
-  | { kind: 'sample' }
+  | { kind: 'sample'; demoPackId?: DemoPackId }
   | { kind: 'file' }
   | { kind: 'imported'; projectId: string };
 
-/** The pack shipped with this app (sample or public/data/pack.json); shown for the demo target on the launch screen. */
+/** Metadata for the base pack loaded from the built-in sample or public/data/pack.json. */
 export interface BasePackInfo {
   company: CustomerPack['company'];
   isSample: boolean;
@@ -127,13 +128,17 @@ export let basePack: BasePackInfo = { company: samplePack.company, isSample: sam
 export function activatePack(raw: unknown, origin: PackOrigin = { kind: 'file' }, provenance?: PackProvenance): LoadedPack {
   loaded = loadPack(raw, provenance);
   packOrigin = origin;
-  if (origin.kind !== 'imported') basePack = { company: loaded.pack.company, isSample: loaded.pack.isSample };
+  if (origin.kind !== 'imported' && !(origin.kind === 'sample' && origin.demoPackId)) {
+    basePack = { company: loaded.pack.company, isSample: loaded.pack.isSample };
+  }
   return loaded;
 }
 
-/** Key of the pack a work target needs: its own imported pack, or the base pack. */
+/** Key of the pack a work target needs: its imported pack, a catalog demo pack, or the base pack. */
 export function packKey(origin: PackOrigin): string {
-  return origin.kind === 'imported' ? `imported:${origin.projectId}` : 'base';
+  if (origin.kind === 'imported') return `imported:${origin.projectId}`;
+  if (origin.kind === 'sample' && origin.demoPackId) return `demo:${origin.demoPackId}`;
+  return 'base';
 }
 
 export function entitiesOf<K extends EntityKind>(kind: K, data: LoadedPack = loaded): EntityOf<K>[] {

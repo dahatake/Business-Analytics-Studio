@@ -66,6 +66,26 @@ describe('FR-077 chapter builder', () => {
     }
   });
 
+  it('FR-417: says KPI targets / unpriced solutions exist instead of "nothing", internal only', () => {
+    const pack = loadPack({
+      ...samplePack,
+      entities: samplePack.entities.filter((e) => e.kind !== 'kpi').map((e) => (e.kind === 'solution' ? { ...e, costJpy: undefined, annualBenefitJpy: undefined } : e)),
+      extensions: { ...samplePack.extensions, okr: { kpis: [{ id: 'okr-k1', name: 'A', target: '10' }, { id: 'okr-k2', name: 'B', target: '20' }] } },
+    });
+    const chapters = buildChapters('internal', pack);
+    const kpi = chapters.find((c) => c.id === 'kpis');
+    const roi = chapters.find((c) => c.id === 'roi');
+    if (kpi?.id !== 'kpis' || roi?.id !== 'roi') throw new Error();
+    expect(kpi.empty && roi.empty).toBe(true);
+    expect(kpi.targetsOnly).toBe(2);
+    expect(roi.unpriced).toBeGreaterThan(0);
+    expect(chapterPoints(kpi, 'ja')[0]).toBe(showJa['show.empty.kpisTargetsOnly'].replace('{n}', '2'));
+    expect(chapterPoints(roi, 'en')[0]).toBe(showEn['show.empty.roiUnpriced'].replace('{n}', String(roi.unpriced)));
+    const ext = buildChapters('external', pack).find((c) => c.id === 'kpis');
+    if (ext?.id !== 'kpis') throw new Error();
+    expect(chapterPoints(ext, 'en')[0]).toBe(showEn['show.empty.kpis']);
+  });
+
   it('hides internal items from an external audience', () => {
     const ext = buildChapters('external', sample);
     const sol = ext.find((c) => c.id === 'solutions');

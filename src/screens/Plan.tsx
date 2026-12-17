@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as d3 from 'd3';
-import { ToggleButton } from '@fluentui/react-components';
+import { MessageBar, MessageBarBody, MessageBarTitle, ToggleButton } from '@fluentui/react-components';
 import { PARAMS } from '../config/params.ts';
 import { entitiesOf, getEntity } from '../data/pack.ts';
 import type { EntityOf } from '../data/schema.ts';
@@ -11,6 +11,7 @@ import { PageHeader, Panel } from '../ui/Panel.tsx';
 import { EntityRef } from '../ui/EntityRef.tsx';
 import { SvgEntityNode } from '../ui/SvgEntityNode.tsx';
 import { isHidden } from '../ui/cardSpecs.ts';
+import { PlainText } from '../ui/PlainText.tsx';
 import { usePackVersion } from '../state/packEdits.ts';
 
 type Init = EntityOf<'initiative'>;
@@ -49,26 +50,51 @@ export function Plan() {
   }, [rows, width]);
 
   useEffect(() => {
-    d3.select(axisRef.current!).call(
+    if (!axisRef.current) return;
+    d3.select(axisRef.current).call(
       d3.axisTop<Date>(x).ticks(d3.timeMonth.every(1)).tickFormat((d) => fmt.month(d)).tickSizeOuter(0),
     );
   }, [x, fmt, lang]);
 
   const asOf = x(day(PARAMS.asOfDate));
   const barY = new Map(rows.out.filter((r) => r.type === 'bar').map((r) => [(r as { init: Init }).init.id, r.y] as const));
+  const header = (
+    <PageHeader
+      title={t('plan.title')}
+      subtitle={t('plan.subtitle', { date: fmt.date(PARAMS.asOfDate) })}
+      actions={rows.inits.length ? (
+        <div role="group" aria-label={t('plan.zoom')} className="toggle-group">
+          <ToggleButton checked={zoom === 1} onClick={() => replaceQuery({ zoom: undefined })}>{t('plan.zoom.fit')}</ToggleButton>
+          <ToggleButton checked={zoom === 2} onClick={() => replaceQuery({ zoom: '2' })}>{t('plan.zoom.wide')}</ToggleButton>
+        </div>
+      ) : undefined}
+    />
+  );
+
+  // FR-417: with no initiative the chart and table would be blank; say why and offer questions instead.
+  if (!rows.inits.length) {
+    const solutions = entitiesOf('solution').filter((s) => !isHidden(s, audience)).length;
+    return (
+      <div className="screen screen-plan">
+        {header}
+        <MessageBar intent="info" layout="multiline" data-testid="plan-empty">
+          <MessageBarBody>
+            <MessageBarTitle><PlainText text={t('plan.empty.title')} /></MessageBarTitle>
+            <p><PlainText text={solutions ? t('plan.empty.body', { n: solutions }) : t('plan.empty.bodyNoSolution')} /></p>
+            {solutions > 0 && (
+              <ul data-testid="plan-empty-questions">
+                {(['plan.empty.q.first', 'plan.empty.q.owner', 'plan.empty.q.parallel'] as const).map((k) => <li key={k}><PlainText text={t(k)} /></li>)}
+              </ul>
+            )}
+          </MessageBarBody>
+        </MessageBar>
+      </div>
+    );
+  }
 
   return (
     <div className="screen screen-plan">
-      <PageHeader
-        title={t('plan.title')}
-        subtitle={t('plan.subtitle', { date: fmt.date(PARAMS.asOfDate) })}
-        actions={(
-          <div role="group" aria-label={t('plan.zoom')} className="toggle-group">
-            <ToggleButton checked={zoom === 1} onClick={() => replaceQuery({ zoom: undefined })}>{t('plan.zoom.fit')}</ToggleButton>
-            <ToggleButton checked={zoom === 2} onClick={() => replaceQuery({ zoom: '2' })}>{t('plan.zoom.wide')}</ToggleButton>
-          </div>
-        )}
-      />
+      {header}
       <Panel title={t('plan.panel')} rationale="visual.gantt" testId="gantt-panel" id="gantt-panel">
         <div className="chart-scroll">
           <svg viewBox={`0 0 ${width} ${rows.height}`} width={width} className="gantt" role="group" aria-label={t('plan.aria')}>

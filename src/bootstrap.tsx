@@ -10,10 +10,11 @@ import { activatePack, loaded, packKey, packOrigin } from './data/pack.ts';
 import { deleteImportedPack, importedPackMeta, loadImportedPackWithProvenance } from './data/packStore.ts';
 import { onProjectDeleted, scopedKey, scopeOf, useProjects, type WorkTarget } from './state/projects.ts';
 import { startConfidentialGuard } from './state/confidential.ts';
-import { activateBaseWithEdits, hasPackEdits, setBasePackRaw } from './state/packEdits.ts';
+import { activatePackWithEdits, hasPackEdits, setBasePackRaw } from './state/packEdits.ts';
 import { appStorage } from './data/deviceStorage.ts';
 import { demoStrategy } from './modules/project/demoStrategy.ts';
 import { useStrategy } from './modules/project/stores.ts';
+import { isDemoPackId } from './data/demoPacks.ts';
 import './styles.css';
 
 window.history.scrollRestoration = 'manual';
@@ -35,9 +36,21 @@ async function loadBasePack() {
 
 /** FR-302: a project with a pack imported in the app works on that pack; every other target uses the base pack. */
 async function loadProjectPack(target: WorkTarget) {
+  if (target.kind === 'demo' && target.packId) {
+    if (!isDemoPackId(target.packId)) throw new Error(`Unknown fictional demo pack "${target.packId}"`);
+    const packId = target.packId;
+    const response = await fetch(`${import.meta.env.BASE_URL}demo-packs/${packId}.json`, { cache: 'no-store' });
+    if (!response.ok || !response.headers.get('content-type')?.includes('json')) {
+      throw new Error(`Fictional demo pack "${packId}" could not be loaded`);
+    }
+    const raw = await response.json();
+    const result = activatePackWithEdits(scopeOf(target), raw, { kind: 'sample', demoPackId: packId });
+    if (result.issues.length) console.warn('Fictional demo Project pack: disabled items', result.issues);
+    return;
+  }
   if (target.kind !== 'project' || !importedPackMeta(target.projectId)) {
     // Data entered in the app for this target (workspace, discussion) on top of the shared base pack.
-    if (hasPackEdits(scopeOf(target))) activateBaseWithEdits(scopeOf(target));
+    if (hasPackEdits(scopeOf(target))) activatePackWithEdits(scopeOf(target));
     return;
   }
   const { pack, provenance } = await loadImportedPackWithProvenance(target.projectId);
@@ -47,7 +60,9 @@ async function loadProjectPack(target: WorkTarget) {
 }
 
 const neededKey = (target: WorkTarget) =>
-  (target.kind === 'project' && importedPackMeta(target.projectId) ? `imported:${target.projectId}` : 'base');
+  target.kind === 'demo' && target.packId
+    ? `demo:${target.packId}`
+    : target.kind === 'project' && importedPackMeta(target.projectId) ? `imported:${target.projectId}` : 'base';
 
 // Deleting a project also deletes its imported pack (retention: removed with the project).
 onProjectDeleted((projectId) => { void deleteImportedPack(projectId); });

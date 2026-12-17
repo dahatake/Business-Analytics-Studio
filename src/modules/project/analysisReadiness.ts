@@ -6,7 +6,7 @@ import type { Lang } from '../../i18n/index.ts';
  * builds it, how much is enough, and a ladder of differently worded Work IQ searches: when one wording finds nothing,
  * the next round asks with the vocabulary the organisation may actually use (scorecard, QBR, Power BI, playbook …).
  */
-export type ReadinessKey = 'org' | 'locations' | 'customers' | 'workflow' | 'dataCatalog' | 'kpi' | 'engagements' | 'issues';
+export type ReadinessKey = 'org' | 'locations' | 'customers' | 'workflow' | 'dataCatalog' | 'kpi' | 'engagements' | 'issues' | 'aiUse';
 export type GenStageKey = 'a' | 'b';
 
 export interface Requirement {
@@ -93,6 +93,22 @@ export const REQUIREMENTS: readonly Requirement[] = [
       en: ['issues, their causes and improvement initiatives', 'problems raised in retrospectives and risk registers', 'customer and internal feedback, improvement requests and escalations'],
     },
   },
+  {
+    // FR-416: AI First Analytics reads extensions.aiPlatform; without a search for it the screen had nothing to place.
+    key: 'aiUse', stage: 'b', need: 1,
+    ladder: {
+      ja: [
+        'Microsoft 365 Copilot・生成 AI を使っている業務と、利用状況・定着の状況',
+        'AI 活用の推進体制（AI-CoE）、AI のルール・ガバナンス（ID 管理・過剰共有・機密ラベル）',
+        '作った AI アプリ・エージェント・プロンプトの一覧と、その評価結果や効果測定',
+      ],
+      en: [
+        'business areas that use Microsoft 365 Copilot or generative AI, with usage and adoption status',
+        'AI programme team (AI-CoE) and AI rules and governance (identity, oversharing, sensitivity labels)',
+        'list of AI apps, agents and prompts built, with their evaluation results and measured effect',
+      ],
+    },
+  },
 ];
 
 export interface ReadinessItem {
@@ -130,6 +146,10 @@ export function readinessCount(p: Pack, key: ReadinessKey): number {
     }
     case 'engagements': return of('deal', 'deliverable', 'initiative') + list(ext(p, 'engagements').items).length;
     case 'issues': return of('issue');
+    case 'aiUse': {
+      const ai = ext(p, 'aiPlatform');
+      return list(ai.capabilities).length + list(ai.areas).length;
+    }
   }
 }
 

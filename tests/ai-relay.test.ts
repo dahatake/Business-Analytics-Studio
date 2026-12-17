@@ -1973,10 +1973,10 @@ process.stdin.on('data', (d) => {
     const r = await call(req('POST', '/relay/workiq/ask', { ...question, aspects: ['kpi'], expand: true }), { workiqCli: cli('byquery') });
     expect(r.status).toBe(200);
     const sections = (r.body as { sections: { key: string; question: string; answer: string; citations: { title: string }[]; searches: string[] }[] }).sections;
-    expect(sections.map((s) => s.key)).toEqual(['org', 'locations', 'customers', 'workflow', 'dataCatalog', 'kpi', 'engagements', 'issues', 'purpose']);
-    // 1 section question + its English keywords + 3 wordings × 8 items + 1 search built from the purpose, then that purpose search once per source.
+    expect(sections.map((s) => s.key)).toEqual(['org', 'locations', 'customers', 'workflow', 'dataCatalog', 'kpi', 'engagements', 'issues', 'aiUse', 'purpose']);
+    // 1 section question + its English keywords + 3 wordings × 9 items + 1 search built from the purpose, then that purpose search once per source.
     const searches = calls().filter((c) => c.name === 'retrieve');
-    expect(searches).toHaveLength(31);
+    expect(searches).toHaveLength(34);
     expect(searches.map((c) => String(c.arguments.query))).toContain('Contoso Delivery KPI OKR targets scorecard');
     expect(searches.some((c) => String(c.arguments.query).includes('Reduce late deliveries'))).toBe(true);
     const bySource = searches.filter((c) => c.arguments.capabilities);

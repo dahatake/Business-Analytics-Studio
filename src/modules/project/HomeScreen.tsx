@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@fluentui/react-components';
 import { PanelRightExpand20Regular, PanelRightContract20Regular } from '@fluentui/react-icons';
-import { loaded } from '../../data/pack.ts';
 import { useI18n } from '../../i18n/index.ts';
 import { PageHeader } from '../../ui/Panel.tsx';
 import { useActiveProject, useProjects } from '../../state/projects.ts';
@@ -21,12 +20,11 @@ export function HomeScreen() {
   const { t } = useI18n();
   const { step } = useActiveProject();
   const target = useProjects((s) => s.target);
-  const isDemo = target.kind === 'demo';
   const names = useTargetNames();
   const logo = useTargetLogo();
   const ctx = useCheckContext();
   const [helpOpen, setHelpOpen] = useState(false);
-  const company = isDemo && loaded.pack.isSample ? t('proj.launch.sampleCompany') : names.company;
+  const company = names.company;
 
   return (
     <div className={`proj-home${helpOpen ? ' help-open' : ''}`}>

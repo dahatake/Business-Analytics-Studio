@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { LoadedPack } from '../../data/pack.ts';
 import { solutionMoney, type Entity, type EntityOf } from '../../data/schema.ts';
-import { chooseKpiVisual } from '../../domain/kpi.ts';
+import { chooseKpiVisual, okrTargetsOnly } from '../../domain/kpi.ts';
 import { rankIssues } from '../../domain/priority.ts';
 import { DEFAULT_WEIGHTS } from '../../domain/summary.ts';
 import type { MessageKey } from '../../i18n/core.ts';
@@ -400,6 +400,11 @@ export const hasDate = (s: string) => DATE.test(s);
 const kindOf = <K extends Entity['kind']>(pack: LoadedPack, kind: K) => pack.pack.entities.filter((e): e is EntityOf<K> => e.kind === kind);
 const pass = (code: string, vars?: CheckOutcome['vars']): CheckOutcome => ({ ok: true, code, ...(vars ? { vars } : {}) });
 const fail = (code: string, refs: CheckRef[] = [], vars?: CheckOutcome['vars']): CheckOutcome => ({ ok: false, code, refs, ...(vars ? { vars } : {}) });
+/** FR-417: KPIs collected only as targets (extensions.okr) are named, so "no KPI" does not hide what was gathered. */
+const noKpis = (c: CheckContext): CheckOutcome => {
+  const n = okrTargetsOnly(c.pack.pack);
+  return n > 0 ? fail('kpiTargetsOnly', [], { n }) : fail('noKpis');
+};
 const entityRefs = (es: { id: string }[]): CheckRef[] => es.map((e) => ({ type: 'entity', id: e.id }));
 const textOf = (t: Localizable) => (typeof t === 'string' ? [t] : [t.ja, t.en]);
 
@@ -776,7 +781,7 @@ export const STEP_DEFS: Record<ImprovementStep, StepDef> = {
         id: 'asis-baseline', kind: 'auto', href: '/analysis?tab=kpi',
         check: (c) => {
           const kpis = [...new Map(kindOf(c.pack, 'issue').flatMap((i) => issueKpis(c, i)).map((k) => [k.id, k])).values()];
-          if (kpis.length === 0) return fail('noKpis');
+          if (kpis.length === 0) return noKpis(c);
           const bad = kpis.filter((k) => !Number.isFinite(k.baseline) || !Number.isFinite(k.current) || !k.period.ja.trim() || !k.period.en.trim());
           return bad.length ? fail('kpisWithoutBaseline', entityRefs(bad), { n: bad.length }) : pass('baselinesMeasured', { n: kpis.length });
         },
@@ -919,7 +924,7 @@ export const STEP_DEFS: Record<ImprovementStep, StepDef> = {
         id: 'kpi-direction', kind: 'auto', href: '/analysis?tab=kpi',
         check: (c) => {
           const kpis = kindOf(c.pack, 'kpi');
-          if (kpis.length === 0) return fail('noKpis');
+          if (kpis.length === 0) return noKpis(c);
           const bad = kpis.filter((k) => {
             const v = chooseKpiVisual(k);
             return v.kind === 'bullet' && (v.reason === 'inconsistentTarget' || v.reason === 'noGap');

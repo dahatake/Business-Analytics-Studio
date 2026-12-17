@@ -115,6 +115,24 @@ describe('FR-386: where each business area stands and how its loop turns (sample
     expect(v.violations).toEqual([]);
   });
 
+  it('FR-416: with no AI solution and no stored area, the live business-process steps become the areas', () => {
+    const steps = [
+      { id: 'intake', name: { ja: '受付', en: 'Intake' } },
+      { id: 'prepare', name: { ja: '準備', en: 'Prepare' } },
+      { id: 'old', name: { ja: '廃止', en: 'Retired' }, removed: true },
+    ];
+    const process: SolutionInfo[] = sample().map((s) => ({ ...s, type: 'process' }));
+    const v = buildAiFirst({ capabilities: [], areas: [] }, process, steps);
+    expect(v.areasFrom).toBe('process');
+    expect(v.derivedAreas).toBe(true);
+    expect(v.areas.map((a) => [a.id, a.solutionIds])).toEqual([['area-intake', []], ['area-prepare', []]]);
+    expect(v.nonAiSolutions).toHaveLength(process.length);
+    // AI solutions and stored areas still come first.
+    expect(buildAiFirst({ capabilities: [], areas: [] }, sample(), steps).areasFrom).toBe('solutions');
+    expect(buildAiFirst(demoAiPlatform, process, steps).areasFrom).toBe('stored');
+    expect(buildAiFirst({ capabilities: [], areas: [] }, process, []).areas).toEqual([]);
+  });
+
   it('edits keep the other areas and record the judgement; evaluations stay in date order', () => {
     const v = view({ capabilities: [], areas: [] });
     const current = v.areas.map((a) => ({ id: a.id, name: a.name, solutionIds: a.solutionIds, checks: [], evaluations: [] }));

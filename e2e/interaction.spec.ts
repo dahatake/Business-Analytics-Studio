@@ -425,3 +425,18 @@ test.describe('F-3.2.4 business relationships', () => {
     expect(await scan(page)).toEqual([]);
   });
 });
+
+test.describe('FR-417 plan with no initiative', () => {
+  test('explains why the plan is empty and asks questions instead of a blank chart', async ({ page }) => {
+    const pack = { ...samplePack, isSample: false, packId: 'no-initiative-pack', entities: samplePack.entities.filter((e) => e.kind !== 'initiative') };
+    await page.route('**/data/pack.json', (route) => route.fulfill({ json: pack }));
+    await open(page, '/plan');
+    const empty = page.getByTestId('plan-empty');
+    await expect(empty).toContainText('施策（取り組みの計画）はまだありません');
+    await expect(empty).toContainText(`解決策は ${samplePack.entities.filter((e) => e.kind === 'solution').length} 件`);
+    await expect(page.getByTestId('plan-empty-questions').locator('li')).toHaveCount(3);
+    await expect(empty).not.toContainText('すべき');
+    await expect(page.locator('svg.gantt')).toHaveCount(0);
+    expect(await scan(page)).toEqual([]);
+  });
+});

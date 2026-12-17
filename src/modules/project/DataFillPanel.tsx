@@ -51,13 +51,13 @@ function useValueText() {
   };
 }
 
-type FillLike = Pick<FillProposal, 'entityId' | 'field' | 'value' | 'note' | 'quote' | 'sourceIds'> & { basis: FillBasis; downgraded?: boolean };
+type FillLike = Pick<FillProposal, 'entityId' | 'field' | 'value' | 'note' | 'quote' | 'sourceIds' | 'retrieved'> & { basis: FillBasis; downgraded?: boolean };
 
 /** What was filled, with the value, the reason and the cited text: everything a reviewer needs for one item. */
 function FillDetails({ item }: { item: FillLike }) {
   const { t, lang } = useI18n();
   const valueText = useValueText();
-  const sources = item.sourceIds.map((id) => loaded.byId.get(id)).filter((s) => s?.kind === 'source').map((s) => loc(s!.name, lang));
+  const sources = item.sourceIds.map((id) => loaded.byId.get(id) ?? item.retrieved?.find((s) => s.id === id)).filter((s) => s?.kind === 'source').map((s) => loc(s!.name, lang));
   return (
     <>
       <div className="dlv-fill-head">

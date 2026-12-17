@@ -785,6 +785,17 @@ describe('step deliverables: validity checks', () => {
     for (const s of IMPROVEMENT_STEPS) expect(progressOf(evaluateStep(s, c)).complete, s).toBe(false);
   });
 
+  it('FR-417: KPIs collected only as targets are named, not reported as "no KPIs"', () => {
+    const p = clone();
+    p.entities = p.entities.filter((e) => e.kind !== 'kpi');
+    const none = { ...emptyProjectCtx(), pack: loadPack(p) };
+    expect(byId('asis', none)['asis-baseline']!.outcome?.code).toBe('noKpis');
+    p.extensions = { ...p.extensions, okr: { kpis: [{ id: 'okr-k1', name: 'A', target: '10' }, { id: 'okr-k2', name: 'B', target: '20' }] } };
+    const targets = { ...emptyProjectCtx(), pack: loadPack(p) };
+    expect(byId('asis', targets)['asis-baseline']!.outcome).toMatchObject({ ok: false, code: 'kpiTargetsOnly', vars: { n: 2 } });
+    expect(byId('kpi', targets)['kpi-direction']!.outcome?.code).toBe('kpiTargetsOnly');
+  });
+
   it('FR-368: a customer KPI or OKR alone makes the definition valid; AI drafts stay provisional until a person inspects them', () => {
     const okr = (origin: 'customerDefined' | 'proposed', reviewedAt?: string) => ({ id: `okr-${origin}`, objective: 'Grow the platform', keyResults: [], origin, ...(reviewedAt ? { reviewedAt } : {}) });
     const kpi = (origin: 'customerDefined' | 'proposed' | undefined, reviewedAt?: string) => ({

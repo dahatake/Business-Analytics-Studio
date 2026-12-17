@@ -7,8 +7,9 @@ import {
 } from '../src/modules/project/deliverables.ts';
 import { buildDraft, DRAFT_SPLIT_SECTIONS, draftPrompt } from '../src/modules/project/deliverableDraft.ts';
 import {
-  fillChanges, fillRequest, findGaps, MAX_FILL_RETRIES, mergeFills, parseFill, planFill, previewFillContext, requestFill, reviewFill, savedProposals, tonneAmounts, yenAmounts, type FillProposal,
+  fillChanges, fillRequest, findGaps, MAX_FILL_RETRIES, mergeFills, parseFill, planFill, previewFillContext, requestFill, reviewFill, savedProposals, tonneAmounts, yenAmounts, retrievedSource, type FillProposal, type FillRetriever,
 } from '../src/modules/project/dataFill.ts';
+import type { WorkIqSectionInfo } from '../src/modules/ai/relayClient.ts';
 import { setLiveTransport, setRuntimeSettingsProvider, writeLedger } from '../src/ai/client.ts';
 import type { Entity } from '../src/data/schema.ts';
 import type { PackChange } from '../src/state/packEdits.ts';
@@ -130,6 +131,96 @@ describe('missing-data fill: labels decided by the app, reviewed one by one', ()
       setRuntimeSettingsProvider(() => ({ liveEnabled: false, configured: false }));
       writeLedger([]);
     }
+  });
+
+  describe('FR-418: Work IQ search, draft, verify, search again in other words, redraft', () => {
+    const note = { ja: '理由', en: 'Why' };
+    const live = () => setRuntimeSettingsProvider(() => ({ liveEnabled: true, sendConsent: true, configured: true, provider: 'copilotSdk' }));
+    const reset = () => {
+      setLiveTransport(null);
+      setRuntimeSettingsProvider(() => ({ liveEnabled: false, configured: false }));
+      writeLedger([]);
+    };
+    const section = (n: number, answer: string): Extract<WorkIqSectionInfo, { answer: string }> => ({ key: `topic-${n}`, question: 'q', answer, fetchedAt: AT, sensitivity: null, citations: [] });
+    const BENEFIT = '物流の見直しで年間効果は4800万円の削減を見込む。';
+    const COST = '導入費用の見積は3000万円（稟議 2026-10）。';
+    const sentGaps = (prompt: string) => (JSON.parse(prompt.split('\nGaps: ')[1]!.split('\n')[0]!) as { gapId: string }[]).map((g) => g.gapId);
+
+    it('quotes what was found as evidence, searches again only for the gaps without it, and adds the cited answer as a source', async () => {
+      const ctx = ctxWith();
+      const gaps = findGaps(ctx, 'internal').filter((g) => g.entityId === SOL);
+      const topics: string[][] = [];
+      const retrieve: FillRetriever = async (asked) => {
+        topics.push([...asked]);
+        return [section(1, topics.length === 1 ? BENEFIT : COST)];
+      };
+      const prompts: string[] = [];
+      live();
+      setLiveTransport(async (request) => {
+        prompts.push(request.prompt);
+        const found = (text: string) => [BENEFIT, COST].map((t) => retrievedSource('t', section(1, t))!.id).find((id, i) => [BENEFIT, COST][i]!.includes(text) && request.prompt.includes(id));
+        return {
+          text: prompts.length === 1
+            ? answer([
+              { gapId: `${SOL}:annualBenefitJpy`, basis: 'evidence', value: 48_000_000, quote: '年間効果は4800万円', sourceIds: [found('4800万円')], note },
+              { gapId: `${SOL}:costJpy`, basis: 'estimate', value: 10_000_000, note },
+            ])
+            : answer([{ gapId: `${SOL}:costJpy`, basis: 'evidence', value: 30_000_000, quote: '導入費用の見積は3000万円', sourceIds: [found('3000万円')], note }]),
+          inputTokens: 1, outputTokens: 1,
+        };
+      });
+      try {
+        const activity: string[] = [];
+        const run = await requestFill(fillRequest(ctx, 'ja', 'internal', gaps), gaps, ctx, 'internal', undefined, { retrieve, onActivity: (a) => activity.push(a) });
+        expect(topics).toHaveLength(2);
+        expect(topics[0]).toHaveLength(1);
+        expect(topics[1]![0]).toContain('見積書');
+        expect(prompts[0]).toContain('Work IQ');
+        expect(sentGaps(prompts[1]!)).toEqual([`${SOL}:costJpy`]);
+        expect(activity).toEqual(['workiq', 'fill', 'workiq', 'fill']);
+        expect(run.proposals.find((p) => p.gapId === `${SOL}:annualBenefitJpy`)).toMatchObject({ sourceIds: [expect.stringMatching(/^source-workiq-fill-/)] });
+        const [cost, benefit] = [`${SOL}:costJpy`, `${SOL}:annualBenefitJpy`].map((id) => run.proposals.find((p) => p.gapId === id)!);
+        expect(benefit).toMatchObject({ basis: 'evidence', value: 48_000_000 });
+        expect(cost).toMatchObject({ basis: 'evidence', value: 30_000_000 });
+        expect(cost!.retrieved).toHaveLength(1);
+        expect(run.retrieval).toEqual({ rounds: 2, searched: 2, found: 2, failed: 0, withheld: 0, evidence: 2 });
+        // The saved proposal still verifies, and applying it adds the cited answer as an internal source.
+        expect(planFill(ctx, 'ja', 'internal', gaps, run.proposals).kept).toHaveLength(2);
+        const plan = fillChanges(ctx, run.proposals, AT);
+        const sourceId = cost!.sourceIds[0]!;
+        expect(plan.changes.some((c) => c.op === 'upsert' && c.entity.id === sourceId)).toBe(true);
+        expect(plan.pack.byId.get(sourceId)).toMatchObject({ kind: 'source', classification: 'internal', origin: 'm365' });
+        expect(plan.pack.issues).toEqual([]);
+        expect(fillChanges(ctx, run.proposals, AT, 'external').changes.some((c) => c.op === 'upsert' && c.entity.id === sourceId)).toBe(false);
+      } finally {
+        reset();
+      }
+    });
+
+    it('a failed search is counted and the draft still runs; a shared (external) view never searches', async () => {
+      const ctx = ctxWith();
+      const gaps = findGaps(ctx, 'internal').filter((g) => g.entityId === SOL);
+      let calls = 0;
+      const retrieve: FillRetriever = async () => {
+        calls++;
+        throw Object.assign(new Error('x'), { code: 'workiqSignInRequired' });
+      };
+      live();
+      setLiveTransport(async () => ({ text: answer(gaps.map((g) => ({ gapId: g.id, basis: 'estimate', value: 1_000_000, note }))), inputTokens: 1, outputTokens: 1 }));
+      try {
+        const run = await requestFill(fillRequest(ctx, 'ja', 'internal', gaps), gaps, ctx, 'internal', undefined, { retrieve });
+        expect(run.proposals.map((p) => p.basis)).toEqual(['estimate', 'estimate']);
+        expect(run.retrieval).toMatchObject({ rounds: 1, failed: 1, found: 0, error: 'workiqSignInRequired' });
+        // A search that could not run at all (sign-in) is not tried again in other words.
+        expect(calls).toBe(1);
+        calls = 0;
+        const shared = await requestFill(fillRequest(ctx, 'ja', 'external', gaps), gaps, ctx, 'external', undefined, { retrieve });
+        expect(calls).toBe(0);
+        expect(shared.retrieval).toBeUndefined();
+      } finally {
+        reset();
+      }
+    });
   });
 
   it('retries malformed first responses in bounded groups and saves one reviewable proposal per gap', async () => {

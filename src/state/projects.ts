@@ -7,6 +7,7 @@ import { companyAnchorKey, deleteCompanyAnchor, saveCompanyAnchor } from './comp
 import { AlignmentSchema, alignmentEvaluationKey, type Alignment } from '../modules/project/companyAlignment.ts';
 import { deleteCompanyLayer, setPackCompanyResolver } from '../data/packStore.ts';
 import { isViewpoint, viewpointOf, type PersonaFields, type Viewpoint } from './persona.ts';
+import type { DemoPackId } from '../data/demoPacks.ts';
 
 /** PARAM-031: projects per company. */
 export const MAX_PROJECTS_PER_COMPANY = 50;
@@ -111,8 +112,8 @@ export interface ProjectRelation {
 }
 export type AddRelationResult = { ok: true; id: string } | { ok: false; reason: 'self' | 'notFound' | 'otherCompany' | 'duplicate' | 'cycle' };
 
-/** Where the user is working: the read-only demo (sample pack) or one project. */
-export type WorkTarget = { kind: 'demo' } | { kind: 'project'; projectId: string };
+/** A built-in sample target, an independent catalog demo, or a registered project. */
+export type WorkTarget = { kind: 'demo'; packId?: DemoPackId } | { kind: 'project'; projectId: string };
 
 export type AddProjectResult = { ok: true; id: string } | { ok: false; reason: 'limit' | 'noCompany' | 'emptyName' | 'duplicate' };
 export type RenameResult = { ok: true } | { ok: false; reason: 'emptyName' | 'duplicate' | 'notFound' };
@@ -488,9 +489,9 @@ export function wipeCompanyWorkData(companyId: string) {
   }));
 }
 
-/** 'demo' or the active project id. Every scoped store keys its data by this (G-007: no cross-project mixing). */
+/** A target's storage scope. The default demo and each catalog demo have independent work data. */
 export function scopeOf(target: WorkTarget): string {
-  return target.kind === 'demo' ? 'demo' : target.projectId;
+  return target.kind === 'demo' ? (target.packId ? `demo.${target.packId}` : 'demo') : target.projectId;
 }
 
 export function currentScope(): string {

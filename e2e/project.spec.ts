@@ -101,37 +101,53 @@ test.describe('project module', () => {
     });
   }
 
-  test('start-up: selection screen with the sample company and registered projects, then the project screen (FR-144, FR-267)', async ({ page }) => {
+  test('start-up: sample companies stay separate from registered projects (FR-144, FR-267)', async ({ page }) => {
     await open(page, '/home', { skipLaunch: false });
     await expect(page.getByTestId('launch-screen')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('企業と Project を選ぶ');
-    await expect(page.getByTestId('launch-sample')).toContainText('サンプル企業');
-    await expect(page.getByTestId('launch-sample')).toContainText('デモ Project');
-    await expect(page.locator('body')).not.toContainText(/青空精機|架空/);
+    const samples = page.getByTestId('launch-sample');
+    await expect(samples.getByRole('heading', { name: 'サンプル企業とプロジェクト' })).toBeVisible();
+    await expect(samples.getByTestId('launch-demo-retail')).toContainText('みのり流通（架空）');
+    await expect(samples.getByTestId('launch-demo-finance')).toContainText('あおば金融サービス（架空）');
+    const primary = await page.locator('.launch-primary').boundingBox();
+    const sampleArea = await samples.boundingBox();
+    expect(primary && sampleArea && sampleArea.x > primary.x + primary.width / 2).toBe(true);
+    await expect(page.getByTestId('launch-company-Contoso')).toHaveCount(0);
     expect(await scan(page)).toEqual([]);
 
     await page.getByTestId('launch-company-name').fill('Contoso');
     await page.getByTestId('launch-project-name').fill('Alpha');
     await page.getByTestId('launch-create').click();
     await expect(page).toHaveURL(/#\/$/);
-    // FR-186: '/' is the project's main screen, which shows the project workflow (the former analysis overview).
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contoso-Alpha');
     await expect(page.getByTestId('strategy-panel')).toBeVisible();
     await expect(page.getByRole('link', { name: 'メイン画面' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('navigation').getByRole('link', { name: '概要', exact: true })).toHaveCount(0);
-    await expect(page.locator('header.topbar')).not.toContainText(/青空精機|架空/);
-    await expect(page.getByTestId('proj-target-menu')).toContainText('Contoso-Alpha');
 
-    // The choice holds for the session: a reload goes straight to the project overview.
     await page.reload();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contoso-Alpha');
-
     await page.getByTestId('proj-target-menu').click();
     await page.getByTestId('proj-target-launch').click();
     await expect(page.getByTestId('launch-company-Contoso')).toContainText('Alpha');
     await page.getByTestId('launch-open-demo').click();
-    await expect(page.getByTestId('proj-target-menu')).toContainText('デモ');
-    await expect(page.locator('header.topbar')).not.toContainText(/青空精機|架空/);
+    await expect(page.getByTestId('proj-target-menu')).toContainText('青空精機（架空）-生産計画・品質改善');
+    await expect(page.locator('header.topbar')).toContainText('青空精機（架空）');
+  });
+
+  test('opens and switches between fictional demo packs without registering them', async ({ page }) => {
+    await open(page, '/home', { skipLaunch: false });
+    await page.getByTestId('launch-open-demo-retail').click();
+    await expect(page.getByTestId('proj-target-menu')).toContainText('みのり流通（架空）-店舗補充');
+    await expect(page.getByTestId('sample-pack-badge')).toBeVisible();
+
+    await page.getByTestId('proj-target-menu').click();
+    await page.getByRole('menuitemradio', { name: /あおば金融サービス（架空）.*融資申込/ }).click();
+    await expect(page.getByTestId('proj-target-menu')).toContainText('あおば金融サービス（架空）-融資申込');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('あおば金融サービス（架空）');
+
+    await page.getByTestId('proj-target-menu').click();
+    await page.getByTestId('proj-target-launch').click();
+    await expect(page.getByTestId('launch-screen')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '登録済みの企業と Project' }).locator('..')).toContainText('まだ企業が登録されていません');
   });
 
   test('companies and projects; the top menu switches target and data never mixes (FR-137, FR-138, FR-148, G-007)', async ({ page }) => {
@@ -171,7 +187,7 @@ test.describe('project module', () => {
     await expect(page.getByTestId('executive-summary')).toBeVisible();
     await expect(page.getByRole('heading', { name: '企業を登録する' })).toHaveCount(0);
     await chooseTarget(page, /^デモ/);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('サンプル企業-デモ');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('青空精機（架空）-デモ');
   });
 
   test('company work only lists its own projects, persists after reload, and preserves other companies', async ({ page }) => {

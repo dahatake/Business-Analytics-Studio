@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { samplePack } from '../src/data/sample.ts';
+import { demoWorkflow } from '../src/modules/process/demo.ts';
 import { JAPANESE, open, visibleTextExcludingOtherLang } from './helpers.ts';
 
 /**
@@ -89,6 +91,29 @@ test.describe('AI First Analytics (FR-386)', () => {
     await expect(area.getByTestId('aif-trend-svg')).toBeVisible();
     await expect(page.getByTestId('aif-sum-loops')).toContainText('2 / 5');
     await expect(page.getByTestId('aif-marker-area-inspection').locator('.aif-loop-on')).toHaveCount(4);
+    expect(await scan(page)).toEqual([]);
+  });
+
+  test('FR-416: with no AI solution and no assessment, the business-process steps are listed with questions to notice', async ({ page }) => {
+    const pack = {
+      ...samplePack, isSample: false, packId: 'no-ai-pack',
+      entities: samplePack.entities.filter((e) => e.kind !== 'solution'),
+      extensions: { ...samplePack.extensions, aiPlatform: undefined, workflow: demoWorkflow },
+    };
+    await page.route('**/data/pack.json', (route) => route.fulfill({ json: pack }));
+    await open(page, '/aifirst');
+    const insight = page.getByTestId('aif-insight');
+    await expect(insight).toHaveAttribute('data-from', 'process');
+    await expect(insight).toContainText('気づきのヒント');
+    await expect(insight).toContainText('仕事の流れ');
+    await expect(page.getByTestId('aif-insight-questions').locator('li')).toHaveCount(4);
+    const work = page.getByTestId('aif-insight-work');
+    await expect(work.locator('li')).toHaveCount(4);
+    for (const word of ['アカウントチーム', '差別化', 'ウォーターフォール型', '同時に進める']) await expect(work).toContainText(word);
+    await expect(insight).not.toContainText('すべき');
+    await expect(page.getByTestId('aif-table').locator('tbody tr')).toHaveCount(demoWorkflow.stages.filter((s) => s.toBe?.change !== 'remove').length);
+    // The specialist word is a small note after the plain words.
+    await expect(insight.locator('small.term-note').first()).toBeVisible();
     expect(await scan(page)).toEqual([]);
   });
 

@@ -11,6 +11,7 @@ import { useUseCases } from '../usecases/store.ts';
 import { useAiSettings } from '../ai/settingsStore.ts';
 import { draftDiff, draftRequest, requestDeliverableDraft, type DraftInput, type DraftMode } from './deliverableDraft.ts';
 import { findGaps, planFill, previewFillContext, requestFill, savedProposals, withDraftFills, type DataGap, type FillProposal, type FillRun } from './dataFill.ts';
+import { fillRetriever } from './fillRetrieval.ts';
 import { normalizeDeliverables, type AppCheckContext } from './deliverables.ts';
 import {
   overviewBaseline, overviewContext, overviewPrompt, recommendedAxis, requestLiveOverview, stepBriefContext, strategyMap, useOverview,
@@ -269,7 +270,10 @@ export async function runBatchJob(job: BatchJob, signal: AbortSignal, onProgress
   const request: AiRequest = { ...job.request, stage: batchJobId(job) };
   if (job.kind === 'fill') {
     onProgress?.({ activity: 'fill' });
-    const run = await requestFill(request, job.pending, job.ctx, job.audience, signal);
+    const run = await requestFill(request, job.pending, job.ctx, job.audience, signal, {
+      retrieve: job.audience === 'internal' ? fillRetriever(request.lang) : null,
+      onActivity: (activity) => onProgress?.({ activity }),
+    });
     return { kind: 'fill', ...run, proposals: [...job.kept, ...run.proposals] };
   }
   if (job.kind === 'workflow') {

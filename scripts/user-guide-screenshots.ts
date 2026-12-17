@@ -118,6 +118,7 @@ const SHOTS: Record<(typeof USER_GUIDE_SHOTS)[number], Shot> = {
     await page.goto(base);
     await page.getByTestId('launch-screen').waitFor({ timeout: 60_000 });
     await page.waitForTimeout(800);
+    await tall(page, page.getByTestId('launch-create'), 40);
     await annotate(page, [
       { n: 1, target: page.getByTestId('launch-settings') },
       { n: 2, target: page.getByTestId('lang-toggle') },
